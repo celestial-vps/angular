@@ -1,0 +1,127 @@
+<app-admin-shell
+  title="Keamanan Akun"
+  description="Kelola autentikasi dua langkah dan sesi perangkat akun Anda."
+  eyebrow="PENGATURAN AKUN"
+  [errorMessage]="errorMessage()"
+  [successMessage]="successMessage()"
+  (logout)="logout()"
+  (dismissError)="dismissError()"
+  (dismissSuccess)="dismissSuccess()"
+>
+  <section class="account-security-page">
+    @if (loading()) {
+      <div class="security-panel">Memuat pengaturan keamanan...</div>
+    } @else {
+      <section class="security-panel">
+        <h2>Authenticator (TOTP)</h2>
+        @if (mfaStatus() === null) {
+          <p>Status MFA tidak tersedia. Muat ulang sebelum mengubah pengaturan.</p>
+        } @else {
+          <p>Status: <strong>{{ mfaStatus()?.enabled ? 'Aktif' : 'Belum aktif' }}</strong></p>
+          @if (mfaStatus()?.enabled) {
+          <p>Login memerlukan kata sandi dan kode terbaru dari aplikasi authenticator.</p>
+          <form class="security-form" (ngSubmit)="disableMfa()">
+            <label>Kata sandi saat ini
+              <input required type="password" autocomplete="current-password"
+                [ngModel]="disablePassword()" name="disablePassword"
+                (ngModelChange)="disablePassword.set($event)" />
+            </label>
+            <label>Kode authenticator
+              <input required inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}"
+                minlength="6" maxlength="6" [ngModel]="disableCode()" name="disableCode"
+                (ngModelChange)="disableCode.set($event)" />
+            </label>
+            <app-button buttonClass="admin-secondary-button" type="submit" [disabled]="saving()">Nonaktifkan MFA</app-button>
+          </form>
+        } @else if (enrollment(); as setup) {
+          <p>Tambahkan kunci ini pada aplikasi authenticator sebelum masa berlaku {{ setup.expiresIn / 60 }} menit habis.</p>
+          <label class="secret-field">Kunci rahasia
+            <code>{{ setup.secret }}</code>
+          </label>
+          <details>
+            <summary>Tampilkan URI konfigurasi manual</summary>
+            <code class="uri-value">{{ setup.otpauthUri }}</code>
+          </details>
+          <form class="security-form" (ngSubmit)="confirmEnrollment()">
+            <label>Kode dari aplikasi authenticator
+              <input required inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}"
+                minlength="6" maxlength="6" [ngModel]="enrollmentCode()" name="enrollmentCode"
+                (ngModelChange)="enrollmentCode.set($event)" />
+            </label>
+            <app-button buttonClass="admin-primary-button" type="submit" [disabled]="saving()">Verifikasi & aktifkan</app-button>
+          </form>
+          <p class="security-warning">Simpan kunci dengan aman. Jika kehilangan akses authenticator, hubungi administrator untuk proses verifikasi pemulihan akun.</p>
+        } @else {
+          <p>Gunakan aplikasi authenticator yang mendukung TOTP. Kata sandi akan diminta kembali sebelum pendaftaran.</p>
+          <form class="security-form" (ngSubmit)="startEnrollment()">
+            <label>Kata sandi saat ini
+              <input required type="password" autocomplete="current-password"
+                [ngModel]="enrollmentPassword()" name="enrollmentPassword"
+                (ngModelChange)="enrollmentPassword.set($event)" />
+            </label>
+            <app-button buttonClass="admin-primary-button" type="submit" [disabled]="saving()">Mulai pengaturan MFA</app-button>
+          </form>
+        }
+        }
+        @if (recoveryCodes().length > 0) {
+          <div class="recovery-codes" role="status">
+            <h3>Recovery codes — tampilkan sekali</h3>
+            <p>Simpan di tempat aman. Setiap kode hanya dapat digunakan satu kali; kode lama diganti saat Anda membuat ulang.</p>
+            <ul>
+              @for (code of recoveryCodes(); track code) {
+                <li><code>{{ code }}</code></li>
+              }
+            </ul>
+            <app-button buttonClass="admin-primary-button" [disabled]="saving()" (click)="acknowledgeRecoveryCodes()">
+              Saya sudah menyimpan kode
+            </app-button>
+          </div>
+        } @else if (mfaStatus()?.enabled) {
+          <p>Recovery codes tersisa: <strong>{{ mfaStatus()?.recoveryCodesRemaining ?? 0 }}</strong></p>
+          <form class="security-form" (ngSubmit)="regenerateRecoveryCodes()">
+            <label>Kata sandi saat ini
+              <input required type="password" autocomplete="current-password"
+                [ngModel]="recoveryCodePassword()" name="recoveryCodePassword"
+                (ngModelChange)="recoveryCodePassword.set($event)" />
+            </label>
+            <label>Kode authenticator
+              <input required inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}"
+                minlength="6" maxlength="6" [ngModel]="recoveryTotpCode()" name="recoveryTotpCode"
+                (ngModelChange)="recoveryTotpCode.set($event)" />
+            </label>
+            <app-button buttonClass="admin-secondary-button" type="submit" [disabled]="saving()">Buat ulang recovery codes</app-button>
+          </form>
+        }
+      </section>
+
+      <section class="security-panel">
+        <div class="security-heading">
+          <div><h2>Sesi perangkat</h2><p>Cabut sesi yang tidak dikenali. Sesi yang sedang dipakai tidak dapat dicabut dari daftar ini.</p></div>
+          <app-button buttonClass="admin-secondary-button" [disabled]="saving()" (click)="load()">Muat ulang</app-button>
+        </div>
+        <div class="security-table-wrap">
+          <table>
+            <thead><tr><th>PERANGKAT / BROWSER</th><th>ALAMAT IP</th><th>DIMULAI</th><th>STATUS</th><th>AKSI</th></tr></thead>
+            <tbody>
+              @for (session of sessions(); track session.id) {
+                <tr>
+                  <td>{{ session.userAgent || 'Perangkat tidak diketahui' }}</td>
+                  <td>{{ session.ipAddress || '—' }}</td>
+                  <td>{{ session.createdAt | date:'medium' }}</td>
+                  <td>{{ session.current ? 'Sesi ini' : 'Aktif' }}</td>
+                  <td>
+                    @if (!session.current) {
+                      <app-button buttonClass="admin-secondary-button" [disabled]="saving()" (click)="revokeSession(session)">Cabut sesi</app-button>
+                    }
+                  </td>
+                </tr>
+              } @empty {
+                <tr><td colspan="5">Tidak ada sesi aktif yang tercatat.</td></tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      </section>
+    }
+  </section>
+</app-admin-shell>

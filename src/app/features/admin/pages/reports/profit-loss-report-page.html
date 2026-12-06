@@ -1,0 +1,65 @@
+<app-admin-shell
+  title="Laporan Laba Rugi"
+  description="Laba rugi akrual berdasarkan penjualan, HPP, dan write-off."
+  [errorMessage]="errorMessage()"
+  (logout)="logout()"
+  (dismissError)="dismissError()"
+>
+  <section class="admin-section" aria-labelledby="profit-loss-heading">
+    <div class="admin-section-heading">
+      <div class="section-icon product-section-icon">≋</div>
+      <div>
+        <h2 id="profit-loss-heading">Laporan laba rugi</h2>
+        <p>Ringkasan pendapatan dan biaya pada periode tertentu.</p>
+      </div>
+    </div>
+    <form class="report-filter" (ngSubmit)="load()">
+      <app-form-field label="Dari tanggal" forId="reportFrom" [required]="true"
+        ><input
+          id="reportFrom"
+          name="reportFrom"
+          type="date"
+          required
+          [ngModel]="fromDate()"
+          (ngModelChange)="fromDate.set($event)"
+      /></app-form-field>
+      <app-form-field label="Sampai tanggal" forId="reportTo" [required]="true"
+        ><input
+          id="reportTo"
+          name="reportTo"
+          type="date"
+          required
+          [ngModel]="toDate()"
+          (ngModelChange)="toDate.set($event)"
+      /></app-form-field>
+      <app-button
+        buttonClass="admin-primary-button"
+        type="submit"
+        [disabled]="loading()"
+        [loading]="loading()"
+        >Tampilkan laporan</app-button
+      >
+    </form>
+    @if (loading()) {
+      <div class="admin-empty">Memuat laporan...</div>
+    } @else if (report(); as result) {
+      <div class="report-summary report-summary-financial">
+        <div>
+          <small>PENDAPATAN</small><strong>{{ formatMoney(result.revenue) }}</strong>
+        </div>
+        <div>
+          <small>HPP PENJUALAN</small><strong>{{ formatMoney(result.cogs) }}</strong>
+        </div>
+        <div>
+          <small>BIAYA WRITE-OFF</small><strong>{{ formatMoney(result.writeOffs) }}</strong>
+        </div>
+        <div>
+          <small>LABA KOTOR</small><strong>{{ formatMoney(result.grossProfit) }}</strong>
+        </div>
+        <div>
+          <small>LABA BERSIH</small><strong>{{ formatMoney(result.netProfit) }}</strong>
+        </div>
+      </div>
+    }
+  </section>
+</app-admin-shell>

@@ -1,0 +1,142 @@
+<app-admin-shell
+  title="Retur Penjualan"
+  description="Proses refund penjualan dengan validasi kuantitas, nomor seri, stok kembali, dan jurnal pembalik."
+  eyebrow="INVENTORY · POS"
+  [errorMessage]="errorMessage()"
+  [successMessage]="successMessage()"
+  (logout)="logout()"
+  (dismissError)="dismissError()"
+  (dismissSuccess)="dismissSuccess()"
+>
+  <section class="admin-section returns-page">
+    <section class="returns-card">
+      <h2>Cari transaksi</h2>
+      <p>Gunakan ID transaksi pada struk atau detail penjualan.</p>
+      <div class="returns-search">
+        <app-form-field label="ID transaksi" forId="returnSaleId" [required]="true">
+          <input
+            id="returnSaleId"
+            name="returnSaleId"
+            required
+            [ngModel]="saleIdInput()"
+            (ngModelChange)="updateSaleId($event)"
+          />
+        </app-form-field>
+        <app-button buttonClass="admin-secondary-button" [disabled]="loadingSale()" (click)="lookupSale()">
+          Cari penjualan
+        </app-button>
+      </div>
+    </section>
+
+    @if (sale(); as selectedSale) {
+      <section class="returns-card">
+        <h2>Detail penjualan</h2>
+        <p>Transaksi {{ selectedSale.id }} · {{ selectedSale.createdAt | date: 'medium' }} · Total {{ formatMoney(selectedSale.total) }}</p>
+        <form class="returns-form" (ngSubmit)="submitReturn()">
+          <div class="admin-table-scroll">
+            <table class="admin-table">
+              <thead>
+                <tr><th>PRODUK</th><th>TERJUAL</th><th>SUDAH DIRETUR</th><th>SISA</th><th>JUMLAH RETUR</th><th>KEMBALIKAN KE STOK</th><th>SERIAL</th></tr>
+              </thead>
+              <tbody>
+                @for (item of selectedSale.items; track item.id) {
+                  <tr>
+                    <td><strong>{{ item.productName }}</strong><small>{{ item.sku }} · {{ formatMoney(item.unitPrice) }}</small></td>
+                    <td>{{ item.quantity }}</td>
+                    <td>{{ item.returnedQuantity }}</td>
+                    <td>{{ item.returnableQuantity }}</td>
+                    <td>
+                      <input
+                        type="number"
+                        min="0"
+                        [max]="item.returnableQuantity"
+                        step="1"
+                        [disabled]="item.returnableQuantity === 0"
+                        [ngModel]="quantityFor(item.id)"
+                        (ngModelChange)="updateQuantity(item.id, $event === null ? 0 : +$event)"
+                        [name]="'quantity-' + item.id"
+                        [attr.aria-label]="'Jumlah retur ' + item.productName"
+                      />
+                    </td>
+                    <td>
+                      <input
+                        type="checkbox"
+                        [disabled]="item.returnableQuantity === 0"
+                        [ngModel]="restockFor(item.id)"
+                        (ngModelChange)="updateRestock(item.id, $event)"
+                        [name]="'restock-' + item.id"
+                        [attr.aria-label]="'Kembalikan ke stok ' + item.productName"
+                      />
+                    </td>
+                    <td>
+                      @if (item.requiresSerials) {
+                        <input
+                          type="text"
+                          [ngModel]="serialsFor(item.id)"
+                          (ngModelChange)="updateSerials(item.id, $event)"
+                          [name]="'serials-' + item.id"
+                          placeholder="Serial, pisahkan dengan koma"
+                          [attr.aria-label]="'Nomor seri retur ' + item.productName"
+                        />
+                        <small>Tersedia: {{ item.returnableSerialNumbers.join(', ') || '-' }}</small>
+                      } @else {
+                        -
+                      }
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+          <div class="returns-form-fields">
+            <app-form-field label="Alasan retur" forId="returnReason" [required]="true">
+              <input id="returnReason" name="returnReason" required minlength="3" maxlength="500" [ngModel]="reason()" (ngModelChange)="updateReason($event)" />
+            </app-form-field>
+            <app-form-field label="Metode refund" forId="refundMethod">
+              <select id="refundMethod" name="refundMethod" [ngModel]="refundMethod()" (ngModelChange)="updateRefundMethod($event)">
+                <option value="original">Metode pembayaran awal</option>
+                <option value="cash">Tunai</option>
+                <option value="bank_transfer">Transfer bank</option>
+                <option value="card">Kartu</option>
+              </select>
+            </app-form-field>
+          </div>
+          <p class="returns-note">Refund dan jurnal pembalik dicatat dalam satu transaksi. Barang hanya menambah stok jika opsi kembalikan ke stok dipilih.</p>
+          <app-button buttonClass="admin-primary-button" type="submit" [disabled]="saving() || loadingSale()">
+            {{ saving() ? 'Memproses...' : 'Proses retur' }}
+          </app-button>
+        </form>
+      </section>
+    }
+
+    <section class="returns-card">
+      <h2>Riwayat retur</h2>
+      @if (loadingReturns()) {
+        <div class="admin-empty">Memuat riwayat retur...</div>
+      } @else if (returns().length) {
+        <div class="admin-table-scroll">
+          <table class="admin-table">
+            <thead><tr><th>TANGGAL</th><th>ID PENJUALAN</th><th>BARANG</th><th>ALASAN</th><th>REFUND</th><th>DIBAYAR MELALUI</th></tr></thead>
+            <tbody>
+              @for (saleReturn of returns(); track saleReturn.id) {
+                <tr>
+                  <td>{{ saleReturn.createdAt | date: 'short' }}</td>
+                  <td><strong>{{ saleReturn.saleId }}</strong></td>
+                  <td>{{ lineSummary(saleReturn) }}</td>
+                  <td>{{ saleReturn.reason }}</td>
+                  <td>{{ formatMoney(saleReturn.refundAmount) }}</td>
+                  <td>{{ saleReturn.refundPaymentMethod }}</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+        @if (total() > pageSize) {
+          <app-pagination [page]="page()" [pageCount]="pageCount()" [total]="total()" label="Paginasi riwayat retur" (pageChange)="setPage($event)" />
+        }
+      } @else {
+        <div class="admin-empty">Belum ada retur penjualan.</div>
+      }
+    </section>
+  </section>
+</app-admin-shell>

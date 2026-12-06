@@ -1,0 +1,72 @@
+<app-admin-shell
+  title="Kategori Produk"
+  description="Kelola kategori untuk mengelompokkan produk."
+  [errorMessage]="errorMessage()"
+  [successMessage]="successMessage()"
+  (logout)="logout()"
+  (dismissError)="dismissError()"
+  (dismissSuccess)="dismissSuccess()"
+>
+  <section class="admin-section" aria-labelledby="categories-heading">
+    <div class="admin-section-heading">
+      <div class="section-icon product-section-icon">▦</div>
+      <div><h2 id="categories-heading">Kategori produk</h2><p>Satu kategori dapat digunakan oleh banyak produk.</p></div>
+      <app-badge class="admin-count">{{ categories().length }} kategori</app-badge>
+    </div>
+    <div class="management-grid">
+      <form class="admin-form-card" (ngSubmit)="save()">
+        <div class="form-card-heading">
+          <div><h3>{{ editingId() ? 'Ubah kategori' : 'Tambah kategori' }}</h3><p>Nama kategori harus unik.</p></div>
+          @if (editingId()) { <button class="text-button" type="button" (click)="reset()">Batal ubah</button> }
+        </div>
+        <div class="form-grid">
+          <app-form-field label="Nama kategori" forId="categoryName" [wide]="true" [required]="true">
+            <input id="categoryName" name="categoryName" required maxlength="100" [ngModel]="draft().name" (ngModelChange)="update('name', $event)" />
+          </app-form-field>
+          <app-form-field label="Deskripsi" forId="categoryDescription" [wide]="true">
+            <textarea id="categoryDescription" name="categoryDescription" maxlength="1000" [ngModel]="draft().description" (ngModelChange)="update('description', $event)"></textarea>
+          </app-form-field>
+        </div>
+        @if (editingId()) {
+          <label class="active-toggle"><input name="categoryActive" type="checkbox" [ngModel]="draft().active" (ngModelChange)="update('active', $event)" /><span>Kategori aktif</span></label>
+        }
+        <app-button buttonClass="admin-primary-button" type="submit" [disabled]="saving()" [loading]="saving()">
+          @if (saving()) { <app-spinner spinnerClass="admin-spinner" /> Menyimpan... }
+          @else { {{ editingId() ? 'Simpan perubahan' : 'Tambah kategori' }} }
+        </app-button>
+      </form>
+
+      <div class="admin-list-card">
+        <div class="form-card-heading">
+          <div><h3>Daftar kategori</h3><p>Kategori nonaktif tetap tersimpan pada produk lama.</p></div>
+          <app-search-field label="Cari kategori" placeholder="Nama kategori" [value]="search()" (valueChange)="searchCategories($event)" />
+        </div>
+        @if (loading()) { <div class="admin-empty">Memuat kategori...</div> }
+        @else if (categories().length) {
+          <div class="admin-table-scroll">
+            <table class="admin-table">
+              <thead><tr>
+                <th><app-sort-header label="KATEGORI" field="name" [active]="sortBy() === 'name'" [direction]="sortOrder()" (sortChange)="sort($event)" /></th>
+                <th><app-sort-header label="STATUS" field="active" [active]="sortBy() === 'active'" [direction]="sortOrder()" (sortChange)="sort($event)" /></th>
+                <th></th>
+              </tr></thead>
+              <tbody>
+                @for (category of categories(); track category.id) {
+                  <tr>
+                    <td><strong>{{ category.name }}</strong><small>{{ category.description || 'Tanpa deskripsi' }}</small></td>
+                    <td><app-badge class="product-status" [class.product-status-inactive]="!category.active">{{ category.active ? 'Aktif' : 'Nonaktif' }}</app-badge></td>
+                    <td><div class="product-actions">
+                      <button class="table-edit-button" type="button" (click)="edit(category)">Ubah</button>
+                      @if (category.active) { <button class="table-deactivate-button" type="button" (click)="deactivate(category)">Nonaktifkan</button> }
+                    </div></td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        } @else { <div class="admin-empty">{{ search().trim() ? 'Kategori tidak ditemukan.' : 'Belum ada kategori.' }}</div> }
+        <app-pagination [page]="page()" [pageCount]="pageCount()" [total]="total()" label="Paginasi kategori" (pageChange)="setPage($event)" />
+      </div>
+    </div>
+  </section>
+</app-admin-shell>

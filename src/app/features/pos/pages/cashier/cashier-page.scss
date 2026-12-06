@@ -1,0 +1,75 @@
+.serial-selection {
+  display: grid;
+  gap: 5px;
+  margin-top: 8px;
+  color: #77788a;
+  font-size: 11px;
+}
+
+.serial-selection textarea {
+  width: 100%;
+  min-height: 48px;
+  padding: 7px;
+  border: 1px solid #e3e3eb;
+  border-radius: 6px;
+  resize: vertical;
+  font: inherit;
+}
+
+.reservation-selection {
+  display: grid;
+  gap: 5px;
+  margin-top: 8px;
+  color: #77788a;
+  font-size: 11px;
+}
+
+.reservation-selection select,
+.reservation-selection button {
+  min-width: 0;
+  padding: 7px;
+  border: 1px solid #e3e3eb;
+  border-radius: 6px;
+  background: #fff;
+  color: #303144;
+  font: inherit;
+}
+
+.reservation-selection button {
+  cursor: pointer;
+  color: #5146b9;
+  font-weight: 600;
+}
+
+.reservation-selection button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.cart-warehouse-select {
+  display: grid;
+  gap: 7px;
+  padding: 12px 16px;
+  border-bottom: 1px solid #ececf2;
+  color: #77788a;
+  font-size: 12px;
+}
+
+.pricing-info {
+  margin: 0;
+  padding: 10px 16px;
+  background: #fff8e6;
+  color: #765400;
+  font-size: 12px;
+}
+
+.cart-warehouse-select select {
+  width: 100%;
+  min-width: 0;
+  padding: 9px 10px;
+  border: 1px solid #e3e3eb;
+  border-radius: 7px;
+  background: #fff;
+  color: #303144;
+  font: inherit;
+}

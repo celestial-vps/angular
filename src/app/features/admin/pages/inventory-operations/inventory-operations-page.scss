@@ -1,0 +1,155 @@
+.inventory-operations-page,
+.workflow-panel {
+  display: grid;
+  gap: 18px;
+}
+
+.workflow-tabs,
+.workflow-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.workflow-tabs {
+  padding-bottom: 12px;
+  border-bottom: 1px solid #ececf2;
+}
+
+.workflow-tabs button {
+  padding: 9px 13px;
+  border: 1px solid #e5e5ed;
+  border-radius: 8px;
+  background: #fff;
+  color: #66677a;
+  cursor: pointer;
+  font: inherit;
+}
+
+.workflow-tabs button.active {
+  border-color: #4947c5;
+  background: #f0efff;
+  color: #3937a7;
+  font-weight: 650;
+}
+
+.workflow-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  align-items: end;
+  gap: 14px;
+  padding-bottom: 18px;
+  border-bottom: 1px solid #ececf2;
+}
+
+.workflow-form h2,
+.workflow-panel h2 {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: #303144;
+  font-size: 17px;
+}
+
+.workflow-table-scroll {
+  overflow-x: auto;
+  border: 1px solid #ececf2;
+  border-radius: 10px;
+  background: #fff;
+}
+
+.workflow-actions {
+  min-width: 190px;
+}
+
+.po-receipt-line {
+  display: grid;
+  min-width: 220px;
+  gap: 5px;
+  margin-bottom: 10px;
+}
+
+.po-receipt-line small {
+  color: #77788a;
+}
+
+.po-receipt-line input {
+  min-width: 0;
+  padding: 7px 9px;
+  border: 1px solid #dfe0e8;
+  border-radius: 6px;
+  font: inherit;
+}
+
+.landed-cost-field {
+  display: grid;
+  min-width: 150px;
+  gap: 5px;
+  color: #77788a;
+  font-size: 11px;
+}
+
+.landed-cost-field input,
+.inline-note {
+  min-width: 120px;
+  padding: 7px 9px;
+  border: 1px solid #dfe0e8;
+  border-radius: 6px;
+  font: inherit;
+}
+
+.quality-inspection {
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid #ececf2;
+  border-radius: 10px;
+  background: #fff;
+}
+
+.quality-inspection header {
+  display: grid;
+  gap: 4px;
+}
+
+.quality-inspection header span,
+.quality-inspection header small {
+  color: #77788a;
+  font-size: 12px;
+}
+
+.inline-note {
+  max-width: 180px;
+  margin-right: 6px;
+}
+
+.workflow-note {
+  margin: 0;
+  color: #77788a;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.trace-result {
+  display: grid;
+  gap: 10px;
+}
+
+.trace-result pre {
+  max-height: 420px;
+  overflow: auto;
+  margin: 0;
+  padding: 14px;
+  border-radius: 10px;
+  background: #f7f7fa;
+  color: #45465a;
+  font-size: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 680px) {
+  .workflow-actions {
+    min-width: 140px;
+  }
+}

@@ -1,0 +1,83 @@
+<app-admin-shell
+  title="Vendor"
+  description="Kelola pemasok bahan baku toko."
+  [errorMessage]="errorMessage()"
+  [successMessage]="successMessage()"
+  (logout)="logout()"
+  (dismissError)="dismissError()"
+  (dismissSuccess)="dismissSuccess()"
+>
+  <section class="admin-section" aria-labelledby="vendors-heading">
+    <div class="admin-section-heading">
+      <div class="section-icon product-section-icon">▣</div>
+      <div><h2 id="vendors-heading">Vendor</h2><p>Data pemasok untuk transaksi pembelian.</p></div>
+      <app-badge class="admin-count">{{ vendors().length }} vendor</app-badge>
+    </div>
+    <div class="management-grid">
+      <form class="admin-form-card" (ngSubmit)="save()">
+        <div class="form-card-heading">
+          <div><h3>{{ editingId() ? 'Ubah vendor' : 'Tambah vendor' }}</h3><p>Lengkapi informasi pemasok.</p></div>
+          @if (editingId()) { <button class="text-button" type="button" (click)="reset()">Batal ubah</button> }
+        </div>
+        <div class="form-grid">
+          <app-form-field label="Nama vendor" forId="vendorName" [wide]="true" [required]="true">
+            <input id="vendorName" name="vendorName" required maxlength="160" [ngModel]="draft().name" (ngModelChange)="update('name', $event)" />
+          </app-form-field>
+          <app-form-field label="Telepon" forId="vendorPhone">
+            <input id="vendorPhone" name="vendorPhone" type="tel" inputmode="tel" autocomplete="tel" maxlength="20" pattern="[+]?[0-9 ()-]{8,20}" placeholder="0812... atau +62812..." [ngModel]="draft().phone" (ngModelChange)="update('phone', $event)" />
+          </app-form-field>
+          <app-form-field label="Email" forId="vendorEmail">
+            <input id="vendorEmail" name="vendorEmail" type="email" maxlength="254" [ngModel]="draft().email" (ngModelChange)="update('email', $event)" />
+          </app-form-field>
+          <app-form-field label="Alamat" forId="vendorAddress" [wide]="true">
+            <input id="vendorAddress" name="vendorAddress" maxlength="300" [ngModel]="draft().address" (ngModelChange)="update('address', $event)" />
+          </app-form-field>
+          <app-form-field label="Catatan" forId="vendorNotes" [wide]="true">
+            <input id="vendorNotes" name="vendorNotes" maxlength="500" [ngModel]="draft().notes" (ngModelChange)="update('notes', $event)" />
+          </app-form-field>
+        </div>
+        @if (editingId()) {
+          <label class="active-toggle"><input name="vendorActive" type="checkbox" [ngModel]="draft().active" (ngModelChange)="update('active', $event)" /><span>Vendor aktif</span></label>
+        }
+        <app-button buttonClass="admin-primary-button" type="submit" [disabled]="saving()" [loading]="saving()">
+          @if (saving()) { <app-spinner spinnerClass="admin-spinner" /> Menyimpan... }
+          @else { {{ editingId() ? 'Simpan perubahan' : 'Tambah vendor' }} }
+        </app-button>
+      </form>
+
+      <div class="admin-list-card">
+        <div class="form-card-heading">
+          <div><h3>Daftar vendor</h3><p>Vendor nonaktif tidak tersedia pada transaksi baru.</p></div>
+          <app-search-field label="Cari vendor" placeholder="Nama, kontak, atau alamat" [value]="search()" (valueChange)="searchVendors($event)" />
+        </div>
+        @if (loading()) { <div class="admin-empty">Memuat vendor...</div> }
+        @else if (vendors().length) {
+          <div class="admin-table-scroll">
+            <table class="admin-table">
+              <thead><tr>
+                <th><app-sort-header label="VENDOR" field="name" [active]="sortBy() === 'name'" [direction]="sortOrder()" (sortChange)="sort($event)" /></th>
+                <th><app-sort-header label="KONTAK" field="phone" [active]="sortBy() === 'phone'" [direction]="sortOrder()" (sortChange)="sort($event)" /></th>
+                <th><app-sort-header label="STATUS" field="active" [active]="sortBy() === 'active'" [direction]="sortOrder()" (sortChange)="sort($event)" /></th>
+                <th></th>
+              </tr></thead>
+              <tbody>
+                @for (vendor of vendors(); track vendor.id) {
+                  <tr>
+                    <td><strong>{{ vendor.name }}</strong><small>{{ vendor.address || 'Alamat belum diisi' }}</small></td>
+                    <td>{{ vendor.phone || vendor.email || '—' }}</td>
+                    <td><app-badge class="product-status" [class.product-status-inactive]="!vendor.active">{{ vendor.active ? 'Aktif' : 'Nonaktif' }}</app-badge></td>
+                    <td><div class="product-actions">
+                      <button class="table-edit-button" type="button" (click)="edit(vendor)">Ubah</button>
+                      <button class="table-deactivate-button" type="button" [disabled]="!vendor.active || deactivatingId() === vendor.id" (click)="deactivate(vendor)">Nonaktifkan</button>
+                    </div></td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        } @else { <div class="admin-empty">{{ search().trim() ? 'Vendor tidak ditemukan.' : 'Belum ada vendor.' }}</div> }
+        <app-pagination [page]="page()" [pageCount]="pageCount()" [total]="total()" label="Paginasi vendor" (pageChange)="setPage($event)" />
+      </div>
+    </div>
+  </section>
+</app-admin-shell>

@@ -1,0 +1,296 @@
+import { provideHttpClient } from '@angular/common/http';
+import { provideHttpClientTesting, HttpTestingController } from '@angular/common/http/testing';
+import { withInterceptors } from '@angular/common/http';
+import { ComponentFixture } from '@angular/core/testing';
+import { TestBed } from '@angular/core/testing';
+import { ActivatedRoute, provideRouter } from '@angular/router';
+import { ManagementPage } from './management-page';
+import { authInterceptor } from '../../../../core/http/auth.interceptor';
+import { PosApiService } from '../../../../core/data-access/pos-api.service';
+import { POS_REPOSITORY } from '../../../pos/application/pos-repository.token';
+
+describe('ManagementPage', () => {
+  let http: HttpTestingController;
+  let routeData: Record<string, unknown>;
+  const sampleSalesman = {
+    id: '550e8400-e29b-41d4-a716-446655440018',
+    name: 'Sari Sales',
+    email: 'sari.sales@example.test',
+    role: 'salesman' as const,
+    active: true,
+  };
+
+  beforeEach(async () => {
+    routeData = { section: 'users' };
+    await TestBed.configureTestingModule({
+      imports: [ManagementPage],
+      providers: [
+        provideHttpClient(withInterceptors([authInterceptor])),
+        provideHttpClientTesting(),
+        provideRouter([]),
+        { provide: POS_REPOSITORY, useExisting: PosApiService },
+        {
+          provide: ActivatedRoute,
+          useValue: {
+            get snapshot() {
+              return { data: routeData };
+            },
+          },
+        },
+      ],
+    }).compileComponents();
+    http = TestBed.inject(HttpTestingController);
+  });
+
+  afterEach(() => {
+    http.verify();
+    vi.restoreAllMocks();
+  });
+
+  function render(
+    section: 'users' | 'salesmen' | 'roles' = 'users',
+    users = section === 'salesmen' ? [sampleSalesman] : [],
+  ): { fixture: ComponentFixture<ManagementPage>; element: HTMLElement } {
+    routeData = { section };
+    const fixture = TestBed.createComponent(ManagementPage);
+    fixture.detectChanges();
+    http.expectOne({ method: 'GET', url: '/api/v1/user-roles' }).flush([
+      {
+        id: '550e8400-e29b-41d4-a716-446655440001',
+        code: 'admin',
+        name: 'Administrator',
+        active: true,
+      },
+      {
+        id: '550e8400-e29b-41d4-a716-446655440002',
+        code: 'kasir',
+        name: 'Kasir',
+        active: true,
+      },
+      {
+        id: '550e8400-e29b-41d4-a716-446655440003',
+        code: 'salesman',
+        name: 'Salesman',
+        active: true,
+      },
+      {
+        id: '550e8400-e29b-41d4-a716-446655440004',
+        code: 'customer',
+        name: 'Customer',
+        active: true,
+      },
+    ]);
+    if (section === 'users' || section === 'salesmen') {
+      const request = http.expectOne(
+        (pending) =>
+          pending.url === (section === 'salesmen' ? '/api/v1/salesmen/q' : '/api/v1/users'),
+      );
+      if (section === 'salesmen') {
+        expect(request.request.method).toBe('POST');
+        expect(request.request.body).toEqual({
+          page: 1,
+          limit: 5,
+          search: '',
+          sortBy: 'name',
+          sortOrder: 'asc',
+        });
+        request.flush({
+          data: users,
+          pagination: { page: 1, limit: 5, total: users.length },
+        });
+      } else {
+        expect(request.request.method).toBe('GET');
+        request.flush({
+          data: users,
+          pagination: { page: 1, limit: 5, total: users.length, pages: Math.ceil(users.length / 5) },
+        });
+      }
+    }
+    fixture.detectChanges();
+    return { fixture, element: fixture.nativeElement as HTMLElement };
+  }
+
+  it('shows user creation on its own page and loads active role choices', () => {
+    const { element } = render('users');
+    const roleOptions = Array.from(
+      element.querySelectorAll<HTMLOptionElement>('#userRole option'),
+    ).map((option) => ({ value: option.value, label: option.textContent?.trim() }));
+
+    expect(roleOptions).toEqual([
+      { value: 'admin', label: 'Administrator' },
+      { value: 'cashier', label: 'Kasir' },
+      { value: 'salesman', label: 'Salesman' },
+      { value: 'customer', label: 'Customer' },
+    ]);
+    expect(element.querySelector('[name="userName"]')).not.toBeNull();
+    expect(element.querySelector('[name^="roleName-"]')).toBeNull();
+  });
+
+  it('shows built-in role management on its own page', () => {
+    const { element } = render('roles');
+
+    expect(element.querySelector('#role-name-550e8400-e29b-41d4-a716-446655440002')).not.toBeNull();
+    expect(element.querySelector('[name="userName"]')).toBeNull();
+  });
+
+  it('sorts roles by code when the code column is selected', () => {
+    const { fixture, element } = render('roles');
+    const codeSortButton = element.querySelector<HTMLButtonElement>(
+      'thead th:nth-child(2) app-sort-header button',
+    );
+
+    expect(codeSortButton).not.toBeNull();
+    codeSortButton!.click();
+    fixture.detectChanges();
+
+    const visibleCodes = Array.from(element.querySelectorAll('tbody tr td:nth-child(2)'))
+      .map((cell) => cell.textContent?.trim());
+    expect(visibleCodes).toEqual(['salesman', 'kasir', 'customer', 'admin']);
+  });
+
+  it('shows a dedicated salesman list filtered by the salesman role', () => {
+    const { element } = render('salesmen');
+
+    expect(element.querySelector('#user-heading')?.textContent).toContain('Salesman');
+    expect(element.textContent).toContain('Sari Sales');
+    expect(element.textContent).toContain('sari.sales@example.test');
+    expect(element.querySelector<HTMLInputElement>('#userRole')?.value).toBe('Salesman');
+    expect(element.querySelector('#userRole')?.hasAttribute('readonly')).toBe(true);
+    expect(element.querySelector<HTMLInputElement>('#salesmanImage')?.type).toBe('file');
+  });
+
+  it('creates a salesman through the dedicated API route without a client role field', () => {
+    const { fixture, element } = render('salesmen', []);
+    fixture.componentInstance.updateUserField('name', 'Budi Sales');
+    fixture.componentInstance.updateUserField('email', 'budi.sales@example.test');
+    fixture.componentInstance.updateUserField('password', 'a-secure-password');
+    fixture.detectChanges();
+
+    element
+      .querySelector<HTMLFormElement>('#user-form')
+      ?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    fixture.detectChanges();
+
+    const request = http.expectOne({ method: 'POST', url: '/api/v1/salesmen' });
+    expect(request.request.body).toEqual({
+      name: 'Budi Sales',
+      email: 'budi.sales@example.test',
+      password: 'a-secure-password',
+      phone: null,
+      employeeCode: null,
+      territory: null,
+      commissionRate: null,
+    });
+    request.flush({
+      message: 'Success',
+      data: {
+        id: '550e8400-e29b-41d4-a716-446655440032',
+        name: 'Budi Sales',
+        email: 'budi.sales@example.test',
+        role: 'salesman',
+        active: true,
+      },
+    });
+    http.expectOne({ method: 'POST', url: '/api/v1/salesmen/q' }).flush({
+      data: [],
+      pagination: { page: 1, limit: 5, total: 0 },
+    });
+    fixture.detectChanges();
+
+    expect(element.textContent).toContain('berhasil dibuat sebagai Salesman');
+    expect(element.querySelector<HTMLInputElement>('#userName')?.value).toBe('');
+    expect(element.querySelector<HTMLInputElement>('#userEmail')?.value).toBe('');
+  });
+
+  it('updates a built-in role display name through the role API', () => {
+    const { fixture, element } = render('roles');
+    const roleId = '550e8400-e29b-41d4-a716-446655440002';
+    const roleNameInput = element.querySelector<HTMLInputElement>(`#role-name-${roleId}`);
+    expect(roleNameInput).not.toBeNull();
+    fixture.componentInstance.updateRoleNameDraft(roleId, 'Kasir Toko');
+    fixture.detectChanges();
+
+    roleNameInput!
+      .closest('form')
+      ?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    fixture.detectChanges();
+
+    const request = http.expectOne({ method: 'PATCH', url: `/api/v1/user-roles/${roleId}` });
+    expect(request.request.body).toEqual({ name: 'Kasir Toko' });
+    request.flush({
+      message: 'Success',
+      data: { id: roleId, code: 'kasir', name: 'Kasir Toko', active: true },
+    });
+    fixture.detectChanges();
+
+    expect(element.textContent).toContain('Nama role kasir berhasil diperbarui.');
+  });
+
+  it('creates a custom role from the role management page', () => {
+    const { fixture, element } = render('roles');
+    fixture.componentInstance.updateRoleField('code', 'gudang');
+    fixture.componentInstance.updateRoleField('name', 'Petugas Gudang');
+    fixture.detectChanges();
+
+    element
+      .querySelector<HTMLFormElement>('.role-create-form')
+      ?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    fixture.detectChanges();
+
+    const request = http.expectOne({ method: 'POST', url: '/api/v1/user-roles' });
+    expect(request.request.body).toEqual({ code: 'gudang', name: 'Petugas Gudang', active: true });
+    request.flush({
+      id: '550e8400-e29b-41d4-a716-446655440019',
+      code: 'gudang',
+      name: 'Petugas Gudang',
+      active: true,
+    });
+    fixture.detectChanges();
+
+    expect(element.textContent).toContain('Petugas Gudang');
+    expect(element.textContent).toContain('Role Petugas Gudang berhasil ditambahkan.');
+    expect(element.querySelector<HTMLInputElement>('#roleCode')?.value).toBe('');
+    expect(element.querySelector<HTMLInputElement>('#roleName')?.value).toBe('');
+  });
+
+  it('creates a new user without retaining the password in the submitted user list', async () => {
+    const { fixture, element } = render('users');
+    fixture.componentInstance.updateUserField('name', 'Sari Kasir');
+    fixture.componentInstance.updateUserField('email', 'sari@example.test');
+    fixture.componentInstance.updateUserField('password', 'password-minimum-12');
+    fixture.detectChanges();
+
+    const form = element.querySelector('[name="userName"]')?.closest('form');
+    expect(form).not.toBeNull();
+    form!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    fixture.detectChanges();
+
+    const request = http.expectOne({ method: 'POST', url: '/api/v1/users' });
+    expect(request.request.body).toEqual({
+      name: 'Sari Kasir',
+      email: 'sari@example.test',
+      password: 'password-minimum-12',
+      role: 'kasir',
+    });
+    request.flush({
+      message: 'Success',
+      data: {
+        id: '550e8400-e29b-41d4-a716-446655440015',
+        name: 'Sari Kasir',
+        email: 'sari@example.test',
+        role: 'kasir',
+        active: true,
+      },
+    });
+    http.expectOne(
+      '/api/v1/users?page=1&limit=5&search=&sortBy=name&sortOrder=asc',
+    ).flush({
+      data: [],
+      pagination: { page: 1, limit: 5, total: 0, pages: 0 },
+    });
+    fixture.detectChanges();
+
+    expect(element.textContent).toContain('sari@example.test');
+    expect(element.textContent).not.toContain('password-minimum-12');
+  });
+});

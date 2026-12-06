@@ -1,0 +1,70 @@
+<app-admin-shell
+  title="Laporan Bahan Baku"
+  description="Lihat stok dan estimasi nilai persediaan bahan baku."
+  [errorMessage]="errorMessage()"
+  (logout)="logout()"
+  (dismissError)="dismissError()"
+>
+  <section class="admin-section" aria-labelledby="materials-report-heading">
+    <div class="admin-section-heading">
+      <div class="section-icon product-section-icon">◈</div>
+      <div>
+        <h2 id="materials-report-heading">Laporan bahan baku</h2>
+        <p>Ringkasan stok dan nilai persediaan bahan baku.</p>
+      </div>
+    </div>
+    @if (loading()) {
+      <div class="admin-empty">Memuat laporan...</div>
+    } @else if (report(); as result) {
+      <div class="report-summary">
+        <div>
+          <small>NILAI PERSEDIAAN BAHAN BAKU</small
+          ><strong>{{ formatMoney(result.totalValue) }}</strong>
+        </div>
+      </div>
+      <app-search-field
+        label="Cari laporan bahan baku"
+        placeholder="Nama bahan, SKU, atau kategori"
+        [value]="search()"
+        (valueChange)="searchRows($event)"
+      />
+      @if (filteredRows().length) {
+        <div class="admin-table-scroll">
+          <table class="admin-table">
+            <thead>
+              <tr>
+                <th><app-sort-header label="BAHAN" field="name" [active]="sortBy() === 'name'" [direction]="sortOrder()" (sortChange)="sort('name')" /></th>
+                <th><app-sort-header label="STOK" field="stock" [active]="sortBy() === 'stock'" [direction]="sortOrder()" (sortChange)="sort('stock')" /></th>
+                <th><app-sort-header label="MODAL / UNIT" field="unitCost" [active]="sortBy() === 'unitCost'" [direction]="sortOrder()" (sortChange)="sort('unitCost')" /></th>
+                <th><app-sort-header label="NILAI STOK" field="value" [active]="sortBy() === 'value'" [direction]="sortOrder()" (sortChange)="sort('value')" /></th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (material of visibleRows(); track material.id) {
+                <tr>
+                  <td>
+                    {{ material.name }}<small>{{ material.sku }}</small>
+                  </td>
+                  <td>{{ material.stock }} {{ material.unit }}</td>
+                  <td>{{ formatMoney(material.unitCost) }}</td>
+                  <td>{{ formatMoney(material.stock * material.unitCost) }}</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+        <app-pagination
+          [page]="page()"
+          [pageCount]="pageCount()"
+          [total]="filteredRows().length"
+          label="Paginasi laporan bahan baku"
+          (pageChange)="setPage($event)"
+        />
+      } @else {
+        <div class="admin-empty">
+          {{ result.data.length ? 'Bahan baku tidak ditemukan.' : 'Belum ada data bahan baku.' }}
+        </div>
+      }
+    }
+  </section>
+</app-admin-shell>

@@ -1,0 +1,99 @@
+<app-admin-shell
+  title="Laporan Penjualan"
+  description="Ringkasan transaksi dan pendapatan pada periode tertentu."
+  [errorMessage]="errorMessage()"
+  (logout)="logout()"
+  (dismissError)="dismissError()"
+>
+  <section class="admin-section" aria-labelledby="sales-report-heading">
+    <div class="admin-section-heading">
+      <div class="section-icon product-section-icon">↗</div>
+      <div>
+        <h2 id="sales-report-heading">Laporan penjualan</h2>
+        <p>Penjualan dan status transaksi berdasarkan periode.</p>
+      </div>
+    </div>
+    <form class="report-filter" (ngSubmit)="load()">
+      <app-form-field label="Dari tanggal" forId="reportFrom" [required]="true"
+        ><input
+          id="reportFrom"
+          name="reportFrom"
+          type="date"
+          required
+          [ngModel]="fromDate()"
+          (ngModelChange)="fromDate.set($event)"
+      /></app-form-field>
+      <app-form-field label="Sampai tanggal" forId="reportTo" [required]="true"
+        ><input
+          id="reportTo"
+          name="reportTo"
+          type="date"
+          required
+          [ngModel]="toDate()"
+          (ngModelChange)="toDate.set($event)"
+      /></app-form-field>
+      <app-button
+        buttonClass="admin-primary-button"
+        type="submit"
+        [disabled]="loading()"
+        [loading]="loading()"
+        >Tampilkan laporan</app-button
+      >
+    </form>
+    @if (loading()) {
+      <div class="admin-empty">Memuat laporan...</div>
+    } @else if (report(); as result) {
+      <div class="report-summary">
+        <div>
+          <small>TOTAL PENJUALAN</small><strong>{{ formatMoney(result.totalRevenue) }}</strong>
+        </div>
+        <div>
+          <small>JUMLAH TRANSAKSI</small><strong>{{ result.transactionCount }}</strong>
+        </div>
+      </div>
+      <app-search-field
+        label="Cari laporan penjualan"
+        placeholder="Transaksi, tanggal, customer, atau status"
+        [value]="search()"
+        (valueChange)="searchRows($event)"
+      />
+      @if (filteredRows().length) {
+        <div class="admin-table-scroll">
+          <table class="admin-table">
+            <thead>
+              <tr>
+                <th><app-sort-header label="ID TRANSAKSI" field="id" [active]="sortBy() === 'id'" [direction]="sortOrder()" (sortChange)="sort('id')" /></th>
+                <th><app-sort-header label="TANGGAL" field="date" [active]="sortBy() === 'date'" [direction]="sortOrder()" (sortChange)="sort('date')" /></th>
+                <th><app-sort-header label="STATUS" field="status" [active]="sortBy() === 'status'" [direction]="sortOrder()" (sortChange)="sort('status')" /></th>
+                <th><app-sort-header label="CUSTOMER" field="customerName" [active]="sortBy() === 'customerName'" [direction]="sortOrder()" (sortChange)="sort('customerName')" /></th>
+                <th><app-sort-header label="TOTAL" field="total" [active]="sortBy() === 'total'" [direction]="sortOrder()" (sortChange)="sort('total')" /></th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (sale of visibleRows(); track sale.id) {
+                <tr>
+                  <td>{{ sale.id }}</td>
+                  <td>{{ sale.date | date: 'medium' }}</td>
+                  <td>{{ sale.status }}</td>
+                  <td>{{ sale.customerName || 'Customer umum' }}</td>
+                  <td>{{ formatMoney(sale.total) }}</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+        <app-pagination
+          [page]="page()"
+          [pageCount]="pageCount()"
+          [total]="filteredRows().length"
+          label="Paginasi laporan penjualan"
+          (pageChange)="setPage($event)"
+        />
+      } @else {
+        <div class="admin-empty">
+          {{ result.data.length ? 'Penjualan tidak ditemukan.' : 'Belum ada data penjualan.' }}
+        </div>
+      }
+    }
+  </section>
+</app-admin-shell>

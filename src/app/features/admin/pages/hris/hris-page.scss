@@ -1,0 +1,184 @@
+:host {
+  display: block;
+}
+
+.hris-page {
+  display: grid;
+  gap: 1rem;
+}
+
+.hris-tabs,
+.hris-actions,
+.hris-inline-form,
+.hris-checkboxes {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+}
+
+.hris-tabs {
+  border-bottom: 1px solid var(--border-color, #e2e8f0);
+  padding-bottom: 0.75rem;
+}
+
+.hris-tabs button {
+  border: 1px solid var(--border-color, #dbe3ec);
+  border-radius: 999px;
+  background: #fff;
+  color: var(--text-secondary, #475569);
+  cursor: pointer;
+  font: inherit;
+  padding: 0.55rem 0.9rem;
+}
+
+.hris-tabs button.active {
+  border-color: var(--primary, #2563eb);
+  background: #eff6ff;
+  color: var(--primary, #1d4ed8);
+  font-weight: 650;
+}
+
+.hris-layout {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 28rem), 1fr));
+}
+
+.hris-card {
+  min-width: 0;
+  border: 1px solid var(--border-color, #e2e8f0);
+  border-radius: 0.9rem;
+  background: #fff;
+  padding: 1.15rem;
+}
+
+.hris-card h2,
+.hris-card h3 {
+  margin: 0 0 1rem;
+}
+
+.hris-card h3 {
+  margin-top: 1.25rem;
+}
+
+.hris-form {
+  display: grid;
+  gap: 1rem;
+}
+
+.hris-form-grid {
+  display: grid;
+  gap: 0.85rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+}
+
+.hris-form-grid textarea {
+  width: 100%;
+  resize: vertical;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.hris-checkboxes {
+  color: var(--text-secondary, #475569);
+  font-size: 0.92rem;
+}
+
+.hris-checkbox,
+.hris-checkboxes label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.hris-inline-form {
+  align-items: end;
+}
+
+.hris-note {
+  margin: 0;
+  color: var(--text-secondary, #475569);
+  line-height: 1.55;
+}
+
+.hris-table-wrap {
+  overflow-x: auto;
+}
+
+.hris-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+}
+
+.hris-table th,
+.hris-table td {
+  border-bottom: 1px solid var(--border-color, #e2e8f0);
+  padding: 0.7rem 0.6rem;
+  text-align: left;
+  vertical-align: top;
+}
+
+.hris-table th {
+  color: var(--text-secondary, #475569);
+  font-size: 0.78rem;
+  text-transform: uppercase;
+}
+
+.hris-table small,
+.hris-list-card small {
+  display: block;
+  color: var(--text-secondary, #64748b);
+  margin-top: 0.2rem;
+}
+
+.hris-status {
+  display: inline-block;
+  border-radius: 999px;
+  background: #eff6ff;
+  color: #1d4ed8;
+  font-size: 0.78rem;
+  padding: 0.2rem 0.55rem;
+  text-transform: capitalize;
+}
+
+.hris-list-card,
+.hris-list-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  border-bottom: 1px solid var(--border-color, #e2e8f0);
+  padding: 0.8rem 0;
+}
+
+.hris-list-card > div {
+  display: grid;
+  gap: 0.25rem;
+}
+
+.hris-list-card p {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+.hris-policy-list {
+  display: grid;
+  gap: 0.35rem;
+  color: var(--text-secondary, #475569);
+}
+
+.attendance-self p {
+  color: var(--text-secondary, #475569);
+}
+
+@media (max-width: 640px) {
+  .hris-card {
+    padding: 0.85rem;
+  }
+
+  .hris-table {
+    min-width: 42rem;
+  }
+}

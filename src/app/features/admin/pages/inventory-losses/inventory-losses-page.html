@@ -1,0 +1,178 @@
+<app-admin-shell
+  title="Barang Rusak / Kedaluwarsa"
+  description="Catat kehilangan stok produk atau bahan baku."
+  [errorMessage]="errorMessage()"
+  [successMessage]="successMessage()"
+  (logout)="logout()"
+  (dismissError)="dismissError()"
+  (dismissSuccess)="dismissSuccess()"
+>
+  <section class="admin-section" aria-labelledby="losses-heading">
+    <div class="admin-section-heading">
+      <div class="section-icon user-section-icon">⊘</div>
+      <div>
+        <h2 id="losses-heading">Barang rusak / kedaluwarsa</h2>
+        <p>Stok dikurangi dan biaya kehilangan dicatat untuk laporan laba rugi.</p>
+      </div>
+    </div>
+    <div class="management-grid">
+      <form class="admin-form-card" (ngSubmit)="createLoss()">
+        <div class="form-card-heading">
+          <div>
+            <h3>Catat kehilangan stok</h3>
+            <p>Pilih produk atau bahan baku yang terdampak.</p>
+          </div>
+        </div>
+        <div class="form-grid">
+          <app-form-field label="Jenis persediaan" forId="lossType" [required]="true">
+            <select
+              id="lossType"
+              name="lossType"
+              [ngModel]="inventoryType()"
+              (ngModelChange)="changeInventoryType($event)"
+            >
+              <option value="product">Produk</option>
+              <option value="raw-material">Bahan baku</option>
+            </select>
+          </app-form-field>
+          <app-form-field label="Alasan" forId="lossReason" [required]="true">
+            <select
+              id="lossReason"
+              name="lossReason"
+              [ngModel]="draft().reason"
+              (ngModelChange)="update('reason', $event)"
+            >
+              <option value="expired">Kedaluwarsa</option>
+              <option value="damaged">Rusak</option>
+            </select>
+          </app-form-field>
+          <app-form-field label="Barang" forId="lossItem" [wide]="true" [required]="true">
+            <select
+              id="lossItem"
+              name="lossItem"
+              required
+              [ngModel]="draft().itemId"
+              (ngModelChange)="update('itemId', $event)"
+            >
+              <option value="" disabled>Pilih barang</option>
+              @if (inventoryType() === 'product') {
+                @for (product of products(); track product.id) {
+                  <option [value]="product.id">
+                    {{ product.name }} · stok {{ product.stock }}
+                  </option>
+                }
+              } @else {
+                @for (material of materials(); track material.id) {
+                  <option [value]="material.id">
+                    {{ material.name }} · stok {{ material.stock }} {{ material.unit }}
+                  </option>
+                }
+              }
+            </select>
+          </app-form-field>
+          <app-form-field label="Jumlah" forId="lossQuantity" [required]="true">
+            <input
+              id="lossQuantity"
+              name="lossQuantity"
+              type="number"
+              [min]="inventoryType() === 'product' ? 1 : 0.001"
+              [step]="quantityStep()"
+              required
+              [ngModel]="draft().quantity"
+              (ngModelChange)="update('quantity', $event === null ? null : +$event)"
+            />
+          </app-form-field>
+          <app-form-field label="Tanggal kejadian" forId="lossDate" [required]="true">
+            <input
+              id="lossDate"
+              name="lossDate"
+              type="date"
+              required
+              [ngModel]="draft().occurredAt"
+              (ngModelChange)="update('occurredAt', $event)"
+            />
+          </app-form-field>
+          <app-form-field label="Catatan" forId="lossNotes" [wide]="true">
+            <input
+              id="lossNotes"
+              name="lossNotes"
+              maxlength="500"
+              [ngModel]="draft().notes"
+              (ngModelChange)="update('notes', $event)"
+            />
+          </app-form-field>
+        </div>
+        <app-button
+          buttonClass="admin-primary-button"
+          type="submit"
+          [disabled]="saving()"
+          [loading]="saving()"
+        >
+          @if (saving()) {
+            <app-spinner spinnerClass="admin-spinner" /> Menyimpan...
+          } @else {
+            Catat kehilangan
+          }
+        </app-button>
+      </form>
+
+      <div class="admin-list-card">
+        <div class="form-card-heading">
+          <div>
+            <h3>Riwayat kehilangan</h3>
+            <p>Termasuk produk dan bahan baku.</p>
+          </div>
+          <app-search-field
+            label="Cari kehilangan stok"
+            placeholder="Barang, alasan, atau jenis"
+            [value]="search()"
+            (valueChange)="searchLosses($event)"
+          />
+        </div>
+        @if (loading()) {
+          <div class="admin-empty">Memuat riwayat...</div>
+        } @else if (losses().length) {
+          <div class="admin-table-scroll">
+            <table class="admin-table">
+              <thead>
+                <tr>
+                  <th><app-sort-header label="BARANG" field="itemName" [active]="sortBy() === 'itemName'" [direction]="sortOrder()" (sortChange)="sort($event)" /></th>
+                  <th><app-sort-header label="ALASAN / TANGGAL" field="occurredAt" [active]="sortBy() === 'occurredAt'" [direction]="sortOrder()" (sortChange)="sort($event)" /></th>
+                  <th><app-sort-header label="JUMLAH" field="quantity" [active]="sortBy() === 'quantity'" [direction]="sortOrder()" (sortChange)="sort($event)" /></th>
+                  <th><app-sort-header label="NILAI" field="totalCost" [active]="sortBy() === 'totalCost'" [direction]="sortOrder()" (sortChange)="sort($event)" /></th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (loss of losses(); track loss.id) {
+                  <tr>
+                    <td>
+                      <strong>{{ loss.itemName }}</strong
+                      ><small>{{
+                        loss.inventoryType === 'product' ? 'Produk' : 'Bahan baku'
+                      }}</small>
+                    </td>
+                    <td>
+                      {{ loss.reason === 'expired' ? 'Kedaluwarsa' : 'Rusak'
+                      }}<small>{{ loss.occurredAt | date: 'mediumDate' }}</small>
+                    </td>
+                    <td>{{ loss.quantity }}</td>
+                    <td>{{ formatMoney(loss.totalCost) }}</td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        } @else {
+          <div class="admin-empty">
+            {{
+              search().trim()
+                ? 'Catatan kehilangan tidak ditemukan.'
+                : 'Belum ada kehilangan stok yang dicatat.'
+            }}
+          </div>
+        }
+        <app-pagination [page]="page()" [pageCount]="pageCount()" [total]="total()" label="Paginasi kehilangan stok" (pageChange)="setPage($event)" />
+      </div>
+    </div>
+  </section>
+</app-admin-shell>

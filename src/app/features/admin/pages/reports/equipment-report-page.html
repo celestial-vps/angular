@@ -1,0 +1,70 @@
+<app-admin-shell
+  title="Laporan Peralatan"
+  description="Lihat status dan nilai perolehan peralatan toko."
+  [errorMessage]="errorMessage()"
+  (logout)="logout()"
+  (dismissError)="dismissError()"
+>
+  <section class="admin-section" aria-labelledby="equipment-report-heading">
+    <div class="admin-section-heading">
+      <div class="section-icon product-section-icon">▤</div>
+      <div>
+        <h2 id="equipment-report-heading">Laporan peralatan</h2>
+        <p>Status dan nilai perolehan aset toko.</p>
+      </div>
+    </div>
+    @if (loading()) {
+      <div class="admin-empty">Memuat laporan...</div>
+    } @else if (report(); as result) {
+      <div class="report-summary">
+        <div>
+          <small>NILAI PEROLEHAN PERALATAN</small
+          ><strong>{{ formatMoney(result.totalValue) }}</strong>
+        </div>
+      </div>
+      <app-search-field
+        label="Cari laporan peralatan"
+        placeholder="Nama, kategori, nomor seri, atau status"
+        [value]="search()"
+        (valueChange)="searchRows($event)"
+      />
+      @if (filteredRows().length) {
+        <div class="admin-table-scroll">
+          <table class="admin-table">
+            <thead>
+              <tr>
+                <th><app-sort-header label="PERALATAN" field="name" [active]="sortBy() === 'name'" [direction]="sortOrder()" (sortChange)="sort('name')" /></th>
+                <th><app-sort-header label="KATEGORI" field="category" [active]="sortBy() === 'category'" [direction]="sortOrder()" (sortChange)="sort('category')" /></th>
+                <th><app-sort-header label="STATUS" field="status" [active]="sortBy() === 'status'" [direction]="sortOrder()" (sortChange)="sort('status')" /></th>
+                <th><app-sort-header label="NILAI PEROLEHAN" field="purchaseCost" [active]="sortBy() === 'purchaseCost'" [direction]="sortOrder()" (sortChange)="sort('purchaseCost')" /></th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (item of visibleRows(); track item.id) {
+                <tr>
+                  <td>
+                    {{ item.name }}<small>{{ item.serialNumber || 'Tanpa nomor seri' }}</small>
+                  </td>
+                  <td>{{ item.category }}</td>
+                  <td>{{ item.status }}</td>
+                  <td>{{ formatMoney(item.purchaseCost) }}</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+        <app-pagination
+          [page]="page()"
+          [pageCount]="pageCount()"
+          [total]="filteredRows().length"
+          label="Paginasi laporan peralatan"
+          (pageChange)="setPage($event)"
+        />
+      } @else {
+        <div class="admin-empty">
+          {{ result.data.length ? 'Peralatan tidak ditemukan.' : 'Belum ada data peralatan.' }}
+        </div>
+      }
+    }
+  </section>
+</app-admin-shell>

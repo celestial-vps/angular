@@ -1,0 +1,520 @@
+<div class="app-shell">
+  <app-navigation (logout)="logout()" />
+
+  <main class="workspace" id="sales">
+    <header class="topbar">
+      <div class="breadcrumb">
+        <span>Workspace</span><span class="breadcrumb-divider">/</span><strong>Sales</strong>
+      </div>
+      <div class="topbar-actions">
+        <app-badge class="connection-status">
+          <span class="online-dot" [class.connection-offline]="!apiConnected()"></span>
+          {{
+            apiConnected() ? 'Terhubung' : loadingProducts() ? 'Menghubungkan' : 'Tidak terhubung'
+          }}
+        </app-badge>
+        <button class="icon-button notification-button" type="button" aria-label="Notifikasi">
+          ♧<span class="notification-dot"></span>
+        </button>
+        <span class="topbar-date">{{ todayLabel }}</span>
+      </div>
+    </header>
+
+    <div class="workspace-content">
+      <section class="welcome-row">
+        <div>
+          <span class="eyebrow">SALES / TRANSAKSI BARU</span>
+          <h1>Selamat pagi, {{ firstName() }} <span class="wave">✦</span></h1>
+          <p>Siap melayani pelanggan hari ini? Yuk mulai transaksi.</p>
+        </div>
+        <div class="welcome-actions">
+          <app-button
+            buttonClass="button button-quiet"
+            (click)="loadWorkspace()"
+            [disabled]="loadingProducts()"
+            [loading]="loadingProducts()"
+          >
+            <span class="refresh-icon">↻</span> Segarkan
+          </app-button>
+          <span class="date-chip"><span>◷</span> {{ todayLongLabel }}</span>
+        </div>
+      </section>
+
+      @if (auth.user()?.role === 'admin' && dailyReport(); as report) {
+        <section class="summary-strip" id="laporan" aria-label="Ringkasan penjualan hari ini">
+          <div class="summary-item">
+            <span class="summary-icon summary-icon-violet">▤</span>
+            <span
+              ><small>TRANSAKSI HARI INI</small><strong>{{ report.transactions }}</strong></span
+            >
+          </div>
+          <div class="summary-separator"></div>
+          <div class="summary-item">
+            <span class="summary-icon summary-icon-mint">↗</span>
+            <span
+              ><small>PENJUALAN BERHASIL</small
+              ><strong>{{ formatMoney(report.grossTotal) }}</strong></span
+            >
+          </div>
+          <span class="summary-footnote"
+            ><span class="online-dot"></span> Data transaksi berhasil</span
+          >
+        </section>
+      }
+
+      @if (errorMessage()) {
+        <app-alert class="alert alert-error workspace-alert" role="alert">
+          <span class="alert-symbol">!</span><span>{{ errorMessage() }}</span>
+          <button type="button" aria-label="Tutup pesan" (click)="errorMessage.set('')">×</button>
+        </app-alert>
+      }
+      @if (successSale(); as sale) {
+        <app-alert class="alert alert-success workspace-alert" role="status">
+          <span class="success-symbol">✓</span>
+          <span
+            >Transaksi <strong>{{ sale.id }}</strong> berhasil dibuat dengan status
+            <strong>{{ sale.status }}</strong> · {{ formatMoney(sale.changeDue) }} kembalian.</span
+          >
+          <button type="button" aria-label="Tutup pesan" (click)="successSale.set(null)">×</button>
+        </app-alert>
+      }
+      @if (offlineMessage()) {
+        <app-alert class="alert alert-success workspace-alert" role="status">
+          <span class="success-symbol">✓</span><span>{{ offlineMessage() }}</span>
+          <button type="button" aria-label="Tutup pesan" (click)="offlineMessage.set('')">×</button>
+        </app-alert>
+      }
+
+      @if (canCreateSales()) {
+        <section class="summary-strip cashier-shift-panel" aria-label="Shift dan rekonsiliasi kas">
+          @if (cashierShift(); as shift) {
+            <div class="summary-item">
+              <span class="summary-icon summary-icon-violet">◷</span>
+              <span><small>SHIFT TERBUKA</small><strong>{{ shift.id.slice(0, 8) }} · {{ shift.openedAt | date: 'shortTime' }}</strong></span>
+            </div>
+            <label class="payment-field">
+              <span>Kas fisik saat tutup (Rp)</span>
+              <input type="number" min="0" step="0.01" [ngModel]="countedCash()" (ngModelChange)="countedCash.set($event === null ? null : +$event)" />
+            </label>
+            <button type="button" class="button button-quiet" [disabled]="countedCash() === null" (click)="closeCashierShift()">Tutup & rekonsiliasi</button>
+          } @else {
+            <div class="summary-item">
+              <span class="summary-icon summary-icon-violet">◷</span>
+              <span><small>SHIFT KASIR</small><strong>Belum dibuka</strong></span>
+            </div>
+            <label class="payment-field">
+              <span>Saldo awal kas (Rp)</span>
+              <input type="number" min="0" step="0.01" [ngModel]="openingFloat()" (ngModelChange)="openingFloat.set($event === null ? null : +$event)" />
+            </label>
+            <button type="button" class="button button-primary" [disabled]="openingFloat() === null" (click)="openCashierShift()">Buka shift</button>
+          }
+          @if (shiftReconciliation(); as reconciliation) {
+            <span class="summary-footnote">
+              Ekspektasi {{ formatMoney(reconciliation.expectedCash ?? 0) }} · Hitung {{ formatMoney(reconciliation.countedCash ?? 0) }} · Selisih {{ formatMoney(reconciliation.cashDifference ?? 0) }}
+            </span>
+          }
+        </section>
+      }
+      @if (offlineQueue().length) {
+        <section class="summary-strip" aria-label="Antrean transaksi offline">
+          <div class="summary-item"><span class="summary-icon summary-icon-mint">↻</span><span><small>ANTREAN OFFLINE</small><strong>{{ offlineQueue().length }} transaksi</strong></span></div>
+          @for (entry of offlineQueue(); track entry.id) {
+            <div class="summary-item">
+              <span>{{ entry.idempotencyKey.slice(0, 8) }} · {{ entry.status }}{{ entry.error ? ' · ' + entry.error : '' }}</span>
+              @if (entry.status === 'queued') {
+                <button type="button" class="button button-quiet" [disabled]="!isOnline()" (click)="syncQueuedSale(entry)">Sinkronkan</button>
+              } @else if (entry.status === 'needs_review') {
+                <strong>Perlu ditinjau; buat ulang setelah diperbaiki.</strong>
+              }
+            </div>
+          }
+          <span class="summary-footnote">Status lokal bukan bukti pembayaran. Server memverifikasi pembayaran saat sinkronisasi.</span>
+        </section>
+      }
+
+      <div class="pos-layout">
+        <section class="catalog-panel" id="produk" aria-label="Katalog produk">
+          <div class="catalog-heading">
+            <div>
+              <h2>Pilih produk</h2>
+              <p>{{ productTotal() }} produk dalam katalog</p>
+            </div>
+            <span class="catalog-result">{{ filteredProducts().length }} ditemukan</span>
+          </div>
+
+          <div class="catalog-controls">
+            <label class="search-box">
+              <span class="search-icon" aria-hidden="true"></span>
+              <input
+                type="search"
+                placeholder="Cari nama atau SKU produk..."
+                aria-label="Cari produk berdasarkan nama atau SKU"
+                [ngModel]="searchTerm()"
+                (ngModelChange)="onSearchInput($event)"
+              />
+              <kbd>⌘ K</kbd>
+            </label>
+            <button class="filter-button" type="button" aria-label="Filter produk">
+              ☷ <span>Filter</span>
+            </button>
+          </div>
+
+          <div class="category-list" aria-label="Kategori produk">
+            @for (category of categories(); track category) {
+              <button
+                class="category-chip"
+                [class.category-chip-active]="selectedCategory() === category"
+                type="button"
+                (click)="setCategory(category)"
+              >
+                {{ category }}
+              </button>
+            }
+          </div>
+
+          @if (loadingProducts() && !products().length) {
+            <div class="loading-state">
+              <app-spinner spinnerClass="spinner spinner-dark" />
+              <span>Memuat katalog produk...</span>
+            </div>
+          } @else {
+            @if (filteredProducts().length) {
+              <div class="product-grid">
+                @for (product of filteredProducts(); track trackProduct($index, product)) {
+                  <button
+                    class="product-card"
+                    type="button"
+                    [disabled]="!canCreateSales() || product.stock < 1"
+                    (click)="addToCart(product)"
+                    [attr.aria-label]="'Tambah ' + product.name + ' ke keranjang'"
+                  >
+                    <span class="product-visual">
+                      @if (productImage(product.imageUrl); as image) {
+                        <img [src]="image" [alt]="product.name" loading="lazy" />
+                      } @else {
+                        <span class="product-initials">{{ initials(product.name) }}</span>
+                      }
+                      <span class="product-category">{{ product.category || 'Umum' }}</span>
+                      @if (product.stock < 1) {
+                        <span class="stock-out">Habis</span>
+                      }
+                    </span>
+                    <span class="product-copy">
+                      <span class="product-name">{{ product.name }}</span>
+                      <span class="product-sku"
+                        >{{ product.sku }} <span>·</span> {{ product.stock }} {{ product.unit }}</span
+                      >
+                      <span class="product-price"
+                        >{{ formatMoney(unitPrice(product)) }}<span class="add-product">+</span></span
+                      >
+                    </span>
+                  </button>
+                }
+              </div>
+            } @else if (!loadingProducts()) {
+              <div class="empty-catalog">
+                <span class="empty-icon">⌕</span>
+                <strong>Produk tidak ditemukan</strong>
+                <p>Coba kata kunci atau kategori yang berbeda.</p>
+              </div>
+            }
+
+            @if (loadingProducts()) {
+              <div class="product-load-more" aria-live="polite">
+                <app-spinner spinnerClass="spinner spinner-dark" />
+                <span>Memuat produk lainnya...</span>
+              </div>
+            }
+            @if (hasMoreProducts()) {
+              <div #productLoadMore class="product-load-sentinel" aria-hidden="true"></div>
+            }
+          }
+        </section>
+
+        @if (canCreateSales()) {
+          <aside class="cart-panel" aria-label="Keranjang transaksi">
+          <div class="cart-heading">
+            <div>
+              <h2>Pesanan</h2>
+              <p>Transaksi baru</p>
+            </div>
+            <span class="cart-count">{{ itemCount() }}</span>
+          </div>
+
+          <div class="cart-customer">
+            <span class="customer-icon">♙</span>
+            @if (auth.user()?.role !== 'customer') {
+              <label class="cart-customer-select">
+                <strong>Customer (opsional untuk membership)</strong>
+                <select
+                  aria-label="Pilih customer"
+                  [disabled]="loadingCustomers() || !activeCustomers().length"
+                  [ngModel]="selectedCustomerId()"
+                  (ngModelChange)="selectedCustomerId.set($event)"
+                >
+                  <option value="">
+                    {{
+                      loadingCustomers()
+                        ? 'Memuat customer...'
+                        : activeCustomers().length
+                          ? 'Pilih customer'
+                          : 'Belum ada customer'
+                    }}
+                  </option>
+                  @for (customer of activeCustomers(); track customer.id) {
+                    <option [value]="customer.id">
+                      {{ customer.name }} · {{ customer.phone }} · {{ customer.loyaltyPoints ?? 0 }} poin
+                    </option>
+                  }
+                </select>
+              </label>
+            } @else {
+              <span><strong>Pelanggan umum</strong><small>Pembelian langsung</small></span>
+              <button type="button" aria-label="Pilih pelanggan" disabled>⌄</button>
+            }
+          </div>
+
+          <label class="cart-warehouse-select">
+            <strong>Gudang pengeluaran stok</strong>
+            <select
+              aria-label="Pilih gudang POS"
+              [disabled]="!warehousesLoaded() || !warehouses().length || submitting() || !!cart().length"
+              [ngModel]="selectedWarehouseId()"
+              (ngModelChange)="setWarehouse($event)"
+            >
+              @if (!warehousesLoaded()) {
+                <option value="">Memuat gudang...</option>
+              } @else if (!warehouses().length) {
+                <option value="">Tidak ada gudang POS aktif</option>
+              } @else {
+                @for (warehouse of warehouses(); track warehouse.id) {
+                  <option [value]="warehouse.id">
+                    {{ warehouse.name }}{{ warehouse.isPosDefault ? ' · Default' : '' }}
+                  </option>
+                }
+              }
+            </select>
+            <small>Stok transaksi divalidasi dari gudang yang dipilih.</small>
+          </label>
+          <label class="cart-warehouse-select">
+            <strong>Kanal order</strong>
+            <select aria-label="Kanal order" [ngModel]="salesChannel()" (ngModelChange)="setSalesChannel($event)">
+              <option value="in_store">Toko</option><option value="online">Online</option>
+              <option value="phone">Telepon</option><option value="marketplace">Marketplace</option>
+            </select>
+          </label>
+          @if (!isOnline()) {
+            <p class="pricing-info" role="status">
+              Harga yang tampil saat offline hanya perkiraan. Harga dan stok akan divalidasi saat transaksi disinkronkan.
+            </p>
+          } @else if (priceQuoteLoading()) {
+            <p class="pricing-info" role="status">Memeriksa harga kanal dan cabang...</p>
+          }
+          <label class="cart-warehouse-select">
+            <strong>Pemenuhan</strong>
+            <select aria-label="Jenis pemenuhan" [ngModel]="fulfillmentType()" (ngModelChange)="fulfillmentType.set($event)">
+              <option value="counter">Bawa langsung</option><option value="pickup">Ambil di toko</option>
+              <option value="delivery">Pengiriman</option>
+            </select>
+          </label>
+          @if (fulfillmentType() === 'pickup') {
+            <label class="cart-warehouse-select">
+              <strong>Lokasi pengambilan</strong>
+              <input aria-label="Lokasi pengambilan" maxlength="240" [ngModel]="pickupLocation()" (ngModelChange)="pickupLocation.set($event)" />
+            </label>
+          } @else if (fulfillmentType() === 'delivery') {
+            <label class="cart-warehouse-select">
+              <strong>Nama penerima</strong>
+              <input aria-label="Nama penerima" maxlength="160" [ngModel]="recipientName()" (ngModelChange)="recipientName.set($event)" />
+            </label>
+            <label class="cart-warehouse-select">
+              <strong>Alamat pengiriman</strong>
+              <textarea aria-label="Alamat pengiriman" maxlength="1000" [ngModel]="deliveryAddress()" (ngModelChange)="deliveryAddress.set($event)"></textarea>
+            </label>
+          }
+
+          <div class="cart-lines">
+            @if (cart().length) {
+              @for (line of cart(); track line.product.id; let i = $index) {
+                <div class="cart-line">
+                  <span class="cart-line-avatar">{{ initials(line.product.name) }}</span>
+                  <div class="cart-line-info">
+                    <strong>{{ line.product.name }}</strong>
+                    <small>{{ formatMoney(unitPrice(line.product)) }}</small>
+                    <div class="quantity-control">
+                      <button
+                        type="button"
+                        (click)="changeQuantity(line.product.id, -1)"
+                        [attr.aria-label]="'Kurangi jumlah ' + line.product.name"
+                      >
+                        −
+                      </button>
+                      <span>{{ line.quantity }}</span>
+                      <button
+                        type="button"
+                        (click)="addToCart(line.product)"
+                        [attr.aria-label]="'Tambah jumlah ' + line.product.name"
+                      >
+                        +
+                      </button>
+                    </div>
+                    @if (line.product.trackingMode === 'serial_number') {
+                      <label class="serial-selection">
+                        <span>Nomor seri ({{ line.quantity }})</span>
+                        <textarea
+                          [name]="'serials-' + i"
+                          rows="2"
+                          [ngModel]="line.serialInput"
+                          (ngModelChange)="updateSerialNumbers(line.product.id, $event)"
+                          placeholder="Masukkan nomor seri dipisahkan koma"
+                        ></textarea>
+                      </label>
+                    }
+                    <label class="reservation-selection">
+                      <span>Reservasi stok</span>
+                      <select
+                        [name]="'reservation-' + i"
+                        [ngModel]="line.reservationId || ''"
+                        (ngModelChange)="setReservation(line.product.id, $event)"
+                      >
+                        <option value="">Tanpa reservasi</option>
+                        @for (reservation of matchingReservations(line.product.id, line.quantity); track reservation.id) {
+                          <option [value]="reservation.id">
+                            {{ reservation.id.slice(0, 8) }} · {{ reservation.quantity }} unit
+                          </option>
+                        }
+                      </select>
+                      <button
+                        type="button"
+                        [disabled]="submitting() || (line.product.trackingMode === 'serial_number' && line.serialNumbers.length !== line.quantity)"
+                        (click)="createReservationForLine(line)"
+                      >Reservasi {{ line.quantity }} unit</button>
+                    </label>
+                  </div>
+                  <div class="cart-line-total">
+                    <strong>{{ formatMoney(unitPrice(line.product) * line.quantity) }}</strong>
+                    <button
+                      type="button"
+                      (click)="removeFromCart(line.product.id)"
+                      [attr.aria-label]="'Hapus ' + line.product.name"
+                    >
+                      ×
+                    </button>
+                  </div>
+                </div>
+              }
+            } @else {
+              <div class="empty-cart">
+                <span class="empty-cart-icon">▱</span>
+                <strong>Keranjang masih kosong</strong>
+                <p>Pilih produk untuk memulai transaksi.</p>
+              </div>
+            }
+          </div>
+
+          <div class="cart-bottom">
+            <label class="discount-field">
+              <span>Diskon transaksi</span>
+              <span class="discount-input-wrap">
+                <span>Rp</span>
+                <input
+                  type="number"
+                  min="0"
+                  [max]="subtotal()"
+                  placeholder="0"
+                  aria-label="Nominal diskon rupiah"
+                  [ngModel]="discountAmount()"
+                  (ngModelChange)="discountAmount.set($event === null ? null : +$event)"
+                />
+              </span>
+            </label>
+            <label class="payment-field">
+              <span>Kode kupon</span>
+              <input maxlength="40" autocomplete="off" [ngModel]="couponCode()" (ngModelChange)="couponCode.set($event.toUpperCase())" />
+            </label>
+            @if (selectedCustomerId()) {
+              <label class="payment-field">
+                <span>Gunakan poin (1 poin = {{ formatMoney(loyaltyPolicy()?.currencyPerPoint ?? 0) }})</span>
+                <input type="number" min="0" [max]="selectedCustomer()?.loyaltyPoints ?? 0" [ngModel]="loyaltyPointsToRedeem()" (ngModelChange)="loyaltyPointsToRedeem.set($event === null ? 0 : +$event)" />
+              </label>
+            }
+            <div class="totals">
+              <div>
+                <span>Subtotal ({{ itemCount() }} item)</span
+                ><strong>{{ formatMoney(subtotal()) }}</strong>
+              </div>
+              <div>
+                <span>Diskon</span
+                ><strong class="discount-value">− {{ formatMoney(discount()) }}</strong>
+              </div>
+              <div>
+                <span>Pajak ({{ taxRate() }}%)</span><strong>{{ formatMoney(taxAmount()) }}</strong>
+              </div>
+              <div class="total-row">
+                <span>Total pembayaran</span><strong>{{ formatMoney(totalWithTax()) }}</strong>
+              </div>
+              <label class="payment-field">
+                <span>Metode pembayaran</span>
+                <select
+                  aria-label="Metode pembayaran"
+                  [ngModel]="paymentMethod()"
+                  (ngModelChange)="paymentMethod.set($event)"
+                >
+                  <option value="cash">Tunai</option>
+                  <option value="bank_transfer">Transfer bank</option>
+                  <option value="card">Kartu</option>
+                </select>
+              </label>
+            </div>
+            <label class="payment-field">
+              <span>Uang diterima</span>
+              <span class="payment-input-wrap">
+                <span>Rp</span>
+                <input
+                  type="number"
+                  min="0"
+                  placeholder="Masukkan nominal"
+                  aria-label="Jumlah uang yang diterima"
+                  [ngModel]="paymentAmount()"
+                  (ngModelChange)="paymentAmount.set($event === null ? null : +$event)"
+                />
+              </span>
+            </label>
+            <div class="change-row">
+              <span>Kembalian</span><strong>{{ formatMoney(change()) }}</strong>
+            </div>
+            <app-button
+              buttonClass="button button-primary checkout-button"
+              [disabled]="submitting() || !cart().length || !warehousesLoaded() || !selectedWarehouseId() || (isOnline() && priceQuoteLoading())"
+              [loading]="submitting()"
+              (click)="checkout()"
+            >
+              @if (submitting()) {
+                <app-spinner /> Memproses transaksi...
+              } @else {
+                <span>Bayar sekarang</span
+                ><span>{{ formatMoney(totalWithTax()) }} <b aria-hidden="true">→</b></span>
+              }
+            </app-button>
+            <div class="secure-note"><span>◇</span> Transaksi diproses dengan aman</div>
+          </div>
+          </aside>
+        } @else {
+          <aside class="cart-panel" aria-label="Informasi akses Sales">
+            <div class="empty-cart">
+              <span class="empty-cart-icon">▱</span>
+              <strong>Mode katalog</strong>
+              <p>
+                Akun Customer dapat melihat katalog Sales. Pembuatan transaksi hanya tersedia untuk
+                admin, kasir, dan salesman.
+              </p>
+            </div>
+          </aside>
+        }
+      </div>
+      <footer class="workspace-footer">
+        <span>Kasir POS</span><span>Semua nominal dalam Rupiah (IDR)</span>
+      </footer>
+    </div>
+  </main>
+</div>

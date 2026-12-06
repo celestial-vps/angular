@@ -1,0 +1,177 @@
+.accounting-panel {
+  display: grid;
+  gap: 20px;
+}
+
+.accounting-toolbar,
+.accounting-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 12px;
+}
+
+.accounting-toolbar app-form-field {
+  min-width: 190px;
+}
+
+.accounting-toolbar .admin-primary-button {
+  margin: 0;
+}
+
+.accounting-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 13px;
+}
+
+.accounting-metrics article {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  padding: 18px;
+  border: 1px solid #ececf2;
+  border-radius: 12px;
+  background: #fff;
+}
+
+.accounting-metrics article span {
+  color: #858697;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.accounting-metrics article strong {
+  overflow-wrap: anywhere;
+  color: #303144;
+  font-size: 21px;
+}
+
+.accounting-note {
+  margin: 0;
+  color: #858697;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.accounting-form {
+  padding-bottom: 20px;
+  border-bottom: 1px solid #ececf2;
+}
+
+.accounting-form > app-form-field {
+  flex: 1 1 180px;
+}
+
+.accounting-form > app-button {
+  margin-bottom: 1px;
+}
+
+.accounting-journal-form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(180px, 1fr));
+}
+
+.accounting-journal-line {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: minmax(220px, 2fr) minmax(120px, 1fr) minmax(120px, 1fr) 34px;
+  align-items: end;
+  gap: 12px;
+}
+
+.accounting-remove-line {
+  width: 34px;
+  height: 38px;
+  border: 1px solid #ececf2;
+  border-radius: 9px;
+  color: #8c8d9d;
+  background: #fff;
+  font-size: 20px;
+}
+
+.accounting-remove-line:disabled {
+  cursor: not-allowed;
+  opacity: 0.4;
+}
+
+.accounting-form-actions {
+  display: flex;
+  grid-column: 1 / -1;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+}
+
+.accounting-form-actions > span {
+  color: #2a9974;
+  font-size: 12px;
+}
+
+.accounting-form-actions > .accounting-unbalanced {
+  color: #bc534e;
+}
+
+.accounting-journal-list {
+  display: grid;
+  gap: 14px;
+}
+
+.accounting-journal-card {
+  overflow: hidden;
+  border: 1px solid #ececf2;
+  border-radius: 12px;
+}
+
+.accounting-journal-card > header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 14px 16px;
+  background: #fafaff;
+}
+
+.accounting-journal-card > header strong,
+.accounting-journal-card > header small {
+  display: block;
+}
+
+.accounting-journal-card > header small {
+  margin-top: 5px;
+  color: #858697;
+}
+
+.accounting-journal-card code {
+  align-self: center;
+  color: #858697;
+  font-size: 11px;
+}
+
+.accounting-settings-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 16px;
+}
+
+.accounting-report-table {
+  min-width: 700px;
+}
+
+.accounting-report-metrics {
+  margin-top: 12px;
+}
+
+@media (max-width: 760px) {
+  .accounting-journal-form {
+    grid-template-columns: 1fr;
+  }
+
+  .accounting-journal-line {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .accounting-journal-line > app-form-field:first-child {
+    grid-column: 1 / -1;
+  }
+}

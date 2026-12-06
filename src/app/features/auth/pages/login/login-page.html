@@ -1,0 +1,86 @@
+<main class="login-page">
+  <section class="login-art" aria-label="Informasi aplikasi">
+    <a class="brand brand-light" href="/" aria-label="Kembali ke POS">
+      <span class="brand-mark">K</span>
+      <span>KASIR<span class="brand-dot">.</span></span>
+    </a>
+    <div class="art-copy">
+      <span class="eyebrow eyebrow-light">RETAIL, MADE SIMPLE</span>
+      <h1>Semua transaksi,<br />dalam satu tempat.</h1>
+      <p>Kelola penjualan toko dengan pengalaman kasir yang lebih cepat, rapi, dan mudah.</p>
+    </div>
+    <div class="art-decoration decoration-one"></div>
+    <div class="art-decoration decoration-two"></div>
+    <div class="art-footer"><span class="online-dot"></span> POS siap membantu bisnismu tumbuh</div>
+  </section>
+
+  <section class="login-panel">
+    <div class="login-form-wrap">
+      <div class="mobile-brand brand">
+        <span class="brand-mark">K</span>
+        <span>KASIR<span class="brand-dot">.</span></span>
+      </div>
+      <span class="eyebrow">SELAMAT DATANG KEMBALI</span>
+      @if (mfaChallengeToken()) {
+        <h2>Verifikasi dua langkah</h2>
+        <p class="login-subtitle">Masukkan kode authenticator 6 digit atau salah satu recovery code.</p>
+      } @else {
+        <h2>Masuk ke akunmu</h2>
+        <p class="login-subtitle">Gunakan akun POS yang sudah terdaftar untuk melanjutkan.</p>
+      }
+
+      @if (errorMessage()) {
+        <app-alert class="alert alert-error" role="alert">
+          <span class="alert-symbol">!</span>
+          <span>{{ errorMessage() }}</span>
+        </app-alert>
+      }
+
+      @if (mfaChallengeToken()) {
+        <form class="login-form" (ngSubmit)="completeMfa(code.value)">
+          <app-form-field label="Kode authenticator atau recovery code" forId="mfa-code" hint="Kode authenticator 6 digit atau recovery code lengkap" [required]="true">
+            <div class="input-wrap">
+              <input #code id="mfa-code" name="mfaCode" type="text" autocomplete="one-time-code"
+                pattern="([0-9]{6}|[A-Fa-f0-9]{6}(-[A-Fa-f0-9]{6}){3})" minlength="6" maxlength="27"
+                placeholder="000000 atau ABCDEF-123456-..." required />
+            </div>
+          </app-form-field>
+          <app-button buttonClass="button button-primary login-button" type="submit" [disabled]="submitting()" [loading]="submitting()">
+            @if (submitting()) { <app-spinner /> Memverifikasi... } @else { Verifikasi dan masuk }
+          </app-button>
+          <app-button buttonClass="button button-secondary login-button" type="button" [disabled]="submitting()" (click)="cancelMfa()">
+            Kembali
+          </app-button>
+        </form>
+      } @else {
+        <form class="login-form" (ngSubmit)="login(email.value, password.value)">
+          <app-form-field label="Email" forId="email" [required]="true">
+            <div class="input-wrap">
+              <span class="input-icon" aria-hidden="true">@</span>
+              <input #email id="email" name="email" type="email" autocomplete="username" placeholder="nama@toko.com" required />
+            </div>
+          </app-form-field>
+          <app-form-field label="Kata sandi" forId="password" hint="Min. 12 karakter" [required]="true">
+            <div class="input-wrap">
+              <span class="input-icon lock-icon" aria-hidden="true"></span>
+              <input #password id="password" name="password" type="password" autocomplete="current-password"
+                placeholder="Masukkan kata sandi" minlength="12" required />
+            </div>
+          </app-form-field>
+          <app-button buttonClass="button button-primary login-button" type="submit" [disabled]="submitting()" [loading]="submitting()">
+            @if (submitting()) { <app-spinner /> Memproses... } @else { Masuk ke dashboard <span aria-hidden="true">→</span> }
+          </app-button>
+        </form>
+      }
+
+      <div class="login-note">
+        <span class="shield-icon" aria-hidden="true">◇</span>
+        <span>Koneksi aman. Kredensialmu terlindungi.</span>
+      </div>
+      <p class="login-help">Belum punya akses? Hubungi administrator tokomu.</p>
+    </div>
+    <footer class="login-copyright">
+      © 2026 Kasir POS · Dibuat untuk bisnis yang terus bergerak.
+    </footer>
+  </section>
+</main>

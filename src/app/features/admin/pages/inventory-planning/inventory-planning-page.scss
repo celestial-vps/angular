@@ -1,0 +1,123 @@
+.inventory-planning-page {
+  display: grid;
+  gap: 1rem;
+}
+
+.planning-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.planning-tabs > button {
+  border: 1px solid var(--admin-border, #d9e1ea);
+  border-radius: 0.6rem;
+  padding: 0.6rem 0.85rem;
+  background: var(--admin-surface, #fff);
+  color: inherit;
+  cursor: pointer;
+}
+
+.planning-tabs > button.active {
+  border-color: var(--admin-primary, #2563eb);
+  background: var(--admin-primary, #2563eb);
+  color: #fff;
+}
+
+.planning-panel {
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+}
+
+.planning-panel h2 {
+  grid-column: 1 / -1;
+  margin: 0.25rem 0;
+}
+
+.planning-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+  align-items: end;
+  gap: 0.8rem;
+  padding: 1rem;
+  border: 1px solid var(--admin-border, #d9e1ea);
+  border-radius: 0.8rem;
+  background: var(--admin-surface, #fff);
+}
+
+.planning-form h2 {
+  grid-column: 1 / -1;
+}
+
+.planning-form app-button {
+  justify-self: start;
+}
+
+.compact-form {
+  grid-template-columns: repeat(auto-fit, minmax(12rem, 18rem));
+}
+
+.planning-note {
+  margin: 0;
+  color: var(--admin-muted, #596579);
+  font-size: 0.9rem;
+}
+
+.planning-table-scroll {
+  overflow-x: auto;
+  border: 1px solid var(--admin-border, #d9e1ea);
+  border-radius: 0.7rem;
+}
+
+.planning-table-scroll .admin-table {
+  min-width: 760px;
+  width: 100%;
+}
+
+.admin-table td small {
+  display: block;
+  margin-top: 0.2rem;
+  color: var(--admin-muted, #596579);
+}
+
+.status-chip {
+  display: inline-block;
+  border-radius: 99px;
+  padding: 0.2rem 0.55rem;
+  background: #eef2f7;
+  font-size: 0.8rem;
+  text-transform: capitalize;
+}
+
+.action-cell {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.audit-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+  gap: 0.75rem;
+}
+
+.audit-summary > div {
+  display: grid;
+  gap: 0.35rem;
+  padding: 0.9rem;
+  border: 1px solid var(--admin-border, #d9e1ea);
+  border-radius: 0.7rem;
+  background: var(--admin-surface, #fff);
+}
+
+.audit-summary small {
+  color: var(--admin-muted, #596579);
+}
+
+@media (max-width: 640px) {
+  .planning-form {
+    grid-template-columns: 1fr;
+  }
+}

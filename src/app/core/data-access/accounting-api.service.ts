@@ -1,0 +1,140 @@
+import { HttpClient, HttpParams } from '@angular/common/http';
+import { inject, Injectable } from '@angular/core';
+import { Observable } from 'rxjs';
+import {
+  AccountingAccount,
+  AccountingAsset,
+  AccountingDashboard,
+  AccountingJournal,
+  AccountingJournalRequest,
+  AccountingOpenItem,
+  AccountingOpenItemKind,
+  AccountingPeriod,
+  AccountingReport,
+  AccountingReportType,
+  AccountingParty,
+  AccountingSettings
+} from '../../features/admin/domain/models/accounting.models';
+import { AccountingRepository } from '../../features/admin/domain/accounting-repository';
+
+@Injectable({ providedIn: 'root' })
+export class AccountingApiService implements AccountingRepository {
+  private readonly http = inject(HttpClient);
+  private readonly baseUrl = '/api/v1/accounting';
+
+  getPosSettings(): Observable<{ taxRate: string }> {
+    return this.http.get<{ taxRate: string }>(`${this.baseUrl}/pos-settings`);
+  }
+
+  getDashboard(from: string, to: string): Observable<AccountingDashboard> {
+    return this.http.get<AccountingDashboard>(`${this.baseUrl}/dashboard`, { params: this.range(from, to) });
+  }
+
+  getAccounts(): Observable<AccountingAccount[]> {
+    return this.http.get<AccountingAccount[]>(`${this.baseUrl}/accounts`);
+  }
+
+  createAccount(input: Omit<AccountingAccount, 'id' | 'active' | 'system'>): Observable<AccountingAccount> {
+    return this.http.post<AccountingAccount>(`${this.baseUrl}/accounts`, input);
+  }
+
+  updateAccount(id: string, input: { name?: string; active?: boolean }): Observable<AccountingAccount> {
+    return this.http.patch<AccountingAccount>(`${this.baseUrl}/accounts/${id}`, input);
+  }
+
+  getJournals(from: string, to: string): Observable<AccountingJournal[]> {
+    return this.http.get<AccountingJournal[]>(`${this.baseUrl}/journals`, { params: this.range(from, to) });
+  }
+
+  createJournal(input: AccountingJournalRequest): Observable<AccountingJournal> {
+    return this.http.post<AccountingJournal>(`${this.baseUrl}/journals`, input);
+  }
+
+  createOpeningBalance(input: AccountingJournalRequest): Observable<AccountingJournal> {
+    return this.http.post<AccountingJournal>(`${this.baseUrl}/opening-balances`, input);
+  }
+
+  createCashTransaction(input: {
+    entryDate: string; description: string; direction: 'receipt' | 'payment';
+    counterpartAccountId: string; amount: string; paymentMethod: 'cash' | 'bank_transfer' | 'card';
+  }): Observable<AccountingJournal> {
+    return this.http.post<AccountingJournal>(`${this.baseUrl}/cash-transactions`, input);
+  }
+
+  createExpense(input: {
+    entryDate: string; description: string; accountId?: string;
+    amount: string; paymentMethod: 'cash' | 'bank_transfer' | 'card';
+  }): Observable<AccountingJournal> {
+    return this.http.post<AccountingJournal>(`${this.baseUrl}/expenses`, input);
+  }
+
+  getParties(kind: 'customer' | 'vendor'): Observable<AccountingParty[]> {
+    return this.http.get<AccountingParty[]>(`${this.baseUrl}/parties/${kind}`);
+  }
+
+  getOpenItems(kind: AccountingOpenItemKind): Observable<AccountingOpenItem[]> {
+    return this.http.get<AccountingOpenItem[]>(`${this.baseUrl}/open-items/${kind}`);
+  }
+
+  createReceivable(input: {
+    customerId: string; reference: string; description: string; issueDate: string;
+    dueDate: string | null; total: string; taxAmount: string;
+  }): Observable<AccountingOpenItem> {
+    return this.http.post<AccountingOpenItem>(`${this.baseUrl}/receivables`, input);
+  }
+
+  settleOpenItem(id: string, input: {
+    paidAt: string; amount: string; paymentMethod: 'cash' | 'bank_transfer' | 'card';
+  }): Observable<{ id: string; settledAmount: string; outstandingAmount: string; status: 'open' | 'partial' | 'paid' }> {
+    return this.http.post<{ id: string; settledAmount: string; outstandingAmount: string; status: 'open' | 'partial' | 'paid' }>(
+      `${this.baseUrl}/open-items/${id}/payments`,
+      input
+    );
+  }
+
+  getAssets(): Observable<AccountingAsset[]> {
+    return this.http.get<AccountingAsset[]>(`${this.baseUrl}/assets`);
+  }
+
+  capitalizeAsset(id: string, input: {
+    entryDate: string; paymentMethod: 'cash' | 'bank_transfer' | 'card';
+  }): Observable<AccountingJournal> {
+    return this.http.post<AccountingJournal>(`${this.baseUrl}/assets/${id}/acquisitions`, input);
+  }
+
+  configureAsset(id: string, input: {
+    residualValue: string; usefulLifeMonths: number; startDate: string;
+  }): Observable<unknown> {
+    return this.http.put(`${this.baseUrl}/assets/${id}/depreciation-schedule`, input);
+  }
+
+  postAssetDepreciation(id: string, input: { periodDate: string }): Observable<unknown> {
+    return this.http.post(`${this.baseUrl}/assets/${id}/depreciations`, input);
+  }
+
+  getSettings(): Observable<AccountingSettings> {
+    return this.http.get<AccountingSettings>(`${this.baseUrl}/settings`);
+  }
+
+  updateSettings(input: AccountingSettings): Observable<AccountingSettings> {
+    return this.http.patch<AccountingSettings>(`${this.baseUrl}/settings`, input);
+  }
+
+  getPeriods(): Observable<AccountingPeriod[]> {
+    return this.http.get<AccountingPeriod[]>(`${this.baseUrl}/periods`);
+  }
+
+  closePeriod(input: { startDate: string; endDate: string }): Observable<AccountingPeriod> {
+    return this.http.post<AccountingPeriod>(`${this.baseUrl}/periods/close`, input);
+  }
+
+  getReport(type: AccountingReportType, from: string, to: string): Observable<AccountingReport> {
+    return this.http.get<AccountingReport>(`${this.baseUrl}/reports/${type}`, {
+      params: this.range(from, to)
+    });
+  }
+
+  private range(from: string, to: string): HttpParams {
+    return new HttpParams().set('from', from).set('to', to);
+  }
+}

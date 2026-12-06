@@ -1,0 +1,62 @@
+.returns-page,
+.returns-card,
+.returns-form {
+  display: grid;
+  gap: 16px;
+}
+
+.returns-card {
+  padding: 18px;
+  border: 1px solid #ececf2;
+  border-radius: 12px;
+  background: #fff;
+}
+
+.returns-card h2,
+.returns-card p {
+  margin: 0;
+}
+
+.returns-card > p,
+.returns-note,
+.returns-card td small {
+  color: #77788a;
+  font-size: 13px;
+}
+
+.returns-search,
+.returns-form-fields {
+  display: grid;
+  grid-template-columns: minmax(240px, 1fr) auto;
+  align-items: end;
+  gap: 12px;
+}
+
+.returns-form-fields {
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+}
+
+.returns-card input[type='number'] {
+  width: 90px;
+}
+
+.returns-card input[type='text'] {
+  min-width: 180px;
+}
+
+.returns-card td small {
+  display: block;
+  max-width: 260px;
+  margin-top: 4px;
+  overflow-wrap: anywhere;
+}
+
+.returns-note {
+  line-height: 1.6;
+}
+
+@media (max-width: 680px) {
+  .returns-search {
+    grid-template-columns: 1fr;
+  }
+}

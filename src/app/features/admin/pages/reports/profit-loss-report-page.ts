@@ -1,0 +1,73 @@
+import { ChangeDetectionStrategy, Component, inject, OnInit, signal } from '@angular/core';
+import { FormsModule } from '@angular/forms';
+import { Router } from '@angular/router';
+import { AuthService } from '../../../../core/auth/auth.service';
+import { REPORTS_REPOSITORY } from '../../application/reports-repository.token';
+import { ProfitLossReport } from '../../domain/models/reports.models';
+import { UiAdminShell } from '../../../../shared/ui/admin-shell/ui-admin-shell';
+import { UiButton } from '../../../../shared/ui/button/ui-button';
+import { UiFormField } from '../../../../shared/ui/form-field/ui-form-field';
+import { apiErrorMessage } from '../../../../shared/utils/api-error-message';
+import { formatMoney } from '../../../../shared/utils/format-money';
+
+function localDate(date = new Date()): string {
+  date.setMinutes(date.getMinutes() - date.getTimezoneOffset());
+  return date.toISOString().slice(0, 10);
+}
+
+@Component({
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [FormsModule, UiAdminShell, UiButton, UiFormField],
+  selector: 'app-profit-loss-report-page',
+  styleUrl: './reports-page.scss',
+  templateUrl: './profit-loss-report-page.html',
+})
+export class ProfitLossReportPage implements OnInit {
+  protected readonly auth = inject(AuthService);
+  private readonly reportsRepository = inject(REPORTS_REPOSITORY);
+  private readonly router = inject(Router);
+  protected readonly formatMoney = formatMoney;
+  protected readonly fromDate = signal(
+    localDate(new Date(new Date().getFullYear(), new Date().getMonth(), 1)),
+  );
+  protected readonly toDate = signal(localDate());
+  protected readonly report = signal<ProfitLossReport | null>(null);
+  protected readonly loading = signal(false);
+  protected readonly errorMessage = signal('');
+
+  ngOnInit(): void {
+    this.load();
+  }
+
+  protected load(): void {
+    const from = this.fromDate();
+    const to = this.toDate();
+    if (from > to) {
+      this.errorMessage.set('Tanggal awal tidak boleh melewati tanggal akhir.');
+      return;
+    }
+    this.loading.set(true);
+    this.errorMessage.set('');
+    this.reportsRepository.getProfitLossReport(from, to).subscribe({
+      next: (report) => {
+        this.report.set(report);
+        this.loading.set(false);
+      },
+      error: (error: unknown) => {
+        this.errorMessage.set(apiErrorMessage(error, 'Laporan laba rugi gagal dimuat.'));
+        this.loading.set(false);
+      },
+    });
+  }
+
+  protected logout(): void {
+    this.auth.logout().subscribe({
+      next: () => void this.router.navigate(['/login']),
+      error: () => void this.router.navigate(['/login']),
+    });
+  }
+
+  protected dismissError(): void {
+    this.errorMessage.set('');
+  }
+}

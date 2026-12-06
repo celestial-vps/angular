@@ -1,0 +1,783 @@
+<app-admin-shell
+  [title]="title()"
+  [description]="description()"
+  eyebrow="HUMAN RESOURCES"
+  [roleLabel]="isAdmin() ? 'Administrator' : 'Karyawan'"
+  [errorMessage]="errorMessage()"
+  [successMessage]="successMessage()"
+  (logout)="logout()"
+  (dismissError)="dismissError()"
+  (dismissSuccess)="dismissSuccess()"
+>
+  <section class="admin-section hris-page">
+    <nav class="hris-tabs" aria-label="Menu HRIS">
+      @for (item of (isAdmin() ? adminSections : selfSections); track item.id) {
+        <button type="button" [class.active]="section() === item.id" (click)="navigate(item.id)">
+          {{ item.label }}
+        </button>
+      }
+    </nav>
+
+    @if (loading()) {
+      <div class="admin-empty">Memuat data HRIS...</div>
+    }
+
+    @if (section() === 'employees' && isAdmin()) {
+      <div class="hris-layout">
+        <form class="hris-card hris-form" (ngSubmit)="createEmployee()">
+          <h2>Tambah karyawan</h2>
+          <div class="hris-form-grid">
+            <app-form-field label="Kode karyawan" forId="employeeCode">
+              <input id="employeeCode" name="employeeCode" required maxlength="40" [(ngModel)]="employeeDraft().employeeCode" />
+            </app-form-field>
+            <app-form-field label="Nama lengkap" forId="fullName">
+              <input id="fullName" name="fullName" required maxlength="160" [(ngModel)]="employeeDraft().fullName" />
+            </app-form-field>
+            <app-form-field label="Akun pengguna (UUID, opsional)" forId="employeeUserId">
+              <input id="employeeUserId" name="employeeUserId" maxlength="36" [(ngModel)]="employeeDraft().userId" />
+            </app-form-field>
+            <app-form-field label="Email" forId="employeeEmail">
+              <input id="employeeEmail" name="employeeEmail" type="email" [(ngModel)]="employeeDraft().email" />
+            </app-form-field>
+            <app-form-field label="Telepon (+62...)" forId="employeePhone">
+              <input id="employeePhone" name="employeePhone" [(ngModel)]="employeeDraft().phone" />
+            </app-form-field>
+            <app-form-field label="Departemen" forId="employeeDepartment">
+              <input id="employeeDepartment" name="employeeDepartment" required [(ngModel)]="employeeDraft().department" />
+            </app-form-field>
+            <app-form-field label="Jabatan" forId="employeeJobTitle">
+              <input id="employeeJobTitle" name="employeeJobTitle" required [(ngModel)]="employeeDraft().jobTitle" />
+            </app-form-field>
+            <app-form-field label="Jenis karyawan" forId="employmentType">
+              <select id="employmentType" name="employmentType" [(ngModel)]="employeeDraft().employmentType">
+                <option value="permanent">Tetap</option>
+                <option value="contract">Kontrak</option>
+                <option value="part_time">Paruh waktu</option>
+                <option value="intern">Magang</option>
+              </select>
+            </app-form-field>
+            <app-form-field label="Tanggal mulai kerja" forId="hireDate">
+              <input id="hireDate" name="hireDate" type="date" required [(ngModel)]="employeeDraft().hireDate" />
+            </app-form-field>
+            <app-form-field label="Gaji pokok bulanan (Rp)" forId="baseSalary">
+              <input id="baseSalary" name="baseSalary" type="number" min="0" step="1000" required [(ngModel)]="employeeDraft().monthlyBaseSalary" />
+            </app-form-field>
+            <app-form-field label="Tunjangan tetap bulanan (Rp)" forId="fixedAllowance">
+              <input id="fixedAllowance" name="fixedAllowance" type="number" min="0" step="1000" [(ngModel)]="employeeDraft().monthlyFixedAllowance" />
+            </app-form-field>
+            <app-form-field label="Status PTKP" forId="taxStatus">
+              <select id="taxStatus" name="taxStatus" [(ngModel)]="employeeDraft().taxStatus">
+                @for (status of ['TK0', 'TK1', 'TK2', 'TK3', 'K0', 'K1', 'K2', 'K3']; track status) {
+                  <option [value]="status">{{ status }}</option>
+                }
+              </select>
+            </app-form-field>
+            <app-form-field label="Kelas risiko JKK (1-5)" forId="riskClass">
+              <input id="riskClass" name="riskClass" type="number" min="1" max="5" [(ngModel)]="employeeDraft().bpjsWorkRiskClass" />
+            </app-form-field>
+            <app-form-field label="Kuota cuti tahunan (hari)" forId="annualLeave">
+              <input id="annualLeave" name="annualLeave" type="number" min="0" step="0.5" [(ngModel)]="employeeDraft().annualLeaveDays" />
+            </app-form-field>
+          </div>
+          <div class="hris-checkboxes">
+            <label><input type="checkbox" name="bpjsHealth" [(ngModel)]="employeeDraft().bpjsHealthMember" /> Peserta BPJS Kesehatan</label>
+            <label><input type="checkbox" name="bpjsEmployment" [(ngModel)]="employeeDraft().bpjsEmploymentMember" /> Peserta BPJS Ketenagakerjaan</label>
+          </div>
+          <app-button buttonClass="admin-primary-button" [disabled]="saving()">Simpan karyawan</app-button>
+        </form>
+
+        <section class="hris-card">
+          <h2>Daftar karyawan</h2>
+          @if (employees().length) {
+            <div class="hris-table-wrap">
+              <table class="hris-table">
+                <thead><tr><th>Kode / Nama</th><th>Departemen & jabatan</th><th>Status</th><th>Gaji pokok</th><th>BPJS</th></tr></thead>
+                <tbody>
+                  @for (employee of employees(); track employee.id) {
+                    <tr>
+                      <td><strong>{{ employee.employeeCode }}</strong><br />{{ employee.fullName }}</td>
+                      <td>{{ employee.department }}<br /><small>{{ employee.jobTitle }}</small></td>
+                      <td>{{ employee.status }}</td>
+                      <td>{{ money(employee.monthlyBaseSalary) }}</td>
+                      <td>{{ employee.bpjsHealthMember ? 'Kesehatan' : '' }}{{ employee.bpjsEmploymentMember ? ' · Ketenagakerjaan' : '' }}</td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          } @else if (!loading()) {
+            <div class="admin-empty">Belum ada data karyawan.</div>
+          }
+        </section>
+      </div>
+    }
+
+    @if (section() === 'attendance') {
+      @if (!isAdmin()) {
+        <section class="hris-card attendance-self">
+          <h2>Absensi hari ini</h2>
+          <p>Waktu dicatat oleh server dalam zona Asia/Jakarta. Absensi ini tidak mengumpulkan lokasi GPS.</p>
+          <div class="hris-actions">
+            <app-button buttonClass="admin-primary-button" [disabled]="attendanceBusy()" (click)="markAttendance('check-in')">Check-in</app-button>
+            <app-button buttonClass="admin-secondary-button" [disabled]="attendanceBusy()" (click)="markAttendance('check-out')">Check-out</app-button>
+          </div>
+        </section>
+      } @else {
+        <form class="hris-card hris-form" (ngSubmit)="adjustAttendance()">
+          <h2>Koreksi absensi</h2>
+          <div class="hris-form-grid">
+            <app-form-field label="Karyawan" forId="attendanceEmployee">
+              <select id="attendanceEmployee" name="attendanceEmployee" required [(ngModel)]="correctionDraft().employeeId">
+                <option value="">Pilih karyawan</option>
+                @for (employee of employees(); track employee.id) {
+                  <option [value]="employee.id">{{ employee.employeeCode }} · {{ employee.fullName }}</option>
+                }
+              </select>
+            </app-form-field>
+            <app-form-field label="Tanggal kerja" forId="attendanceDate">
+              <input id="attendanceDate" name="attendanceDate" type="date" required [(ngModel)]="correctionDraft().attendanceDate" />
+            </app-form-field>
+            <app-form-field label="Status" forId="attendanceStatus">
+              <select id="attendanceStatus" name="attendanceStatus" [(ngModel)]="correctionDraft().status">
+                <option value="present">Hadir</option><option value="late">Terlambat</option>
+                <option value="absent">Tidak hadir</option><option value="leave">Cuti</option><option value="off">Libur</option>
+              </select>
+            </app-form-field>
+            <app-form-field label="Alasan koreksi" forId="attendanceNote">
+              <input id="attendanceNote" name="attendanceNote" required maxlength="500" [(ngModel)]="correctionDraft().correctionNote" />
+            </app-form-field>
+          </div>
+          <app-button buttonClass="admin-primary-button" [disabled]="saving()">Simpan koreksi</app-button>
+        </form>
+      }
+      <section class="hris-card">
+        <h2>{{ isAdmin() ? 'Riwayat absensi' : 'Riwayat kehadiran saya' }}</h2>
+        <div class="hris-table-wrap">
+          <table class="hris-table">
+            <thead><tr><th>Tanggal</th>@if (isAdmin()) { <th>Karyawan</th> }<th>Check-in</th><th>Check-out</th><th>Status</th><th>Shift</th></tr></thead>
+            <tbody>
+              @for (record of attendance(); track record.id) {
+                <tr>
+                  <td>{{ record.attendanceDate | date: 'mediumDate' }}</td>
+                  @if (isAdmin()) { <td>{{ record.employee?.employeeCode }} · {{ record.employee?.fullName }}</td> }
+                  <td>{{ record.checkInAt ? (record.checkInAt | date: 'shortTime') : '—' }}</td>
+                  <td>{{ record.checkOutAt ? (record.checkOutAt | date: 'shortTime') : '—' }}</td>
+                  <td><span class="hris-status">{{ record.status }}</span></td>
+                  <td>{{ record.shiftAssignment?.shift?.name || 'Belum dijadwalkan' }}</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+          @if (!attendance().length && !loading()) { <div class="admin-empty">Belum ada catatan absensi.</div> }
+        </div>
+      </section>
+    }
+
+    @if (section() === 'shifts' && isAdmin()) {
+      <div class="hris-layout">
+        <form class="hris-card hris-form" (ngSubmit)="createShift()">
+          <h2>Buat template shift</h2>
+          <div class="hris-form-grid">
+            <app-form-field label="Nama shift" forId="shiftName"><input id="shiftName" name="shiftName" required [(ngModel)]="shiftDraft().name" /></app-form-field>
+            <app-form-field label="Mulai" forId="shiftStart"><input id="shiftStart" name="shiftStart" type="time" required [(ngModel)]="shiftDraft().startTime" /></app-form-field>
+            <app-form-field label="Selesai" forId="shiftEnd"><input id="shiftEnd" name="shiftEnd" type="time" required [(ngModel)]="shiftDraft().endTime" /></app-form-field>
+            <app-form-field label="Istirahat (menit)" forId="shiftBreak"><input id="shiftBreak" name="shiftBreak" type="number" min="0" max="720" [(ngModel)]="shiftDraft().breakMinutes" /></app-form-field>
+            <app-form-field label="Toleransi terlambat (menit)" forId="shiftGrace"><input id="shiftGrace" name="shiftGrace" type="number" min="0" max="240" [(ngModel)]="shiftDraft().graceMinutes" /></app-form-field>
+          </div>
+          <app-button buttonClass="admin-primary-button" [disabled]="saving()">Buat shift</app-button>
+        </form>
+        <form class="hris-card hris-form" (ngSubmit)="assignShift()">
+          <h2>Jadwalkan karyawan</h2>
+          <app-form-field label="Karyawan" forId="assignEmployee">
+            <select id="assignEmployee" name="assignEmployee" required [(ngModel)]="assignmentDraft().employeeId">
+              <option value="">Pilih karyawan</option>@for (employee of employees(); track employee.id) { <option [value]="employee.id">{{ employee.employeeCode }} · {{ employee.fullName }}</option> }
+            </select>
+          </app-form-field>
+          <app-form-field label="Shift" forId="assignShift">
+            <select id="assignShift" name="assignShift" required [(ngModel)]="assignmentDraft().shiftId">
+              <option value="">Pilih shift</option>@for (shift of shifts(); track shift.id) { <option [value]="shift.id">{{ shift.name }} · {{ shift.startTime }}–{{ shift.endTime }}</option> }
+            </select>
+          </app-form-field>
+          <app-form-field label="Tanggal kerja" forId="assignDate"><input id="assignDate" name="assignDate" type="date" required [(ngModel)]="assignmentDraft().workDate" /></app-form-field>
+          <app-button buttonClass="admin-primary-button" [disabled]="saving()">Simpan jadwal</app-button>
+        </form>
+        <section class="hris-card">
+          <h2>Template shift aktif</h2>
+          @for (shift of shifts(); track shift.id) {
+            <p class="hris-list-row"><strong>{{ shift.name }}</strong><span>{{ shift.startTime }}–{{ shift.endTime }} · Istirahat {{ shift.breakMinutes }} menit · Toleransi {{ shift.graceMinutes }} menit</span></p>
+          }
+        </section>
+      </div>
+    }
+
+    @if (section() === 'leave') {
+      @if (!isAdmin()) {
+        <form class="hris-card hris-form" (ngSubmit)="requestLeave()">
+          <h2>Ajukan cuti</h2>
+          <div class="hris-form-grid">
+            <app-form-field label="Jenis cuti" forId="leavePolicy">
+              <select id="leavePolicy" name="leavePolicy" required [(ngModel)]="leaveDraft().policyId">
+                <option value="">Pilih kebijakan</option>@for (policy of leavePolicies(); track policy.id) { <option [value]="policy.id">{{ policy.name }} · {{ policy.paid ? 'dibayar' : 'tidak dibayar' }}</option> }
+              </select>
+            </app-form-field>
+            <app-form-field label="Tanggal mulai" forId="leaveStart"><input id="leaveStart" name="leaveStart" type="date" required [(ngModel)]="leaveDraft().startDate" /></app-form-field>
+            <app-form-field label="Tanggal selesai" forId="leaveEnd"><input id="leaveEnd" name="leaveEnd" type="date" required [(ngModel)]="leaveDraft().endDate" /></app-form-field>
+            <app-form-field label="Jumlah hari" forId="leaveDays"><input id="leaveDays" name="leaveDays" type="number" min="0.5" step="0.5" required [(ngModel)]="leaveDraft().requestedDays" /></app-form-field>
+            <app-form-field label="Alasan" forId="leaveReason"><input id="leaveReason" name="leaveReason" required maxlength="1000" [(ngModel)]="leaveDraft().reason" /></app-form-field>
+          </div>
+          <app-button buttonClass="admin-primary-button" [disabled]="saving()">Kirim permohonan</app-button>
+        </form>
+      } @else {
+        <form class="hris-card hris-form" (ngSubmit)="createLeavePolicy()">
+          <h2>Tambah kebijakan cuti</h2>
+          <div class="hris-form-grid">
+            <app-form-field label="Kode" forId="leaveCode"><input id="leaveCode" name="leaveCode" required [(ngModel)]="leavePolicyDraft().code" /></app-form-field>
+            <app-form-field label="Nama kebijakan" forId="leaveName"><input id="leaveName" name="leaveName" required [(ngModel)]="leavePolicyDraft().name" /></app-form-field>
+            <app-form-field label="Kuota tahunan (hari; 0 = tanpa kuota)" forId="leaveQuota"><input id="leaveQuota" name="leaveQuota" type="number" min="0" [(ngModel)]="leavePolicyDraft().annualQuotaDays" /></app-form-field>
+          </div>
+          <label class="hris-checkbox"><input type="checkbox" name="leavePaid" [(ngModel)]="leavePolicyDraft().paid" /> Cuti dibayar</label>
+          <app-button buttonClass="admin-primary-button" [disabled]="saving()">Simpan kebijakan</app-button>
+          <div class="hris-policy-list">@for (policy of leavePolicies(); track policy.id) { <span>{{ policy.name }}: {{ policy.annualQuotaDays }} hari · {{ policy.paid ? 'dibayar' : 'tidak dibayar' }}</span> }</div>
+        </form>
+      }
+      <section class="hris-card">
+        <h2>{{ isAdmin() ? 'Permohonan cuti' : 'Riwayat permohonan saya' }}</h2>
+        @for (request of leaveRequests(); track request.id) {
+          <article class="hris-list-card">
+            <div><strong>{{ request.employee?.fullName || request.policy?.name }}</strong><span>{{ request.startDate }} – {{ request.endDate }} · {{ request.requestedDays }} hari</span></div>
+            <div><span class="hris-status">{{ request.status }}</span><small>{{ request.reason }}</small></div>
+            @if (isAdmin() && request.status === 'pending') {
+              <div class="hris-actions"><app-button buttonClass="admin-primary-button" (click)="decideLeave(request, 'approved')">Setujui</app-button><app-button buttonClass="admin-secondary-button" (click)="decideLeave(request, 'rejected')">Tolak</app-button></div>
+            }
+          </article>
+        }
+        @if (!leaveRequests().length && !loading()) { <div class="admin-empty">Tidak ada permohonan cuti.</div> }
+      </section>
+    }
+
+    @if (section() === 'overtime') {
+      @if (!isAdmin()) {
+        <form class="hris-card hris-form" (ngSubmit)="requestOvertime()">
+          <h2>Ajukan lembur</h2>
+          <div class="hris-form-grid">
+            <app-form-field label="Tanggal" forId="overtimeDate"><input id="overtimeDate" name="overtimeDate" type="date" required [(ngModel)]="overtimeDraft().workDate" /></app-form-field>
+            <app-form-field label="Jam lembur" forId="overtimeHours"><input id="overtimeHours" name="overtimeHours" type="number" min="0.25" max="24" step="0.25" [(ngModel)]="overtimeDraft().hours" /></app-form-field>
+            <app-form-field label="Pengali upah" forId="overtimeMultiplier"><input id="overtimeMultiplier" name="overtimeMultiplier" type="number" min="1" max="5" step="0.25" [(ngModel)]="overtimeDraft().multiplier" /></app-form-field>
+            <app-form-field label="Alasan" forId="overtimeReason"><input id="overtimeReason" name="overtimeReason" required [(ngModel)]="overtimeDraft().reason" /></app-form-field>
+          </div>
+          <app-button buttonClass="admin-primary-button" [disabled]="saving()">Kirim permohonan</app-button>
+        </form>
+      }
+      <section class="hris-card">
+        <h2>{{ isAdmin() ? 'Persetujuan lembur' : 'Permohonan lembur saya' }}</h2>
+        @for (request of overtimeRequests(); track request.id) {
+          <article class="hris-list-card">
+            <div><strong>{{ request.employee?.fullName || request.workDate }}</strong><span>{{ request.workDate }} · {{ request.hours }} jam × {{ request.multiplier }}</span></div>
+            <div><span class="hris-status">{{ request.status }}</span><small>{{ request.reason }}</small></div>
+            @if (isAdmin() && request.status === 'pending') {
+              <div class="hris-actions"><app-button buttonClass="admin-primary-button" (click)="decideOvertime(request, 'approved')">Setujui</app-button><app-button buttonClass="admin-secondary-button" (click)="decideOvertime(request, 'rejected')">Tolak</app-button></div>
+            }
+          </article>
+        }
+        @if (!overtimeRequests().length && !loading()) { <div class="admin-empty">Tidak ada permohonan lembur.</div> }
+      </section>
+    }
+
+    @if (section() === 'payroll' && isAdmin()) {
+      <section class="hris-card hris-form">
+        <h2>Komponen payroll & rekening pembayaran</h2>
+        <p class="hris-note">Komponen berlaku per tanggal efektif; potongan dan tunjangan yang taxable memengaruhi estimasi PPh 21. Komponen hanya masuk basis BPJS jika ditandai. Nomor rekening disimpan dengan AES-256-GCM; set environment secret sebelum mengelola rekening atau mengekspor.</p>
+        <div class="hris-form-grid">
+          <app-form-field label="Karyawan" forId="componentEmployee"><select id="componentEmployee" name="componentEmployee" required [(ngModel)]="payrollComponentDraft().employeeId">
+            <option value="">Pilih karyawan</option>@for (employee of employees(); track employee.id) { <option [value]="employee.id">{{ employee.employeeCode }} · {{ employee.fullName }}</option> }
+          </select></app-form-field>
+          <app-form-field label="Nama komponen" forId="componentName"><input id="componentName" name="componentName" required [(ngModel)]="payrollComponentDraft().name" /></app-form-field>
+          <app-form-field label="Jenis" forId="componentType"><select id="componentType" name="componentType" [(ngModel)]="payrollComponentDraft().componentType"><option value="earning">Tunjangan / penghasilan</option><option value="deduction">Potongan</option></select></app-form-field>
+          <app-form-field label="Nominal (Rp)" forId="componentAmount"><input id="componentAmount" name="componentAmount" type="number" min="0" required [(ngModel)]="payrollComponentDraft().amount" /></app-form-field>
+          <app-form-field label="Berlaku mulai" forId="componentFrom"><input id="componentFrom" name="componentFrom" type="date" required [(ngModel)]="payrollComponentDraft().effectiveFrom" /></app-form-field>
+          <app-form-field label="Berlaku sampai" forId="componentTo"><input id="componentTo" name="componentTo" type="date" [(ngModel)]="payrollComponentDraft().effectiveTo" /></app-form-field>
+        </div>
+        <div class="hris-checkboxes"><label><input type="checkbox" name="componentTaxable" [(ngModel)]="payrollComponentDraft().taxable" /> Kena pajak</label><label><input type="checkbox" name="componentBpjs" [(ngModel)]="payrollComponentDraft().includedInBpjsBase" /> Masuk basis BPJS</label></div>
+        <app-button buttonClass="admin-secondary-button" [disabled]="saving()" (click)="createPayrollComponent()">Simpan komponen</app-button>
+        <div class="hris-table-wrap"><table class="hris-table">
+          <thead><tr><th>Karyawan</th><th>Komponen</th><th>Nominal</th><th>Periode</th><th>Aksi</th></tr></thead>
+          <tbody>@for (component of payrollComponents(); track component.id) {
+            <tr><td>{{ component.employee?.employeeCode }} · {{ component.employee?.fullName }}</td><td>{{ component.name }} · {{ component.componentType }}</td><td>{{ money(component.amount) }}</td><td>{{ component.effectiveFrom }} – {{ component.effectiveTo || 'seterusnya' }}</td><td>@if (component.active) { <app-button buttonClass="admin-secondary-button" (click)="archivePayrollComponent(component)">Nonaktifkan</app-button> }</td></tr>
+          }</tbody>
+        </table></div>
+      </section>
+
+      <div class="hris-layout">
+        <form class="hris-card hris-form" (ngSubmit)="savePayoutAccount()">
+          <h2>Data rekening untuk ekspor payroll</h2>
+          <div class="hris-form-grid">
+            <app-form-field label="Karyawan" forId="payoutEmployee"><select id="payoutEmployee" name="payoutEmployee" required [(ngModel)]="payoutDraft().employeeId">
+              <option value="">Pilih karyawan</option>@for (employee of employees(); track employee.id) { <option [value]="employee.id">{{ employee.employeeCode }} · {{ employee.fullName }}</option> }
+            </select></app-form-field>
+            <app-form-field label="Nama bank" forId="payoutBank"><input id="payoutBank" name="payoutBank" required [(ngModel)]="payoutDraft().bankName" /></app-form-field>
+            <app-form-field label="Nama pemilik rekening" forId="payoutHolder"><input id="payoutHolder" name="payoutHolder" required [(ngModel)]="payoutDraft().accountHolder" /></app-form-field>
+            <app-form-field label="Nomor rekening" forId="payoutNumber"><input id="payoutNumber" name="payoutNumber" inputmode="numeric" pattern="[0-9]{5,34}" required [(ngModel)]="payoutDraft().accountNumber" /></app-form-field>
+          </div>
+          <app-button buttonClass="admin-primary-button" [disabled]="saving()">Simpan terenkripsi</app-button>
+        </form>
+        <section class="hris-card">
+          <h2>Ringkasan pajak & BPJS payroll</h2>
+          <div class="hris-inline-form"><app-form-field label="Tahun" forId="taxReportYear"><input id="taxReportYear" name="taxReportYear" type="number" min="2000" max="2100" [ngModel]="leaveYear()" (ngModelChange)="leaveYear.set(+$event)" /></app-form-field><app-button buttonClass="admin-secondary-button" (click)="loadPayrollTaxReport()">Muat laporan</app-button></div>
+          @for (row of payrollTaxReport(); track row.payrollMonth) {
+            <p class="hris-list-row"><strong>{{ row.payrollMonth | date: 'MMMM y' }} · {{ row.employeeCount }} karyawan</strong><span>PPh 21 {{ money(row.pph21) }} · BPJS pekerja {{ money(row.bpjsEmployee) }} · perusahaan {{ money(row.bpjsEmployer) }}</span></p>
+          }
+          <p class="hris-note">Ringkasan internal berdasarkan payroll yang disetujui; bukan formulir atau pelaporan pajak/BPJS resmi.</p>
+        </section>
+      </div>
+      <section class="hris-card hris-form">
+        <h2>Aturan pajak & BPJS bertanggal efektif</h2>
+        <p class="hris-note">Tarif diinput sebagai desimal (contoh 1% = 0.01). PPh 21 memakai annualisasi progresif dan rekonsiliasi Desember; validasikan aturan, plafon, dan status PTKP dengan petugas payroll sebelum pembayaran.</p>
+        <div class="hris-form-grid">
+          <app-form-field label="Berlaku mulai" forId="rulesFrom"><input id="rulesFrom" name="rulesFrom" type="date" [(ngModel)]="rulesDraft().effectiveFrom" /></app-form-field>
+          <app-form-field label="Berlaku sampai (opsional)" forId="rulesTo"><input id="rulesTo" name="rulesTo" type="date" [(ngModel)]="rulesDraft().effectiveTo" /></app-form-field>
+          <app-form-field label="BPJS Kesehatan karyawan" forId="healthEmployee"><input id="healthEmployee" name="healthEmployee" type="number" min="0" max="1" step="0.0001" [(ngModel)]="rulesDraft().bpjsHealthEmployeeRate" /></app-form-field>
+          <app-form-field label="BPJS Kesehatan perusahaan" forId="healthEmployer"><input id="healthEmployer" name="healthEmployer" type="number" min="0" max="1" step="0.0001" [(ngModel)]="rulesDraft().bpjsHealthEmployerRate" /></app-form-field>
+          <app-form-field label="Plafon upah BPJS Kesehatan" forId="healthCap"><input id="healthCap" name="healthCap" type="number" min="0" [(ngModel)]="rulesDraft().bpjsHealthWageCap" /></app-form-field>
+          <app-form-field label="JHT karyawan" forId="jhtEmployee"><input id="jhtEmployee" name="jhtEmployee" type="number" min="0" max="1" step="0.0001" [(ngModel)]="rulesDraft().bpjsJhtEmployeeRate" /></app-form-field>
+          <app-form-field label="JHT perusahaan" forId="jhtEmployer"><input id="jhtEmployer" name="jhtEmployer" type="number" min="0" max="1" step="0.0001" [(ngModel)]="rulesDraft().bpjsJhtEmployerRate" /></app-form-field>
+          <app-form-field label="JP karyawan" forId="jpEmployee"><input id="jpEmployee" name="jpEmployee" type="number" min="0" max="1" step="0.0001" [(ngModel)]="rulesDraft().bpjsJpEmployeeRate" /></app-form-field>
+          <app-form-field label="JP perusahaan" forId="jpEmployer"><input id="jpEmployer" name="jpEmployer" type="number" min="0" max="1" step="0.0001" [(ngModel)]="rulesDraft().bpjsJpEmployerRate" /></app-form-field>
+          <app-form-field label="Plafon upah JP" forId="jpCap"><input id="jpCap" name="jpCap" type="number" min="0" [(ngModel)]="rulesDraft().bpjsJpWageCap" /></app-form-field>
+          <app-form-field label="JKK perusahaan" forId="jkkRate"><input id="jkkRate" name="jkkRate" type="number" min="0" max="1" step="0.0001" [(ngModel)]="rulesDraft().bpjsJkkEmployerRate" /></app-form-field>
+          <app-form-field label="JKM perusahaan" forId="jkmRate"><input id="jkmRate" name="jkmRate" type="number" min="0" max="1" step="0.0001" [(ngModel)]="rulesDraft().bpjsJkmEmployerRate" /></app-form-field>
+        </div>
+        <div class="hris-form-grid">
+          <app-form-field label="PTKP per status (JSON)" forId="ptkpJson"><textarea id="ptkpJson" name="ptkpJson" rows="8" [(ngModel)]="rulesDraft().pph21PtkpJson"></textarea></app-form-field>
+          <app-form-field label="Lapisan progresif PPh 21 (JSON)" forId="bracketsJson"><textarea id="bracketsJson" name="bracketsJson" rows="8" [(ngModel)]="rulesDraft().pph21BracketsJson"></textarea></app-form-field>
+        </div>
+        <app-button buttonClass="admin-secondary-button" [disabled]="saving()" (click)="savePayrollRules()">Simpan aturan efektif baru</app-button>
+        <h3>Aturan yang tersimpan</h3>
+        @for (rule of payrollRules(); track rule.id) {
+          <p class="hris-list-row"><strong>{{ rule.effectiveFrom }} – {{ rule.effectiveTo || 'seterusnya' }}</strong><span>BPJS kesehatan {{ rule.bpjsHealthEmployeeRate }} / {{ rule.bpjsHealthEmployerRate }} · PPh21 bertingkat</span></p>
+        }
+      </section>
+
+      <section class="hris-card hris-form">
+        <h2>Buat draft payroll</h2>
+        <p class="hris-note">Draft menghitung gaji, lembur yang disetujui, absen terjadwal, PPh 21, dan iuran BPJS. Persetujuan harus dilakukan admin berbeda; payroll yang final terkunci.</p>
+        <div class="hris-inline-form">
+          <app-form-field label="Bulan payroll" forId="payrollMonth"><input id="payrollMonth" name="payrollMonth" type="month" [ngModel]="payrollMonth().slice(0, 7)" (ngModelChange)="payrollMonth.set($event + '-01')" /></app-form-field>
+          <app-button buttonClass="admin-primary-button" [disabled]="saving()" (click)="createPayrollRun()">Hitung draft payroll</app-button>
+        </div>
+      </section>
+
+      <section class="hris-card">
+        <h2>Riwayat payroll</h2>
+        <div class="hris-table-wrap">
+          <table class="hris-table">
+            <thead><tr><th>Periode</th><th>Karyawan</th><th>Bruto</th><th>Potongan</th><th>Netto</th><th>Status</th><th>Aksi</th></tr></thead>
+            <tbody>
+              @for (run of payrollRuns(); track run.id) {
+                <tr>
+                  <td>{{ run.payrollMonth | date: 'MMMM y' }}</td><td>{{ run.employeeCount }}</td>
+                  <td>{{ money(run.grossTotal) }}</td><td>{{ money(run.deductionTotal) }}</td><td>{{ money(run.netTotal) }}</td>
+                  <td>{{ run.status }}</td>
+                  <td class="hris-actions"><app-button buttonClass="admin-secondary-button" (click)="openPayrollRun(run)">Detail</app-button>
+                    @if (run.status === 'draft' && !isOwnPayroll(run)) { <app-button buttonClass="admin-primary-button" (click)="approvePayroll(run)">Setujui & kunci</app-button> }
+                    @if (run.status === 'approved') { <app-button buttonClass="admin-secondary-button" (click)="downloadPayrollBankCsv(run)">Ekspor bank CSV</app-button> }
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+        @if (payrollLines().length) {
+          <h3>Rincian payroll {{ selectedPayrollRun() }}</h3>
+          <div class="hris-table-wrap"><table class="hris-table">
+            <thead><tr><th>Karyawan</th><th>Bruto</th><th>Absen</th><th>PPh 21</th><th>BPJS pekerja</th><th>BPJS perusahaan</th><th>Netto</th></tr></thead>
+            <tbody>@for (line of payrollLines(); track line.id) {
+              <tr><td>{{ line.employee?.employeeCode }} · {{ line.employee?.fullName }}</td><td>{{ money(line.grossPay) }}</td>
+                <td>{{ money(line.unpaidAbsenceDeduction) }}</td><td>{{ money(line.pph21) }}</td>
+                <td>{{ money(+line.bpjsHealthEmployee + +line.bpjsJhtEmployee + +line.bpjsJpEmployee) }}</td>
+                <td>{{ money(line.bpjsEmployerTotal) }}</td><td>{{ money(line.netPay) }}</td></tr>
+            }</tbody>
+          </table></div>
+        }
+      </section>
+    }
+
+    @if ((section() === 'payslips' || section() === 'payroll') && !isAdmin()) {
+      <section class="hris-card">
+        <h2>Slip gaji final</h2>
+        <div class="hris-table-wrap"><table class="hris-table">
+          <thead><tr><th>Periode</th><th>Bruto</th><th>PPh 21</th><th>BPJS kesehatan</th><th>JHT / JP</th><th>Netto</th></tr></thead>
+          <tbody>@for (slip of payslips(); track slip.id) {
+            <tr><td>{{ slip.run?.payrollMonth | date: 'MMMM y' }}</td><td>{{ money(slip.grossPay) }}</td>
+              <td>{{ money(slip.pph21) }}</td><td>{{ money(slip.bpjsHealthEmployee) }}</td>
+              <td>{{ money(+slip.bpjsJhtEmployee + +slip.bpjsJpEmployee) }}</td><td>{{ money(slip.netPay) }}</td></tr>
+          }</tbody>
+        </table></div>
+        @if (!payslips().length && !loading()) { <div class="admin-empty">Belum ada slip gaji yang difinalisasi.</div> }
+      </section>
+    }
+
+    @if (section() === 'kpi') {
+      @if (isAdmin()) {
+        <section class="hris-card hris-form">
+          <h2>Template KPI per jabatan</h2>
+          <div class="hris-form-grid">
+            <app-form-field label="Nama template" forId="kpiTemplateName"><input id="kpiTemplateName" name="kpiTemplateName" required [(ngModel)]="kpiTemplateDraft().name" /></app-form-field>
+            <app-form-field label="Departemen (opsional)" forId="kpiTemplateDepartment"><input id="kpiTemplateDepartment" name="kpiTemplateDepartment" [(ngModel)]="kpiTemplateDraft().department" /></app-form-field>
+            <app-form-field label="Jabatan (opsional)" forId="kpiTemplateJobTitle"><input id="kpiTemplateJobTitle" name="kpiTemplateJobTitle" [(ngModel)]="kpiTemplateDraft().jobTitle" /></app-form-field>
+          </div>
+          <app-form-field label="Metrik template JSON (nama, target, bobot total 100)" forId="kpiTemplateMetrics"><textarea id="kpiTemplateMetrics" name="kpiTemplateMetrics" rows="6" [(ngModel)]="kpiTemplateDraft().metricsJson"></textarea></app-form-field>
+          <app-button buttonClass="admin-secondary-button" [disabled]="saving()" (click)="createKpiTemplate()">Simpan template</app-button>
+        </section>
+        <section class="hris-card hris-form">
+          <h2>Buat review KPI</h2>
+          <div class="hris-form-grid">
+            <app-form-field label="Isi dari template" forId="kpiTemplateSelect">
+              <select id="kpiTemplateSelect" name="kpiTemplateSelect" [(ngModel)]="selectedKpiTemplate">
+                <option value="">Pilih template (opsional)</option>@for (template of kpiTemplates(); track template.id) { <option [value]="template.id">{{ template.name }} · {{ template.jobTitle || template.department || 'Umum' }}</option> }
+              </select>
+            </app-form-field>
+            <app-button buttonClass="admin-secondary-button" type="button" (click)="applyKpiTemplate()">Gunakan template</app-button>
+            <app-form-field label="Karyawan" forId="kpiEmployee">
+              <select id="kpiEmployee" name="kpiEmployee" required [(ngModel)]="kpiDraft().employeeId">
+                <option value="">Pilih karyawan</option>@for (employee of employees(); track employee.id) { <option [value]="employee.id">{{ employee.employeeCode }} · {{ employee.fullName }}</option> }
+              </select>
+            </app-form-field>
+            <app-form-field label="Periode mulai" forId="kpiStart"><input id="kpiStart" name="kpiStart" type="date" [(ngModel)]="kpiDraft().periodStart" /></app-form-field>
+            <app-form-field label="Periode selesai" forId="kpiEnd"><input id="kpiEnd" name="kpiEnd" type="date" [(ngModel)]="kpiDraft().periodEnd" /></app-form-field>
+            <app-form-field label="Catatan manajer" forId="kpiComment"><input id="kpiComment" name="kpiComment" [(ngModel)]="kpiDraft().managerComment" /></app-form-field>
+          </div>
+          <app-form-field label="Metrik JSON (target, aktual, bobot total 100)" forId="kpiMetrics"><textarea id="kpiMetrics" name="kpiMetrics" rows="8" [(ngModel)]="kpiDraft().metricsJson"></textarea></app-form-field>
+          <app-button buttonClass="admin-primary-button" [disabled]="saving()" (click)="createKpiReview()">Kirim untuk persetujuan</app-button>
+        </section>
+      }
+      <section class="hris-card">
+        <h2>{{ isAdmin() ? 'Review KPI' : 'Hasil KPI saya' }}</h2>
+        @for (review of kpiReviews(); track review.id) {
+          <article class="hris-list-card">
+            <div><strong>{{ review.employee?.fullName || 'Performa saya' }}</strong><span>{{ review.periodStart }} – {{ review.periodEnd }}</span></div>
+            <div><strong>Skor {{ review.score }} / 100</strong><span class="hris-status">{{ review.status }}</span></div>
+            @if (review.managerComment) { <p>{{ review.managerComment }}</p> }
+            @if (isAdmin() && review.status === 'submitted') {
+              <app-button buttonClass="admin-primary-button" (click)="approveKpi(review)">Setujui</app-button>
+            }
+          </article>
+        }
+        @if (!kpiReviews().length && !loading()) { <div class="admin-empty">Belum ada review KPI.</div> }
+
+        @if (section() === 'recruitment' && isAdmin()) {
+          <div class="hris-layout">
+            <form class="hris-card hris-form" (ngSubmit)="createJobOpening()">
+              <h2>Buat lowongan</h2>
+              <div class="hris-form-grid">
+                <app-form-field label="Posisi" forId="openingTitle"><input id="openingTitle" name="openingTitle" required [(ngModel)]="jobOpeningDraft().title" /></app-form-field>
+                <app-form-field label="Departemen" forId="openingDepartment"><input id="openingDepartment" name="openingDepartment" required [(ngModel)]="jobOpeningDraft().department" /></app-form-field>
+                <app-form-field label="Jenis kerja" forId="openingType">
+                  <select id="openingType" name="openingType" [(ngModel)]="jobOpeningDraft().employmentType">
+                    <option value="permanent">Tetap</option><option value="contract">Kontrak</option><option value="part_time">Paruh waktu</option><option value="intern">Magang</option>
+                  </select>
+                </app-form-field>
+                <app-form-field label="Tanggal dibuka" forId="openingDate"><input id="openingDate" name="openingDate" type="date" required [(ngModel)]="jobOpeningDraft().openingDate" /></app-form-field>
+                <app-form-field label="Tanggal ditutup (opsional)" forId="openingClosingDate"><input id="openingClosingDate" name="openingClosingDate" type="date" [(ngModel)]="jobOpeningDraft().closingDate" /></app-form-field>
+              </div>
+              <app-form-field label="Deskripsi pekerjaan" forId="openingDescription"><textarea id="openingDescription" name="openingDescription" rows="4" required [(ngModel)]="jobOpeningDraft().description"></textarea></app-form-field>
+              <app-button buttonClass="admin-primary-button" [disabled]="saving()">Simpan lowongan</app-button>
+            </form>
+            <form class="hris-card hris-form" (ngSubmit)="createCandidate()">
+              <h2>Tambah kandidat</h2>
+              <div class="hris-form-grid">
+                <app-form-field label="Nama" forId="candidateName"><input id="candidateName" name="candidateName" required [(ngModel)]="candidateDraft().fullName" /></app-form-field>
+                <app-form-field label="Email" forId="candidateEmail"><input id="candidateEmail" name="candidateEmail" type="email" required [(ngModel)]="candidateDraft().email" /></app-form-field>
+                <app-form-field label="Telepon" forId="candidatePhone"><input id="candidatePhone" name="candidatePhone" [(ngModel)]="candidateDraft().phone" /></app-form-field>
+                <app-form-field label="Lowongan" forId="candidateOpening">
+                  <select id="candidateOpening" name="candidateOpening" [(ngModel)]="candidateDraft().openingId">
+                    <option value="">Tanpa lowongan</option>@for (opening of jobOpenings(); track opening.id) { <option [value]="opening.id">{{ opening.title }} · {{ opening.department }}</option> }
+                  </select>
+                </app-form-field>
+                <app-form-field label="Sumber kandidat" forId="candidateSource"><input id="candidateSource" name="candidateSource" [(ngModel)]="candidateDraft().source" /></app-form-field>
+              </div>
+              <app-button buttonClass="admin-primary-button" [disabled]="saving()">Simpan kandidat</app-button>
+            </form>
+          </div>
+          <section class="hris-card">
+            <h2>Lowongan & pipeline kandidat</h2>
+            @for (opening of jobOpenings(); track opening.id) {
+              <p class="hris-list-row"><strong>{{ opening.title }} · {{ opening.department }}</strong><span>{{ opening.status }} · {{ opening.openingDate }} – {{ opening.closingDate || 'belum ditentukan' }}</span></p>
+            }
+            <div class="hris-table-wrap"><table class="hris-table">
+              <thead><tr><th>Kandidat</th><th>Lowongan</th><th>Tanggal masuk</th><th>Tahap</th></tr></thead>
+              <tbody>@for (candidate of candidates(); track candidate.id) {
+                <tr>
+                  <td>{{ candidate.fullName }}<br /><small>{{ candidate.email }}</small></td>
+                  <td>{{ candidate.opening?.title || 'Umum' }}</td><td>{{ candidate.appliedAt | date: 'mediumDate' }}</td>
+                  <td><select [ngModel]="candidate.stage" (ngModelChange)="updateCandidateStage(candidate, $event)" [name]="'candidateStage-' + candidate.id">
+                    <option value="applied">Masuk</option><option value="screening">Screening</option><option value="interview">Wawancara</option><option value="offer">Penawaran</option><option value="hired">Diterima</option><option value="rejected">Ditolak</option>
+                  </select></td>
+                </tr>
+              }</tbody>
+            </table></div>
+            @if (!candidates().length && !loading()) { <div class="admin-empty">Belum ada kandidat.</div> }
+          </section>
+        }
+
+        @if (section() === 'lifecycle' && isAdmin()) {
+          <div class="hris-layout">
+            <form class="hris-card hris-form" (ngSubmit)="createLifecycleTask()">
+              <h2>Tambah tugas onboarding/offboarding</h2>
+              <div class="hris-form-grid">
+                <app-form-field label="Karyawan" forId="lifecycleEmployee"><select id="lifecycleEmployee" name="lifecycleEmployee" required [(ngModel)]="lifecycleDraft().employeeId">
+                  <option value="">Pilih karyawan</option>@for (employee of employees(); track employee.id) { <option [value]="employee.id">{{ employee.employeeCode }} · {{ employee.fullName }}</option> }
+                </select></app-form-field>
+                <app-form-field label="Jenis proses" forId="lifecycleType"><select id="lifecycleType" name="lifecycleType" [(ngModel)]="lifecycleDraft().lifecycleType"><option value="onboarding">Onboarding</option><option value="offboarding">Offboarding</option></select></app-form-field>
+                <app-form-field label="Nama tugas" forId="lifecycleTaskName"><input id="lifecycleTaskName" name="lifecycleTaskName" required [(ngModel)]="lifecycleDraft().taskName" /></app-form-field>
+                <app-form-field label="Tenggat" forId="lifecycleDueDate"><input id="lifecycleDueDate" name="lifecycleDueDate" type="date" [(ngModel)]="lifecycleDraft().dueDate" /></app-form-field>
+              </div>
+              <app-form-field label="Catatan" forId="lifecycleNotes"><input id="lifecycleNotes" name="lifecycleNotes" [(ngModel)]="lifecycleDraft().notes" /></app-form-field>
+              <app-button buttonClass="admin-primary-button" [disabled]="saving()">Tambah tugas</app-button>
+            </form>
+            <section class="hris-card">
+              <h2>Checklist karyawan</h2>
+              @for (task of lifecycleTasks(); track task.id) {
+                <article class="hris-list-card">
+                  <div><strong>{{ task.taskName }}</strong><span>{{ task.employee?.fullName }} · {{ task.lifecycleType }} · tenggat {{ task.dueDate || '—' }}</span></div>
+                  <div><span class="hris-status">{{ task.status }}</span>@if (task.status !== 'completed' && task.status !== 'skipped') { <app-button buttonClass="admin-primary-button" (click)="completeLifecycleTask(task)">Tandai selesai</app-button> }</div>
+                </article>
+              }
+              @if (!lifecycleTasks().length && !loading()) { <div class="admin-empty">Belum ada checklist.</div> }
+            </section>
+          </div>
+        }
+
+        @if (section() === 'documents' && isAdmin()) {
+          <section class="hris-card hris-form">
+            <h2>Daftarkan dokumen karyawan</h2>
+            <p class="hris-note">File disimpan pada volume privat server dan hanya dapat diunduh oleh administrator yang terautentikasi. PDF, JPEG, PNG, atau WebP hingga 10 MB.</p>
+            <div class="hris-form-grid">
+              <app-form-field label="Karyawan" forId="documentEmployee"><select id="documentEmployee" name="documentEmployee" required [(ngModel)]="documentDraft().employeeId">
+                <option value="">Pilih karyawan</option>@for (employee of employees(); track employee.id) { <option [value]="employee.id">{{ employee.employeeCode }} · {{ employee.fullName }}</option> }
+              </select></app-form-field>
+              <app-form-field label="Kategori" forId="documentCategory"><input id="documentCategory" name="documentCategory" required [(ngModel)]="documentDraft().category" /></app-form-field>
+              <app-form-field label="Nama dokumen" forId="documentTitle"><input id="documentTitle" name="documentTitle" required [(ngModel)]="documentDraft().title" /></app-form-field>
+              <app-form-field label="File dokumen" forId="documentFile"><input id="documentFile" name="documentFile" type="file" accept="application/pdf,image/jpeg,image/png,image/webp" required (change)="selectDocumentFile($event)" /></app-form-field>
+              <app-form-field label="Tanggal terbit" forId="documentIssueDate"><input id="documentIssueDate" name="documentIssueDate" type="date" [(ngModel)]="documentDraft().issueDate" /></app-form-field>
+              <app-form-field label="Tanggal kedaluwarsa" forId="documentExpiryDate"><input id="documentExpiryDate" name="documentExpiryDate" type="date" [(ngModel)]="documentDraft().expiryDate" /></app-form-field>
+            </div>
+            <app-button buttonClass="admin-primary-button" [disabled]="saving() || !documentFile()" (click)="createEmployeeDocument()">Unggah dokumen</app-button>
+          </section>
+          <section class="hris-card">
+            <h2>Dokumen aktif & masa berlaku</h2>
+            @for (document of employeeDocuments(); track document.id) {
+              <article class="hris-list-card">
+                <div><strong>{{ document.title }} · {{ document.category }}</strong><span>{{ document.employee?.fullName }} · {{ document.originalFileName || 'metadata lama' }}</span></div>
+                <div><span>Kedaluwarsa {{ document.expiryDate || 'tidak ditentukan' }}</span><app-button buttonClass="admin-secondary-button" (click)="downloadEmployeeDocument(document)">Unduh</app-button><app-button buttonClass="admin-secondary-button" (click)="archiveEmployeeDocument(document)">Arsipkan</app-button></div>
+              </article>
+            }
+            @if (!employeeDocuments().length && !loading()) { <div class="admin-empty">Belum ada metadata dokumen aktif.</div> }
+          </section>
+        }
+
+        @if (section() === 'training' && isAdmin()) {
+          <div class="hris-layout">
+            <form class="hris-card hris-form" (ngSubmit)="createTrainingProgram()">
+              <h2>Buat program pelatihan</h2>
+              <div class="hris-form-grid">
+                <app-form-field label="Nama program" forId="trainingTitle"><input id="trainingTitle" name="trainingTitle" required [(ngModel)]="trainingProgramDraft().title" /></app-form-field>
+                <app-form-field label="Penyelenggara" forId="trainingProvider"><input id="trainingProvider" name="trainingProvider" [(ngModel)]="trainingProgramDraft().provider" /></app-form-field>
+                <app-form-field label="Mulai" forId="trainingStart"><input id="trainingStart" name="trainingStart" type="date" required [(ngModel)]="trainingProgramDraft().startDate" /></app-form-field>
+                <app-form-field label="Selesai" forId="trainingEnd"><input id="trainingEnd" name="trainingEnd" type="date" [(ngModel)]="trainingProgramDraft().endDate" /></app-form-field>
+              </div>
+              <app-form-field label="Deskripsi" forId="trainingDescription"><textarea id="trainingDescription" name="trainingDescription" rows="3" [(ngModel)]="trainingProgramDraft().description"></textarea></app-form-field>
+              <label class="hris-checkbox"><input type="checkbox" name="trainingMandatory" [(ngModel)]="trainingProgramDraft().mandatory" /> Wajib</label>
+              <app-button buttonClass="admin-primary-button" [disabled]="saving()">Simpan program</app-button>
+            </form>
+            <form class="hris-card hris-form" (ngSubmit)="createTrainingEnrollment()">
+              <h2>Daftarkan karyawan</h2>
+              <app-form-field label="Program" forId="trainingProgram"><select id="trainingProgram" name="trainingProgram" required [(ngModel)]="trainingEnrollmentDraft().programId">
+                <option value="">Pilih program</option>@for (program of trainingPrograms(); track program.id) { <option [value]="program.id">{{ program.title }}</option> }
+              </select></app-form-field>
+              <app-form-field label="Karyawan" forId="trainingEmployee"><select id="trainingEmployee" name="trainingEmployee" required [(ngModel)]="trainingEnrollmentDraft().employeeId">
+                <option value="">Pilih karyawan</option>@for (employee of employees(); track employee.id) { <option [value]="employee.id">{{ employee.employeeCode }} · {{ employee.fullName }}</option> }
+              </select></app-form-field>
+              <app-button buttonClass="admin-primary-button" [disabled]="saving()">Daftarkan</app-button>
+            </form>
+          </div>
+          <section class="hris-card">
+            <h2>Program & kemajuan peserta</h2>
+            @for (program of trainingPrograms(); track program.id) { <p class="hris-list-row"><strong>{{ program.title }}{{ program.mandatory ? ' · wajib' : '' }}</strong><span>{{ program.provider || 'Internal' }} · {{ program.startDate }} – {{ program.endDate || '—' }}</span></p> }
+            @for (enrollment of trainingEnrollments(); track enrollment.id) {
+              <article class="hris-list-card">
+                <div><strong>{{ enrollment.employee?.fullName }} · {{ enrollment.program?.title }}</strong><span class="hris-status">{{ enrollment.status }}</span></div>
+                <div class="hris-actions">@if (enrollment.status === 'planned') { <app-button buttonClass="admin-secondary-button" (click)="updateTrainingEnrollment(enrollment, 'in_progress')">Mulai</app-button> }@if (enrollment.status === 'in_progress') { <app-button buttonClass="admin-primary-button" (click)="updateTrainingEnrollment(enrollment, 'completed')">Tandai selesai</app-button> }</div>
+              </article>
+            }
+          </section>
+        }
+
+        @if (section() === 'reports' && isAdmin()) {
+          @if (reports(); as report) {
+            <div class="hris-layout">
+              <section class="hris-card"><h2>Karyawan</h2>@for (entry of reportCounts(report.employees); track entry[0]) { <p class="hris-list-row"><strong>{{ entry[0] }}</strong><span>{{ entry[1] }}</span></p> }</section>
+              <section class="hris-card"><h2>Absensi 30 hari terakhir</h2>@for (entry of reportCounts(report.attendanceLast30Days); track entry[0]) { <p class="hris-list-row"><strong>{{ entry[0] }}</strong><span>{{ entry[1] }}</span></p> }</section>
+              <section class="hris-card"><h2>Permohonan cuti</h2>@for (entry of reportCounts(report.leaveRequests); track entry[0]) { <p class="hris-list-row"><strong>{{ entry[0] }}</strong><span>{{ entry[1] }}</span></p> }</section>
+              <section class="hris-card"><h2>Rekrutmen & pelatihan</h2><p class="hris-note">Kandidat</p>@for (entry of reportCounts(report.candidates); track entry[0]) { <p class="hris-list-row"><strong>{{ entry[0] }}</strong><span>{{ entry[1] }}</span></p> }<p class="hris-note">Peserta pelatihan</p>@for (entry of reportCounts(report.trainingEnrollments); track entry[0]) { <p class="hris-list-row"><strong>{{ entry[0] }}</strong><span>{{ entry[1] }}</span></p> }</section>
+            </div>
+            <section class="hris-card"><h2>Payroll final (12 periode terakhir)</h2><div class="hris-table-wrap"><table class="hris-table">
+              <thead><tr><th>Periode</th><th>Karyawan</th><th>Bruto</th><th>Potongan</th><th>Netto</th></tr></thead>
+              <tbody>@for (run of report.approvedPayroll; track run.payrollMonth) { <tr><td>{{ run.payrollMonth | date: 'MMMM y' }}</td><td>{{ run.employeeCount }}</td><td>{{ money(run.grossTotal) }}</td><td>{{ money(run.deductionTotal) }}</td><td>{{ money(run.netTotal) }}</td></tr> }</tbody>
+            </table></div></section>
+          }
+        }
+
+        @if (section() === 'approvals' && isAdmin()) {
+          <section class="hris-card">
+            <h2>Antrean persetujuan</h2>
+            @for (item of approvals(); track item.type + item.id) {
+              <article class="hris-list-card">
+                <div><strong>{{ item.title }} · {{ item.subject }}</strong><span>{{ item.summary }} · {{ item.createdAt | date: 'short' }}</span></div>
+                <div class="hris-actions">
+                  @if (item.type === 'leave' || item.type === 'overtime') {
+                    <app-button buttonClass="admin-primary-button" (click)="decideApproval(item, 'approved')">Setujui</app-button>
+                    <app-button buttonClass="admin-secondary-button" (click)="decideApproval(item, 'rejected')">Tolak</app-button>
+                  } @else {
+                    <app-button buttonClass="admin-primary-button" (click)="decideApproval(item, 'approved')">Setujui & kunci</app-button>
+                  }
+                </div>
+              </article>
+            }
+            @if (!approvals().length && !loading()) { <div class="admin-empty">Tidak ada item yang menunggu persetujuan.</div> }
+          </section>
+        }
+
+        @if (section() === 'audit' && isAdmin()) {
+          <section class="hris-card">
+            <h2>Riwayat perubahan HR</h2>
+            <div class="hris-table-wrap"><table class="hris-table">
+              <thead><tr><th>Waktu</th><th>Aktor</th><th>Aksi</th><th>Resource</th><th>Hasil</th></tr></thead>
+              <tbody>@for (log of auditLogs(); track log.id) {
+                <tr><td>{{ log.createdAt | date: 'short' }}</td><td>{{ log.actorRole || 'system' }}<br /><small>{{ log.userId || '—' }}</small></td><td>{{ log.method }} · {{ log.action }}</td><td>{{ log.resourceType }} · {{ log.resourceId || '—' }}</td><td>{{ log.outcome }} ({{ log.statusCode }})</td></tr>
+              }</tbody>
+            </table></div>
+            @if (!auditLogs().length && !loading()) { <div class="admin-empty">Belum ada log perubahan HR.</div> }
+          </section>
+        }
+
+        @if (section() === 'organization' && isAdmin()) {
+          <div class="hris-layout">
+            <form class="hris-card hris-form" (ngSubmit)="createOrgUnit()">
+              <h2>Tambah unit organisasi</h2>
+              <div class="hris-form-grid">
+                <app-form-field label="Kode unit" forId="orgUnitCode"><input id="orgUnitCode" name="orgUnitCode" required [(ngModel)]="orgUnitDraft().code" /></app-form-field>
+                <app-form-field label="Nama unit" forId="orgUnitName"><input id="orgUnitName" name="orgUnitName" required [(ngModel)]="orgUnitDraft().name" /></app-form-field>
+                <app-form-field label="Unit induk" forId="orgUnitParent"><select id="orgUnitParent" name="orgUnitParent" [(ngModel)]="orgUnitDraft().parentId"><option value="">Tanpa induk</option>@for (unit of orgStructure()?.orgUnits ?? []; track unit.id) { <option [value]="unit.id">{{ unit.code }} · {{ unit.name }}</option> }</select></app-form-field>
+                <app-form-field label="Manajer unit" forId="orgUnitManager"><select id="orgUnitManager" name="orgUnitManager" [(ngModel)]="orgUnitDraft().managerEmployeeId"><option value="">Belum ditentukan</option>@for (employee of employees(); track employee.id) { <option [value]="employee.id">{{ employee.fullName }}</option> }</select></app-form-field>
+              </div>
+              <app-button buttonClass="admin-primary-button" [disabled]="saving()">Simpan unit</app-button>
+            </form>
+            <form class="hris-card hris-form" (ngSubmit)="createPosition()">
+              <h2>Tambah jabatan</h2>
+              <div class="hris-form-grid">
+                <app-form-field label="Kode jabatan" forId="positionCode"><input id="positionCode" name="positionCode" required [(ngModel)]="positionDraft().code" /></app-form-field>
+                <app-form-field label="Nama jabatan" forId="positionTitle"><input id="positionTitle" name="positionTitle" required [(ngModel)]="positionDraft().title" /></app-form-field>
+                <app-form-field label="Grade" forId="positionGrade"><input id="positionGrade" name="positionGrade" [(ngModel)]="positionDraft().grade" /></app-form-field>
+                <app-form-field label="Deskripsi" forId="positionDescription"><input id="positionDescription" name="positionDescription" [(ngModel)]="positionDraft().description" /></app-form-field>
+              </div>
+              <app-button buttonClass="admin-primary-button" [disabled]="saving()">Simpan jabatan</app-button>
+            </form>
+            <form class="hris-card hris-form" (ngSubmit)="assignEmployeePosition()">
+              <h2>Penempatan karyawan</h2>
+              <div class="hris-form-grid">
+                <app-form-field label="Karyawan" forId="assignOrgEmployee"><select id="assignOrgEmployee" name="assignOrgEmployee" required [(ngModel)]="employeeAssignmentDraft().employeeId"><option value="">Pilih karyawan</option>@for (employee of employees(); track employee.id) { <option [value]="employee.id">{{ employee.employeeCode }} · {{ employee.fullName }}</option> }</select></app-form-field>
+                <app-form-field label="Unit organisasi" forId="assignOrgUnit"><select id="assignOrgUnit" name="assignOrgUnit" required [(ngModel)]="employeeAssignmentDraft().orgUnitId"><option value="">Pilih unit</option>@for (unit of orgStructure()?.orgUnits ?? []; track unit.id) { <option [value]="unit.id">{{ unit.name }}</option> }</select></app-form-field>
+                <app-form-field label="Jabatan" forId="assignPosition"><select id="assignPosition" name="assignPosition" required [(ngModel)]="employeeAssignmentDraft().positionId"><option value="">Pilih jabatan</option>@for (position of orgStructure()?.positions ?? []; track position.id) { <option [value]="position.id">{{ position.title }} · {{ position.grade || '—' }}</option> }</select></app-form-field>
+                <app-form-field label="Atasan" forId="assignManager"><select id="assignManager" name="assignManager" [(ngModel)]="employeeAssignmentDraft().managerEmployeeId"><option value="">Tanpa atasan</option>@for (employee of employees(); track employee.id) { <option [value]="employee.id">{{ employee.fullName }}</option> }</select></app-form-field>
+                <app-form-field label="Berlaku mulai" forId="assignEffectiveFrom"><input id="assignEffectiveFrom" name="assignEffectiveFrom" type="date" required [(ngModel)]="employeeAssignmentDraft().effectiveFrom" /></app-form-field>
+              </div>
+              <app-button buttonClass="admin-primary-button" [disabled]="saving()">Simpan penempatan</app-button>
+            </form>
+          </div>
+          <section class="hris-card">
+            <h2>Struktur & penempatan aktif</h2>
+            @for (unit of orgStructure()?.orgUnits ?? []; track unit.id) { <p class="hris-list-row"><strong>{{ unit.code }} · {{ unit.name }}</strong><span>Induk: {{ unit.parent?.name || '—' }} · Manajer: {{ unit.manager?.fullName || '—' }}</span></p> }
+            @for (assignment of orgStructure()?.assignments ?? []; track assignment.id) {
+              <p class="hris-list-row"><strong>{{ assignment.employee?.employeeCode }} · {{ assignment.employee?.fullName }}</strong><span>{{ assignment.orgUnit?.name }} · {{ assignment.position?.title }} · Atasan {{ assignment.manager?.fullName || '—' }} · sejak {{ assignment.effectiveFrom }}</span></p>
+            }
+            @if (!orgStructure()?.assignments?.length) { <div class="admin-empty">Belum ada penempatan organisasi.</div> }
+          </section>
+        }
+
+        @if (section() === 'claims') {
+          @if (!isAdmin()) {
+            <form class="hris-card hris-form" (ngSubmit)="submitExpenseClaim()">
+              <h2>Ajukan klaim biaya</h2>
+              <div class="hris-form-grid">
+                <app-form-field label="Kategori biaya" forId="claimCategory"><input id="claimCategory" name="claimCategory" required [(ngModel)]="expenseClaimDraft().category" /></app-form-field>
+                <app-form-field label="Nominal (Rp)" forId="claimAmount"><input id="claimAmount" name="claimAmount" type="number" min="1" required [(ngModel)]="expenseClaimDraft().amount" /></app-form-field>
+                <app-form-field label="Tanggal transaksi" forId="claimDate"><input id="claimDate" name="claimDate" type="date" required [(ngModel)]="expenseClaimDraft().expenseDate" /></app-form-field>
+                <app-form-field label="Storage key bukti privat (opsional)" forId="claimReceipt"><input id="claimReceipt" name="claimReceipt" [(ngModel)]="expenseClaimDraft().receiptStorageKey" /></app-form-field>
+              </div>
+              <app-form-field label="Keterangan" forId="claimDescription"><textarea id="claimDescription" name="claimDescription" rows="3" required [(ngModel)]="expenseClaimDraft().description"></textarea></app-form-field>
+              <p class="hris-note">Berkas bukti tidak diunggah di halaman ini; gunakan storage key pada penyimpanan privat organisasi.</p>
+              <app-button buttonClass="admin-primary-button" [disabled]="saving()">Ajukan klaim</app-button>
+            </form>
+          }
+          <section class="hris-card">
+            <h2>{{ isAdmin() ? 'Persetujuan reimbursement' : 'Riwayat klaim saya' }}</h2>
+            @for (claim of expenseClaims(); track claim.id) {
+              <article class="hris-list-card">
+                <div><strong>{{ claim.employee?.fullName || claim.category }} · {{ money(claim.amount) }}</strong><span>{{ claim.expenseDate }} · {{ claim.description }}</span></div>
+                <div><span class="hris-status">{{ claim.status }}</span>@if (claim.receiptStorageKey) { <small>{{ claim.receiptStorageKey }}</small> }</div>
+                @if (isAdmin() && claim.status === 'pending') { <div class="hris-actions"><app-button buttonClass="admin-primary-button" (click)="decideExpenseClaim(claim, 'approved')">Setujui</app-button><app-button buttonClass="admin-secondary-button" (click)="decideExpenseClaim(claim, 'rejected')">Tolak</app-button></div> }
+                @if (isAdmin() && claim.status === 'approved') { <app-button buttonClass="admin-primary-button" (click)="decideExpenseClaim(claim, 'paid')">Tandai dibayar</app-button> }
+              </article>
+            }
+            @if (!expenseClaims().length && !loading()) { <div class="admin-empty">Belum ada klaim biaya.</div> }
+          </section>
+        }
+
+        @if (section() === 'balances') {
+          <section class="hris-card">
+            <div class="hris-inline-form"><h2>Saldo cuti tahun {{ leaveYear() }}</h2><app-form-field label="Tahun" forId="leaveBalanceYear"><input id="leaveBalanceYear" name="leaveBalanceYear" type="number" min="2000" max="2100" [ngModel]="leaveYear()" (ngModelChange)="leaveYear.set(+$event)" /></app-form-field><app-button buttonClass="admin-secondary-button" (click)="refreshLeaveBalances()">Muat saldo</app-button></div>
+            @for (balance of leaveBalances(); track balance.employee.id) {
+              <article class="hris-list-card"><div><strong>{{ balance.employee.employeeCode }} · {{ balance.employee.fullName }}</strong><span>{{ balance.employee.department }}</span></div><div>@for (policy of balance.policies; track policy.policyId) { <small>{{ policy.policyName }}: terpakai {{ policy.used }} / {{ policy.quota ?? 'tanpa batas' }} · sisa {{ policy.remaining ?? '—' }}</small> }</div></article>
+            }
+            @if (!leaveBalances().length && !loading()) { <div class="admin-empty">Belum ada saldo cuti yang dapat ditampilkan.</div> }
+          </section>
+          @if (isAdmin()) {
+            <section class="hris-card">
+              <h2>Kalender cuti disetujui</h2>
+              <div class="hris-inline-form"><app-form-field label="Dari" forId="calendarFrom"><input id="calendarFrom" name="calendarFrom" type="date" [ngModel]="calendarFrom()" (ngModelChange)="calendarFrom.set($event)" /></app-form-field><app-form-field label="Sampai" forId="calendarTo"><input id="calendarTo" name="calendarTo" type="date" [ngModel]="calendarTo()" (ngModelChange)="calendarTo.set($event)" /></app-form-field><app-button buttonClass="admin-secondary-button" (click)="load()">Muat kalender</app-button></div>
+              @for (request of leaveCalendar(); track request.id) { <p class="hris-list-row"><strong>{{ request.employee?.fullName }} · {{ request.policy?.name }}</strong><span>{{ request.startDate }} – {{ request.endDate }} · {{ request.requestedDays }} hari</span></p> }
+              @if (!leaveCalendar().length && !loading()) { <div class="admin-empty">Tidak ada cuti disetujui pada rentang ini.</div> }
+            </section>
+          }
+        }
+
+        @if (section() === 'development') {
+          @if (isAdmin()) {
+            <form class="hris-card hris-form" (ngSubmit)="createDevelopmentPlan()">
+              <h2>Buat rencana pengembangan</h2>
+              <div class="hris-form-grid">
+                <app-form-field label="Karyawan" forId="developmentEmployee"><select id="developmentEmployee" name="developmentEmployee" required [(ngModel)]="developmentPlanDraft().employeeId"><option value="">Pilih karyawan</option>@for (employee of employees(); track employee.id) { <option [value]="employee.id">{{ employee.employeeCode }} · {{ employee.fullName }}</option> }</select></app-form-field>
+                <app-form-field label="Judul" forId="developmentTitle"><input id="developmentTitle" name="developmentTitle" required [(ngModel)]="developmentPlanDraft().title" /></app-form-field>
+                <app-form-field label="Tujuan" forId="developmentObjective"><input id="developmentObjective" name="developmentObjective" required [(ngModel)]="developmentPlanDraft().objective" /></app-form-field>
+                <app-form-field label="Target selesai" forId="developmentDue"><input id="developmentDue" name="developmentDue" type="date" [(ngModel)]="developmentPlanDraft().dueDate" /></app-form-field>
+              </div>
+              <app-form-field label="Langkah / aktivitas pengembangan" forId="developmentAction"><textarea id="developmentAction" name="developmentAction" rows="3" required [(ngModel)]="developmentPlanDraft().action"></textarea></app-form-field>
+              <app-form-field label="Catatan manajer" forId="developmentManagerNote"><input id="developmentManagerNote" name="developmentManagerNote" [(ngModel)]="developmentPlanDraft().managerNote" /></app-form-field>
+              <app-button buttonClass="admin-primary-button" [disabled]="saving()">Simpan rencana</app-button>
+            </form>
+          }
+          <section class="hris-card">
+            <h2>{{ isAdmin() ? 'Rencana pengembangan karyawan' : 'Rencana pengembangan saya' }}</h2>
+            @for (plan of developmentPlans(); track plan.id) {
+              <article class="hris-list-card">
+                <div><strong>{{ plan.title }}{{ isAdmin() ? ' · ' + (plan.employee?.fullName || '') : '' }}</strong><span>{{ plan.objective }} · target {{ plan.dueDate || '—' }}</span><small>{{ plan.action }}</small></div>
+                <div><span class="hris-status">{{ plan.status }}</span>@if (plan.status === 'planned') { <app-button buttonClass="admin-secondary-button" (click)="updateDevelopmentPlan(plan, 'in_progress')">Mulai</app-button> }@if (plan.status === 'in_progress') { <app-button buttonClass="admin-primary-button" (click)="updateDevelopmentPlan(plan, 'completed')">Selesai</app-button> }</div>
+              </article>
+            }
+            @if (!developmentPlans().length && !loading()) { <div class="admin-empty">Belum ada rencana pengembangan.</div> }
+          </section>
+        }
+      </section>
+    }
+  </section>
+</app-admin-shell>

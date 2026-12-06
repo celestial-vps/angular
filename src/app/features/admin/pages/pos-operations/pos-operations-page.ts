@@ -1,0 +1,392 @@
+import { DatePipe, KeyValuePipe, TitleCasePipe } from '@angular/common';
+import { ChangeDetectionStrategy, Component, DestroyRef, inject, OnInit, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { FormsModule } from '@angular/forms';
+import { ActivatedRoute, Router } from '@angular/router';
+import { AuthService } from '../../../../core/auth/auth.service';
+import { PosOperationsApiService } from '../../../../core/data-access/pos-operations-api.service';
+import { PosApiService } from '../../../../core/data-access/pos-api.service';
+import { InventoryApiService } from '../../../../core/data-access/inventory-api.service';
+import {
+  CashierShift,
+  OfflineSubmission,
+  PaymentSettlementImport,
+  PosAnalytics,
+  PosBusinessPolicy,
+  PosPriceRule,
+  PosPromotion,
+  ServiceReadiness,
+} from '../../../../shared/models/pos-operations.models';
+import { UiAdminShell } from '../../../../shared/ui/admin-shell/ui-admin-shell';
+import { UiButton } from '../../../../shared/ui/button/ui-button';
+import { apiErrorMessage } from '../../../../shared/utils/api-error-message';
+import { formatMoney } from '../../../../shared/utils/format-money';
+import { Product } from '../../../../shared/models/product.models';
+import { InventoryWarehouse } from '../../domain/models/inventory.models';
+
+type PosSection = 'analytics' | 'promotions' | 'settlements' | 'shifts' | 'offline' | 'policies' | 'readiness' | 'pricing';
+const today = (): string => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Jakarta' }).format(new Date());
+const daysAgo = (days: number): string => {
+  const date = new Date(`${today()}T00:00:00+07:00`);
+  date.setDate(date.getDate() - days);
+  return new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Jakarta' }).format(date);
+};
+
+@Component({
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [DatePipe, KeyValuePipe, TitleCasePipe, FormsModule, UiAdminShell, UiButton],
+  selector: 'app-pos-operations-page',
+  templateUrl: './pos-operations-page.html',
+  styleUrl: './pos-operations-page.scss',
+})
+export class PosOperationsPage implements OnInit {
+  private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
+  private readonly destroyRef = inject(DestroyRef);
+  private readonly auth = inject(AuthService);
+  private readonly api = inject(PosOperationsApiService);
+  private readonly productsApi = inject(PosApiService);
+  private readonly inventoryApi = inject(InventoryApiService);
+
+  protected readonly section = signal<PosSection>('analytics');
+  protected readonly title = signal('Analitik Operasional POS');
+  protected readonly loading = signal(false);
+  protected readonly saving = signal(false);
+  protected readonly errorMessage = signal('');
+  protected readonly successMessage = signal('');
+  protected readonly from = signal(daysAgo(30));
+  protected readonly to = signal(today());
+  protected readonly analytics = signal<PosAnalytics | null>(null);
+  protected readonly businessPolicy = signal<PosBusinessPolicy | null>(null);
+  protected readonly readiness = signal<ServiceReadiness | null>(null);
+  protected readonly priceRules = signal<PosPriceRule[]>([]);
+  protected readonly warehouses = signal<InventoryWarehouse[]>([]);
+  protected readonly shifts = signal<CashierShift[]>([]);
+  protected readonly promotions = signal<PosPromotion[]>([]);
+  protected readonly products = signal<Product[]>([]);
+  protected readonly submissions = signal<OfflineSubmission[]>([]);
+  protected readonly imports = signal<PaymentSettlementImport[]>([]);
+  protected readonly sourceName = signal('');
+  protected readonly csv = signal('reference,payment_method,amount,paid_at\n');
+  protected readonly xenditFrom = signal(daysAgo(30));
+  protected readonly xenditTo = signal(today());
+  private xenditSyncKey = '';
+  private xenditSyncRange = '';
+  protected readonly policyDraft = signal({
+    currencyPerPoint: '1.00',
+    spendPerEarnedPoint: '10000.00',
+    silverTierPoints: '1000',
+    goldTierPoints: '5000',
+    platinumTierPoints: '20000',
+  });
+  protected readonly priceRuleDraft = signal({
+    productId: '',
+    warehouseId: '',
+    channel: 'in_store' as PosPriceRule['channel'],
+    unitPrice: '',
+    effectiveFrom: today(),
+    effectiveTo: '',
+  });
+  protected readonly promotionDraft = signal({
+    name: '',
+    code: '',
+    promotionType: 'percent' as 'percent' | 'amount' | 'fixed_price',
+    value: '',
+    productId: '',
+    minimumSubtotal: '0',
+    startsAt: '',
+    endsAt: '',
+    maxRedemptions: '',
+  });
+  protected readonly formatMoney = formatMoney;
+  protected readonly sections: Array<{ id: PosSection; label: string }> = [
+    { id: 'analytics', label: 'Analitik' },
+    { id: 'promotions', label: 'Promosi & Kupon' },
+    { id: 'settlements', label: 'Rekonsiliasi Pembayaran' },
+    { id: 'shifts', label: 'Shift Kasir' },
+    { id: 'offline', label: 'Antrean Offline' },
+    { id: 'policies', label: 'Kebijakan Loyalty' },
+    { id: 'pricing', label: 'Harga per Kanal/Cabang' },
+    { id: 'readiness', label: 'Kesiapan Layanan' },
+  ];
+
+  ngOnInit(): void {
+    const requested = this.route.snapshot.paramMap.get('section') as PosSection | null;
+    this.section.set(requested && this.sections.some((item) => item.id === requested) ? requested : 'analytics');
+    this.updateTitle();
+    this.productsApi.getProducts({ page: 1, limit: 100 }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (page) => this.products.set(page.data),
+      error: () => this.products.set([]),
+    });
+    this.inventoryApi.getWarehouses().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (warehouses) => this.warehouses.set(warehouses),
+      error: (error: unknown) => this.fail(error),
+    });
+    this.load();
+  }
+
+  protected navigate(section: PosSection): void {
+    this.section.set(section);
+    this.updateTitle();
+    void this.router.navigate(['/admin/pos', section]);
+    this.load();
+  }
+
+  protected load(): void {
+    this.errorMessage.set('');
+    this.loading.set(true);
+    const complete = () => this.loading.set(false);
+    switch (this.section()) {
+      case 'analytics':
+        this.api.getAnalytics(this.from(), this.to()).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+          next: (data) => { this.analytics.set(data); complete(); },
+          error: (error: unknown) => this.fail(error, complete),
+        });
+        break;
+      case 'promotions':
+        this.api.getPromotions().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+          next: (data) => { this.promotions.set(data); complete(); },
+          error: (error: unknown) => this.fail(error, complete),
+        });
+        break;
+      case 'settlements':
+        this.api.getSettlementImports().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+          next: (data) => { this.imports.set(data); complete(); },
+          error: (error: unknown) => this.fail(error, complete),
+        });
+        break;
+      case 'shifts':
+        this.api.getShifts(1, 100).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+          next: (data) => { this.shifts.set(data.data); complete(); },
+          error: (error: unknown) => this.fail(error, complete),
+        });
+        break;
+      case 'offline':
+        this.api.getOfflineSubmissions(1, 100).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+          next: (data) => { this.submissions.set(data.data); complete(); },
+          error: (error: unknown) => this.fail(error, complete),
+        });
+        break;
+      case 'policies':
+        this.api.getBusinessPolicy().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+          next: (policy) => {
+            this.businessPolicy.set(policy);
+            this.policyDraft.set({
+              currencyPerPoint: policy.currencyPerPoint,
+              spendPerEarnedPoint: policy.spendPerEarnedPoint,
+              silverTierPoints: String(policy.silverTierPoints),
+              goldTierPoints: String(policy.goldTierPoints),
+              platinumTierPoints: String(policy.platinumTierPoints),
+            });
+            complete();
+          },
+          error: (error: unknown) => this.fail(error, complete),
+        });
+        break;
+      case 'readiness':
+        this.api.getReadiness().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+          next: (status) => { this.readiness.set(status); complete(); },
+          error: (error: unknown) => this.fail(error, complete),
+        });
+        break;
+      case 'pricing':
+        this.api.getPriceRules().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+          next: (result) => { this.priceRules.set(result.data); complete(); },
+          error: (error: unknown) => this.fail(error, complete),
+        });
+        break;
+    }
+  }
+
+  protected saveBusinessPolicy(): void {
+    const draft = this.policyDraft();
+    const silver = Number(draft.silverTierPoints);
+    const gold = Number(draft.goldTierPoints);
+    const platinum = Number(draft.platinumTierPoints);
+    if (!draft.currencyPerPoint || Number(draft.currencyPerPoint) <= 0 ||
+        !draft.spendPerEarnedPoint || Number(draft.spendPerEarnedPoint) <= 0 ||
+        !Number.isInteger(silver) || !Number.isInteger(gold) || !Number.isInteger(platinum) ||
+        silver <= 0 || gold <= silver || platinum <= gold) {
+      this.errorMessage.set('Nilai poin harus positif dan ambang tier harus meningkat dari Silver ke Gold ke Platinum.');
+      return;
+    }
+    this.saving.set(true);
+    this.api.updateBusinessPolicy({
+      currencyPerPoint: draft.currencyPerPoint,
+      spendPerEarnedPoint: draft.spendPerEarnedPoint,
+      silverTierPoints: silver,
+      goldTierPoints: gold,
+      platinumTierPoints: platinum,
+    }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (policy) => {
+        this.businessPolicy.set(policy);
+        this.saving.set(false);
+        this.successMessage.set('Kebijakan loyalty berhasil disimpan.');
+      },
+      error: (error: unknown) => this.fail(error),
+    });
+  }
+
+  protected updatePolicy<K extends keyof ReturnType<typeof this.policyDraft>>(
+    field: K,
+    value: ReturnType<typeof this.policyDraft>[K],
+  ): void {
+    this.policyDraft.update((draft) => ({ ...draft, [field]: value }));
+  }
+
+  protected updatePriceRule<K extends keyof ReturnType<typeof this.priceRuleDraft>>(
+    field: K,
+    value: ReturnType<typeof this.priceRuleDraft>[K],
+  ): void {
+    this.priceRuleDraft.update((draft) => ({ ...draft, [field]: value }));
+  }
+
+  protected createPriceRule(): void {
+    const draft = this.priceRuleDraft();
+    if (!draft.productId || !draft.unitPrice || !draft.effectiveFrom ||
+        (draft.effectiveTo && draft.effectiveTo < draft.effectiveFrom)) {
+      this.errorMessage.set('Pilih produk, harga, dan rentang tanggal yang valid.');
+      return;
+    }
+    this.saving.set(true);
+    this.api.createPriceRule({
+      productId: draft.productId,
+      ...(draft.warehouseId ? { warehouseId: draft.warehouseId } : {}),
+      channel: draft.channel,
+      unitPrice: draft.unitPrice,
+      effectiveFrom: draft.effectiveFrom,
+      ...(draft.effectiveTo ? { effectiveTo: draft.effectiveTo } : {}),
+    }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: () => {
+        this.saving.set(false);
+        this.successMessage.set('Jadwal harga berhasil dibuat.');
+        this.priceRuleDraft.update((current) => ({ ...current, unitPrice: '' }));
+        this.load();
+      },
+      error: (error: unknown) => this.fail(error),
+    });
+  }
+
+  protected archivePriceRule(rule: PosPriceRule): void {
+    this.saving.set(true);
+    this.api.archivePriceRule(rule.id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: () => {
+        this.saving.set(false);
+        this.successMessage.set('Aturan harga dinonaktifkan.');
+        this.load();
+      },
+      error: (error: unknown) => this.fail(error),
+    });
+  }
+
+  protected updatePromotion<K extends keyof ReturnType<typeof this.promotionDraft>>(field: K, value: ReturnType<typeof this.promotionDraft>[K]): void {
+    this.promotionDraft.update((draft) => ({ ...draft, [field]: value }));
+  }
+
+  protected createPromotion(): void {
+    const draft = this.promotionDraft();
+    if (!draft.name.trim() || !draft.value || !draft.startsAt || !draft.endsAt) {
+      this.errorMessage.set('Lengkapi nama, nilai, periode promosi.');
+      return;
+    }
+    this.saving.set(true);
+    this.api.createPromotion({
+      name: draft.name.trim(),
+      ...(draft.code.trim() ? { code: draft.code.trim().toUpperCase() } : {}),
+      promotionType: draft.promotionType,
+      value: draft.value,
+      ...(draft.productId.trim() ? { productId: draft.productId.trim() } : {}),
+      minimumSubtotal: draft.minimumSubtotal || '0',
+      startsAt: new Date(draft.startsAt).toISOString(),
+      endsAt: new Date(draft.endsAt).toISOString(),
+      ...(draft.maxRedemptions ? { maxRedemptions: Number(draft.maxRedemptions) } : {}),
+    }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: () => {
+        this.saving.set(false);
+        this.successMessage.set('Promosi berhasil disimpan.');
+        this.promotionDraft.update((value) => ({ ...value, name: '', code: '' }));
+        this.load();
+      },
+      error: (error: unknown) => this.fail(error),
+    });
+  }
+
+  protected importSettlement(): void {
+    if (!this.sourceName().trim() || !this.csv().trim()) {
+      this.errorMessage.set('Isi nama file/sumber dan konten CSV.');
+      return;
+    }
+    this.saving.set(true);
+    this.api.importSettlementCsv(this.sourceName().trim(), this.csv()).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (result) => {
+        this.saving.set(false);
+        this.successMessage.set(`Impor selesai: ${result.matchedCount} cocok, ${result.unmatchedCount} perlu ditinjau. Tidak ada pembayaran yang diubah.`);
+        this.load();
+      },
+      error: (error: unknown) => this.fail(error),
+    });
+  }
+
+  protected syncXenditSettlements(): void {
+    const from = this.xenditFrom();
+    const to = this.xenditTo();
+    if (!from || !to || from > to) {
+      this.errorMessage.set('Pilih rentang tanggal Xendit yang valid.');
+      return;
+    }
+    if (this.xenditSyncRange !== `${from}:${to}`) {
+      this.xenditSyncRange = `${from}:${to}`;
+      this.xenditSyncKey = crypto.randomUUID();
+    }
+    this.saving.set(true);
+    this.api.syncXenditSettlements({
+      from,
+      to,
+      idempotencyKey: this.xenditSyncKey,
+    }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (result) => {
+        this.xenditSyncKey = '';
+        this.xenditSyncRange = '';
+        this.saving.set(false);
+        this.successMessage.set(`Sinkronisasi Xendit selesai: ${result.matchedCount} cocok, ${result.unmatchedCount} perlu ditinjau. Data provider tidak mengubah status pembayaran POS.`);
+        this.load();
+      },
+      error: (error: unknown) => this.fail(error),
+    });
+  }
+
+  protected syncSubmission(submission: OfflineSubmission): void {
+    this.saving.set(true);
+    this.api.syncOfflineSale(submission.id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (result) => {
+        this.saving.set(false);
+        this.successMessage.set(`Transaksi ${submission.idempotencyKey.slice(0, 8)} disinkronkan; status pembayaran ${result.status}.`);
+        this.load();
+      },
+      error: (error: unknown) => this.fail(error),
+    });
+  }
+
+  protected logout(): void {
+    this.auth.logout().subscribe({ next: () => void this.router.navigate(['/login']), error: () => void this.router.navigate(['/login']) });
+  }
+
+  protected dismissError(): void { this.errorMessage.set(''); }
+  protected dismissSuccess(): void { this.successMessage.set(''); }
+  protected productName(id: string | null): string {
+    return this.products().find((product) => product.id === id)?.name ?? 'Semua';
+  }
+  protected warehouseName(id: string | null): string {
+    return id ? this.warehouses().find((warehouse) => warehouse.id === id)?.name ?? id : 'Semua cabang';
+  }
+
+  private updateTitle(): void {
+    this.title.set(this.sections.find((item) => item.id === this.section())?.label ?? 'POS');
+  }
+
+  private fail(error: unknown, complete?: () => void): void {
+    this.errorMessage.set(apiErrorMessage(error, 'Permintaan POS gagal.'));
+    this.saving.set(false);
+    complete?.();
+  }
+}

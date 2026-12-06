@@ -1,0 +1,559 @@
+<app-admin-shell
+  [title]="title()"
+  description="Alur internal untuk pengadaan, retur supplier, cycle count, recall, dan fulfillment."
+  eyebrow="OPERASI INVENTORY"
+  [errorMessage]="errorMessage()"
+  [successMessage]="successMessage()"
+  (logout)="logout()"
+  (dismissError)="dismissError()"
+  (dismissSuccess)="dismissSuccess()"
+>
+  <section class="admin-section inventory-operations-page">
+    <nav class="workflow-tabs" aria-label="Menu operasi inventory">
+      @for (item of sections; track item.id) {
+        <button
+          type="button"
+          [class.active]="section() === item.id"
+          (click)="setSection(item.id)"
+        >{{ item.label }}</button>
+      }
+      <app-button buttonClass="admin-secondary-button" [disabled]="loading()" (click)="load()">Muat ulang</app-button>
+    </nav>
+
+    @if (loading()) {
+      <div class="admin-empty">Memuat workflow inventory...</div>
+    } @else if (section() === 'purchase-orders') {
+      <section class="workflow-panel">
+        <form class="workflow-form" (ngSubmit)="createPurchaseOrder()">
+          <h2>Buat purchase order</h2>
+          <app-form-field label="Vendor" forId="poVendor" [required]="true">
+            <select id="poVendor" name="poVendor" required [ngModel]="purchaseDraft().vendorId" (ngModelChange)="updatePurchase('vendorId', $event)">
+              @for (vendor of vendors(); track vendor.id) { <option [value]="vendor.id">{{ vendor.name }}</option> }
+            </select>
+          </app-form-field>
+          <app-form-field label="Gudang tujuan" forId="poWarehouse" [required]="true">
+            <select id="poWarehouse" name="poWarehouse" required [ngModel]="purchaseDraft().warehouseId" (ngModelChange)="updatePurchase('warehouseId', $event)">
+              @for (warehouse of warehouses(); track warehouse.id) { <option [value]="warehouse.id">{{ warehouse.code }} · {{ warehouse.name }}</option> }
+            </select>
+          </app-form-field>
+          <app-form-field label="Jenis barang" forId="poItemType">
+            <select id="poItemType" name="poItemType" [ngModel]="purchaseDraft().itemType" (ngModelChange)="setPurchaseItemType($event)">
+              <option value="product">Produk</option><option value="raw-material">Bahan baku</option>
+            </select>
+          </app-form-field>
+          <app-form-field label="Barang" forId="poItem" [required]="true">
+            <select id="poItem" name="poItem" required [ngModel]="purchaseDraft().itemId" (ngModelChange)="updatePurchase('itemId', $event)">
+              <option value="" disabled>Pilih barang</option>
+              @for (item of itemOptions(); track item.id) { <option [value]="item.id">{{ item.sku }} · {{ item.name }}</option> }
+            </select>
+          </app-form-field>
+          @if (itemTotal() > itemPageSize) { <app-pagination [page]="itemPage()" [pageCount]="itemPageCount()" [total]="itemTotal()" label="Paginasi pilihan barang purchase order" (pageChange)="setItemPage($event)" /> }
+          <app-form-field label="Jumlah" forId="poQuantity" [required]="true">
+            <input id="poQuantity" name="poQuantity" type="number" min="0.001" step="0.001" required [ngModel]="purchaseDraft().quantity" (ngModelChange)="updatePurchase('quantity', $event)" />
+          </app-form-field>
+          <app-form-field label="Biaya per unit (Rp)" forId="poUnitCost" [required]="true">
+            <input id="poUnitCost" name="poUnitCost" type="number" min="0" step="0.01" required [ngModel]="purchaseDraft().unitCost" (ngModelChange)="updatePurchase('unitCost', $event)" />
+          </app-form-field>
+          <app-form-field label="Perkiraan tanggal tiba" forId="poExpectedDate">
+            <input id="poExpectedDate" name="poExpectedDate" type="date" [ngModel]="purchaseDraft().expectedDate" (ngModelChange)="updatePurchase('expectedDate', $event)" />
+          </app-form-field>
+          <app-button buttonClass="admin-primary-button" type="submit" [disabled]="saving()">Buat PO</app-button>
+        </form>
+
+        @if (purchaseOrders().length) {
+          <div class="workflow-table-scroll">
+            <table class="admin-table">
+              <thead><tr><th>TANGGAL</th><th>VENDOR</th><th>GUDANG</th><th>BARANG</th><th>STATUS</th><th>AKSI</th></tr></thead>
+              <tbody>
+                @for (order of purchaseOrders(); track order.id) {
+                  <tr>
+                    <td>{{ order.orderDate | date: 'mediumDate' }}</td>
+                    <td>{{ order.vendor?.name }}</td>
+                    <td>{{ order.warehouse?.name }}</td>
+                    <td>
+                      @for (line of order.items; track line.id) {
+                        <div class="po-receipt-line">
+                          <strong>{{ line.product?.name || line.rawMaterial?.name }}</strong>
+                          <small>{{ line.receivedQuantity }}/{{ line.orderedQuantity }} {{ line.product?.unit || line.rawMaterial?.unit }} · sisa {{ remainingQuantity(line) | number: '1.0-3' }}</small>
+                          <input
+                            type="number"
+                            min="0"
+                            [max]="remainingQuantity(line)"
+                            step="0.001"
+                            [attr.aria-label]="'Jumlah diterima ' + (line.product?.name || line.rawMaterial?.name)"
+                            [ngModel]="receiptLines()[line.id]?.quantity || ''"
+                            [name]="'receive-quantity-' + line.id"
+                            (ngModelChange)="setReceiptLine(line.id, 'quantity', $event)"
+                          />
+                          @if (receiveTrackingMode(line) === 'batch_expiry') {
+                            <input
+                              type="text"
+                              maxlength="100"
+                              placeholder="Nomor lot"
+                              [attr.aria-label]="'Nomor lot ' + (line.product?.name || line.rawMaterial?.name)"
+                              [ngModel]="receiptLines()[line.id]?.lotNumber || ''"
+                              [name]="'receive-lot-' + line.id"
+                              (ngModelChange)="setReceiptLine(line.id, 'lotNumber', $event)"
+                            />
+                            <input
+                              type="date"
+                              [attr.aria-label]="'Tanggal kedaluwarsa ' + (line.product?.name || line.rawMaterial?.name)"
+                              [ngModel]="receiptLines()[line.id]?.expiryDate || ''"
+                              [name]="'receive-expiry-' + line.id"
+                              (ngModelChange)="setReceiptLine(line.id, 'expiryDate', $event)"
+                            />
+                          }
+                          @if (receiveTrackingMode(line) === 'serial_number') {
+                            <input
+                              type="text"
+                              placeholder="Serial, pisahkan dengan koma"
+                              [attr.aria-label]="'Nomor serial ' + (line.product?.name || line.rawMaterial?.name)"
+                              [ngModel]="receiptLines()[line.id]?.serialNumbers || ''"
+                              [name]="'receive-serials-' + line.id"
+                              (ngModelChange)="setReceiptLine(line.id, 'serialNumbers', $event)"
+                            />
+                          }
+                        </div>
+                      }
+                    </td>
+                    <td>{{ order.status }}</td>
+                    <td class="workflow-actions">
+                      @if (order.status === 'ordered' || order.status === 'partially_received') {
+                        <label class="landed-cost-field">
+                          <span>Biaya perolehan (Rp)</span>
+                          <input
+                            type="number"
+                            min="0"
+                            step="0.01"
+                            [attr.aria-label]="'Biaya perolehan PO ' + order.id"
+                            [ngModel]="landedCosts()[order.id] || '0'"
+                            [name]="'landed-cost-' + order.id"
+                            (ngModelChange)="setLandedCost(order.id, $event)"
+                          />
+                        </label>
+                      }
+                      @if (order.status === 'draft') { <app-button buttonClass="admin-secondary-button" [disabled]="saving()" (click)="orderPurchaseOrder(order)">Pesan</app-button> }
+                      @if (order.status === 'ordered' || order.status === 'partially_received') { <app-button buttonClass="admin-primary-button" [disabled]="saving()" (click)="receivePurchaseOrder(order)">Terima jumlah diisi</app-button> }
+                      @if (order.status === 'draft' || order.status === 'ordered') { <app-button buttonClass="admin-secondary-button" [disabled]="saving()" (click)="cancelPurchaseOrder(order)">Batalkan</app-button> }
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        } @else { <div class="admin-empty">Belum ada purchase order.</div> }
+      </section>
+    } @else if (section() === 'supplier-returns') {
+      <section class="workflow-panel">
+        <form class="workflow-form" (ngSubmit)="createSupplierReturn()">
+          <h2>Catat retur atau klaim supplier</h2>
+          <app-form-field label="Vendor" forId="returnVendor" [required]="true">
+            <select id="returnVendor" name="returnVendor" required [ngModel]="returnDraft().vendorId" (ngModelChange)="updateReturn('vendorId', $event)">
+              @for (vendor of vendors(); track vendor.id) { <option [value]="vendor.id">{{ vendor.name }}</option> }
+            </select>
+          </app-form-field>
+          <app-form-field label="Jenis barang" forId="returnType">
+            <select id="returnType" name="returnType" [ngModel]="returnDraft().itemType" (ngModelChange)="setReturnItemType($event)">
+              <option value="product">Produk</option><option value="raw-material">Bahan baku</option>
+            </select>
+          </app-form-field>
+          <app-form-field label="Barang" forId="returnItem" [required]="true">
+            <select id="returnItem" name="returnItem" required [ngModel]="returnDraft().itemId" (ngModelChange)="updateReturn('itemId', $event)">
+              <option value="" disabled>Pilih barang</option>
+              @for (item of itemOptions(); track item.id) { <option [value]="item.id">{{ item.sku }} · {{ item.name }}</option> }
+            </select>
+          </app-form-field>
+          @if (itemTotal() > itemPageSize) { <app-pagination [page]="itemPage()" [pageCount]="itemPageCount()" [total]="itemTotal()" label="Paginasi pilihan barang retur" (pageChange)="setItemPage($event)" /> }
+          <app-form-field label="Jumlah" forId="returnQuantity" [required]="true">
+            <input id="returnQuantity" name="returnQuantity" type="number" min="0.001" step="0.001" required [ngModel]="returnDraft().quantity" (ngModelChange)="updateReturn('quantity', $event)" />
+          </app-form-field>
+          <app-form-field label="Alasan retur" forId="returnReason" [required]="true">
+            <input id="returnReason" name="returnReason" maxlength="500" required [ngModel]="returnDraft().reason" (ngModelChange)="updateReturn('reason', $event)" />
+          </app-form-field>
+          <app-button buttonClass="admin-primary-button" type="submit" [disabled]="saving()">Catat klaim</app-button>
+        </form>
+        <app-form-field label="Catatan hasil supplier (wajib saat selesai)" forId="returnResolution">
+          <input id="returnResolution" name="returnResolution" maxlength="500" [ngModel]="returnDraft().resolutionNote" (ngModelChange)="updateReturn('resolutionNote', $event)" />
+        </app-form-field>
+        <p class="workflow-note">MVP ini mencatat klaim dan status saja; stok serta jurnal supplier tidak berubah otomatis.</p>
+        @if (supplierReturns().length) {
+          <div class="workflow-table-scroll">
+            <table class="admin-table">
+              <thead><tr><th>VENDOR</th><th>BARANG</th><th>ALASAN</th><th>STATUS</th><th>AKSI</th></tr></thead>
+              <tbody>
+                @for (record of supplierReturns(); track record.id) {
+                  <tr>
+                    <td>{{ record.vendor?.name }}</td>
+                    <td>@for (line of record.items; track line.id) { <span>{{ line.product?.name || line.rawMaterial?.name }} · {{ line.quantity }}<br /></span> }</td>
+                    <td>{{ record.reason }}</td>
+                    <td>{{ record.status }} @if (record.resolutionNote) { · {{ record.resolutionNote }} }</td>
+                    <td class="workflow-actions">
+                      @if (record.status === 'draft') { <app-button buttonClass="admin-secondary-button" [disabled]="saving()" (click)="transitionSupplierReturn(record, 'submitted')">Ajukan</app-button> }
+                      @if (record.status === 'submitted') { <app-button buttonClass="admin-secondary-button" [disabled]="saving()" (click)="transitionSupplierReturn(record, 'shipped')">Tandai dikirim</app-button> }
+                      @if (record.status === 'shipped') {
+                        <app-button buttonClass="admin-primary-button" [disabled]="saving()" (click)="transitionSupplierReturn(record, 'accepted')">Diterima</app-button>
+                        <app-button buttonClass="admin-secondary-button" [disabled]="saving()" (click)="transitionSupplierReturn(record, 'rejected')">Ditolak</app-button>
+                        <app-button buttonClass="admin-secondary-button" [disabled]="saving()" (click)="transitionSupplierReturn(record, 'credited')">Dikreditkan</app-button>
+                      }
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        } @else { <div class="admin-empty">Belum ada retur supplier.</div> }
+      </section>
+    } @else if (section() === 'cycle-count') {
+      <section class="workflow-panel">
+        <form class="workflow-form" (ngSubmit)="createSchedule()">
+          <h2>Buat jadwal penghitungan berkala</h2>
+          <app-form-field label="Lokasi" forId="cycleLocation" [required]="true">
+            <select id="cycleLocation" name="cycleLocation" required [ngModel]="scheduleDraft().locationId" (ngModelChange)="updateSchedule('locationId', $event)">
+              @for (location of locations(); track location.id) { <option [value]="location.id">{{ location.warehouseName }} · {{ location.code }}</option> }
+            </select>
+          </app-form-field>
+          <app-form-field label="Nama jadwal" forId="cycleName" [required]="true">
+            <input id="cycleName" name="cycleName" maxlength="160" required [ngModel]="scheduleDraft().name" (ngModelChange)="updateSchedule('name', $event)" />
+          </app-form-field>
+          <app-form-field label="Frekuensi (hari)" forId="cycleFrequency" [required]="true">
+            <input id="cycleFrequency" name="cycleFrequency" type="number" min="1" max="3650" required [ngModel]="scheduleDraft().frequencyDays" (ngModelChange)="updateSchedule('frequencyDays', $event)" />
+          </app-form-field>
+          <app-form-field label="Jatuh tempo pertama" forId="cycleDueDate" [required]="true">
+            <input id="cycleDueDate" name="cycleDueDate" type="date" required [ngModel]="scheduleDraft().nextDueDate" (ngModelChange)="updateSchedule('nextDueDate', $event)" />
+          </app-form-field>
+          <app-button buttonClass="admin-primary-button" type="submit" [disabled]="saving()">Simpan jadwal</app-button>
+        </form>
+        @if (schedules().length) {
+          <h2>Jadwal</h2>
+          <div class="workflow-table-scroll">
+            <table class="admin-table">
+              <thead><tr><th>NAMA</th><th>LOKASI</th><th>FREKUENSI</th><th>JATUH TEMPO</th><th>STATUS</th><th>AKSI</th></tr></thead>
+              <tbody>
+                @for (schedule of schedules(); track schedule.id) {
+                  <tr>
+                    <td>{{ schedule.name }}</td>
+                    <td>{{ schedule.location?.code }} · {{ schedule.location?.name }}</td>
+                    <td>{{ schedule.frequencyDays }} hari</td>
+                    <td>{{ schedule.nextDueDate | date: 'mediumDate' }}</td>
+                    <td>{{ schedule.active ? 'Aktif' : 'Nonaktif' }}</td>
+                    <td class="workflow-actions">
+                      <app-button buttonClass="admin-primary-button" [disabled]="saving() || !schedule.active" (click)="generateTask(schedule)">Buat tugas</app-button>
+                      <app-button buttonClass="admin-secondary-button" [disabled]="saving()" (click)="toggleSchedule(schedule)">{{ schedule.active ? 'Nonaktifkan' : 'Aktifkan' }}</app-button>
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        }
+        <h2>Tugas cycle count</h2>
+        @if (tasks().length) {
+          <div class="workflow-table-scroll">
+            <table class="admin-table">
+              <thead><tr><th>JADWAL</th><th>LOKASI</th><th>JATUH TEMPO</th><th>STATUS</th><th>STOCK OPNAME</th><th>AKSI</th></tr></thead>
+              <tbody>
+                @for (task of tasks(); track task.id) {
+                  <tr>
+                    <td>{{ task.schedule?.name }}</td>
+                    <td>{{ task.location?.code }} · {{ task.location?.name }}</td>
+                    <td>{{ task.dueDate | date: 'mediumDate' }}</td>
+                    <td>{{ task.status }}</td>
+                    <td>{{ task.stocktake?.status || '—' }}</td>
+                    <td>@if (task.status === 'due') { <app-button buttonClass="admin-primary-button" [disabled]="saving()" (click)="startTask(task)">Mulai hitung</app-button> }</td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        } @else { <div class="admin-empty">Belum ada tugas cycle count.</div> }
+        @if (countDraft().taskId) {
+          <form class="workflow-form" (ngSubmit)="addCountLine()">
+            <h2>Hasil hitung fisik</h2>
+            <app-form-field label="Jenis barang" forId="countItemType">
+              <select id="countItemType" name="countItemType" [ngModel]="countDraft().itemType" (ngModelChange)="setCountItemType($event)">
+                <option value="product">Produk</option><option value="raw-material">Bahan baku</option>
+              </select>
+            </app-form-field>
+            <app-form-field label="Barang" forId="countItem" [required]="true">
+              <select id="countItem" name="countItem" required [ngModel]="countDraft().itemId" (ngModelChange)="updateCount('itemId', $event)">
+                <option value="" disabled>Pilih barang</option>
+                @for (item of itemOptions(); track item.id) { <option [value]="item.id">{{ item.sku }} · {{ item.name }}</option> }
+              </select>
+            </app-form-field>
+            @if (itemTotal() > itemPageSize) { <app-pagination [page]="itemPage()" [pageCount]="itemPageCount()" [total]="itemTotal()" label="Paginasi barang cycle count" (pageChange)="setItemPage($event)" /> }
+            <app-form-field label="Hasil hitung" forId="countQuantity" [required]="true">
+              <input id="countQuantity" name="countQuantity" type="number" min="0" step="0.001" required [ngModel]="countDraft().countedQuantity" (ngModelChange)="updateCount('countedQuantity', $event)" />
+            </app-form-field>
+            @if (countTrackingMode() === 'batch_expiry') {
+              <app-form-field label="Nomor lot" forId="countLot" [required]="true">
+                <input id="countLot" name="countLot" maxlength="100" required [ngModel]="countDraft().lotNumber" (ngModelChange)="updateCount('lotNumber', $event)" />
+              </app-form-field>
+              <app-form-field label="Tanggal kedaluwarsa" forId="countExpiry" [required]="true">
+                <input id="countExpiry" name="countExpiry" type="date" required [ngModel]="countDraft().expiryDate" (ngModelChange)="updateCount('expiryDate', $event)" />
+              </app-form-field>
+            }
+            @if (countTrackingMode() === 'serial_number') {
+              <app-form-field label="Nomor serial (pisahkan dengan koma)" forId="countSerials" [required]="true">
+                <input id="countSerials" name="countSerials" [required]="countDraft().countedQuantity > 0" [ngModel]="countDraft().serialNumbers" (ngModelChange)="updateCount('serialNumbers', $event)" />
+              </app-form-field>
+            }
+            <app-button buttonClass="admin-secondary-button" type="submit" [disabled]="saving()">Tambah barang</app-button>
+          </form>
+          @if (countLines().length) {
+            <div class="workflow-table-scroll">
+              <table class="admin-table">
+                <thead><tr><th>BARANG</th><th>HASIL HITUNG</th><th></th></tr></thead>
+                <tbody>
+                  @for (line of countLines(); track line.itemId) {
+                    <tr><td>{{ line.itemName }}</td><td>{{ line.countedQuantity | number: '1.0-3' }}</td><td><button class="table-edit-button" type="button" (click)="removeCountLine(line.itemId)">Hapus</button></td></tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          }
+          <div class="workflow-form">
+            <app-form-field label="Tanggal hitung" forId="countDate">
+              <input id="countDate" name="countDate" type="date" [ngModel]="countDraft().countDate" (ngModelChange)="updateCount('countDate', $event)" />
+            </app-form-field>
+            <app-form-field label="Catatan" forId="countNotes">
+              <input id="countNotes" name="countNotes" maxlength="500" [ngModel]="countDraft().notes" (ngModelChange)="updateCount('notes', $event)" />
+            </app-form-field>
+            <app-button buttonClass="admin-primary-button" [disabled]="saving() || !countLines().length" (click)="submitCount()">Buat stock opname</app-button>
+          </div>
+        }
+      </section>
+    } @else if (section() === 'recall') {
+      <section class="workflow-panel">
+        <p class="workflow-note">Stok yang ditahan tidak dapat dijual atau dipindahkan. Penahanan pada lot berlaku juga untuk serial di dalam lot tersebut.</p>
+        <form class="workflow-form" (ngSubmit)="searchRecall()">
+          <app-form-field label="Cari SKU, nama, lot, atau serial" forId="recallSearch">
+            <input id="recallSearch" name="recallSearch" type="search" [ngModel]="recallSearch()" (ngModelChange)="recallSearch.set($event)" />
+          </app-form-field>
+          <app-button buttonClass="admin-secondary-button" type="submit" [disabled]="loading()">Cari</app-button>
+        </form>
+        <div class="workflow-form">
+          <app-form-field label="Alasan hold / release" forId="recallReason" [required]="true">
+            <input id="recallReason" name="recallReason" maxlength="500" required [ngModel]="recallReason()" (ngModelChange)="recallReason.set($event)" />
+          </app-form-field>
+        </div>
+        @if (recallTargets().length) {
+          <div class="workflow-table-scroll">
+            <table class="admin-table">
+              <thead><tr><th>LOT / SERIAL</th><th>BARANG</th><th>LOKASI</th><th>JUMLAH</th><th>STATUS</th><th>AKSI</th></tr></thead>
+              <tbody>
+                @for (target of recallTargets(); track target.targetType + target.targetId) {
+                  <tr>
+                    <td>{{ target.targetType }} · {{ target.identifier }}</td>
+                    <td><strong>{{ target.sku }}</strong><small>{{ target.itemName }}</small></td>
+                    <td>{{ target.warehouseName }} · {{ target.locationName }}</td>
+                    <td>{{ target.quantity | number: '1.0-3' }}</td>
+                    <td>{{ target.isOnHold ? 'Ditahan' : 'Aktif' }}</td>
+                    <td class="workflow-actions">
+                      @if (!target.isOnHold) { <app-button buttonClass="admin-secondary-button" [disabled]="saving()" (click)="holdRecallTarget(target, 'hold')">Hold</app-button> }
+                      @else if (target.isDirectlyHeld) { <app-button buttonClass="admin-secondary-button" [disabled]="saving()" (click)="holdRecallTarget(target, 'release')">Release</app-button> }
+                      <app-button buttonClass="admin-primary-button" [disabled]="saving()" (click)="traceTarget(target)">Trace</app-button>
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        } @else { <div class="admin-empty">Tidak ada lot atau serial dengan stok tersedia.</div> }
+        @if (traceResult()) { <section class="trace-result"><h2>Riwayat trace</h2><pre>{{ traceResult() | json }}</pre></section> }
+      </section>
+    } @else if (section() === 'quality-control') {
+      <section class="workflow-panel">
+        <p class="workflow-note">Penerimaan PO masuk ke karantina dan tidak tersedia untuk POS sampai lolos QC. Barang ditolak tetap berada di karantina.</p>
+        @if (qualityInspections().length) {
+          @for (inspection of qualityInspections(); track inspection.id) {
+            <section class="quality-inspection">
+              <header>
+                <strong>PO {{ inspection.receipt?.purchaseOrder?.id?.slice(0, 8) }} · {{ inspection.receipt?.purchaseOrder?.vendor?.name || 'Vendor' }}</strong>
+                <span>{{ inspection.status }} · {{ inspection.receipt?.invoiceNumber || inspection.receipt?.id }}</span>
+                <small>Biaya perolehan: Rp {{ inspection.receipt?.landedCostAmount || '0.00' }}</small>
+              </header>
+              <div class="workflow-table-scroll">
+                <table class="admin-table">
+                  <thead><tr><th>SKU / BARANG</th><th>JUMLAH</th><th>STATUS</th><th>CATATAN / AKSI</th></tr></thead>
+                  <tbody>
+                    @for (line of inspection.items; track line.id) {
+                      <tr>
+                        <td>{{ line.product?.sku || line.rawMaterial?.sku }} · {{ line.product?.name || line.rawMaterial?.name }}</td>
+                        <td>{{ line.quantity }}</td><td>{{ line.status }}</td>
+                        <td>
+                          @if (line.status === 'pending') {
+                            <input
+                              class="inline-note"
+                              maxlength="500"
+                              placeholder="Alasan jika ditolak"
+                              [attr.aria-label]="'Catatan QC ' + (line.product?.name || line.rawMaterial?.name)"
+                              [ngModel]="qualityNotes()[line.id] || ''"
+                              [name]="'quality-note-' + line.id"
+                              (ngModelChange)="updateWorkflowNote(line.id, $event)"
+                            />
+                            <app-button buttonClass="admin-primary-button" [disabled]="saving()" (click)="decideQuality(line, 'accepted')">Terima</app-button>
+                            <app-button buttonClass="admin-secondary-button" [disabled]="saving()" (click)="decideQuality(line, 'rejected')">Tolak</app-button>
+                          } @else { {{ line.decisionNote || '—' }} }
+                        </td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          }
+        } @else { <div class="admin-empty">Belum ada penerimaan yang menunggu inspeksi QC.</div> }
+      </section>
+    } @else if (section() === 'transfer-orders') {
+      <section class="workflow-panel">
+        <p class="workflow-note">Transfer harus disetujui oleh pengguna selain pemohon. Saat dispatch stok berpindah ke lokasi transit hingga gudang tujuan mengonfirmasi penerimaan.</p>
+        <form class="workflow-form" (ngSubmit)="createTransferOrder()">
+          <h2>Buat transfer antar-gudang</h2>
+          <app-form-field label="Lokasi asal" forId="transferSource" [required]="true">
+            <select id="transferSource" name="transferSource" required [ngModel]="transferDraft().sourceLocationId" (ngModelChange)="updateTransfer('sourceLocationId', $event)">
+              <option value="" disabled>Pilih lokasi asal</option>
+              @for (location of transferLocations(); track location.id) {
+                <option [value]="location.id">{{ location.warehouseName }} · {{ location.code }}</option>
+              }
+            </select>
+          </app-form-field>
+          <app-form-field label="Lokasi tujuan" forId="transferDestination" [required]="true">
+            <select id="transferDestination" name="transferDestination" required [ngModel]="transferDraft().destinationLocationId" (ngModelChange)="updateTransfer('destinationLocationId', $event)">
+              <option value="" disabled>Pilih lokasi tujuan</option>
+              @for (location of transferLocations(); track location.id) {
+                <option [value]="location.id">{{ location.warehouseName }} · {{ location.code }}</option>
+              }
+            </select>
+          </app-form-field>
+          <app-form-field label="Jenis barang" forId="transferItemType">
+            <select id="transferItemType" name="transferItemType" [ngModel]="transferDraft().itemType" (ngModelChange)="setTransferItemType($event)">
+              <option value="product">Produk</option><option value="raw-material">Bahan baku</option>
+            </select>
+          </app-form-field>
+          <app-form-field label="Barang" forId="transferItem" [required]="true">
+            <select id="transferItem" name="transferItem" required [ngModel]="transferDraft().itemId" (ngModelChange)="updateTransfer('itemId', $event)">
+              <option value="" disabled>Pilih barang</option>
+              @for (item of itemOptions(); track item.id) { <option [value]="item.id">{{ item.sku }} · {{ item.name }}</option> }
+            </select>
+          </app-form-field>
+          <app-form-field label="Jumlah" forId="transferQuantity" [required]="true">
+            <input id="transferQuantity" name="transferQuantity" type="number" min="0.001" step="0.001" required [ngModel]="transferDraft().quantity" (ngModelChange)="updateTransfer('quantity', $event)" />
+          </app-form-field>
+          <app-form-field label="Serial (pisahkan koma)" forId="transferSerials">
+            <input id="transferSerials" name="transferSerials" [ngModel]="transferDraft().serialNumbers" (ngModelChange)="updateTransfer('serialNumbers', $event)" />
+          </app-form-field>
+          <app-form-field label="Catatan" forId="transferNotes">
+            <input id="transferNotes" name="transferNotes" maxlength="500" [ngModel]="transferDraft().notes" (ngModelChange)="updateTransfer('notes', $event)" />
+          </app-form-field>
+          <app-button buttonClass="admin-primary-button" type="submit" [disabled]="saving()">Ajukan persetujuan</app-button>
+        </form>
+        @if (transferOrders().length) {
+          <div class="workflow-table-scroll">
+            <table class="admin-table">
+              <thead><tr><th>BARANG</th><th>RUTE</th><th>STATUS</th><th>CATATAN</th><th>AKSI</th></tr></thead>
+              <tbody>
+                @for (order of transferOrders(); track order.id) {
+                  <tr>
+                    <td>@for (line of order.items; track line.id) { {{ line.product?.name || line.rawMaterial?.name }} × {{ line.quantity }}<br /> }</td>
+                    <td>{{ order.sourceLocation?.code }} → {{ order.destinationLocation?.code }}</td>
+                    <td>{{ order.status }}</td>
+                    <td>
+                      @if (order.status === 'pending_approval') {
+                        <input
+                          class="inline-note"
+                          maxlength="500"
+                          placeholder="Alasan jika ditolak"
+                          [ngModel]="qualityNotes()[order.id] || ''"
+                          [name]="'transfer-note-' + order.id"
+                          (ngModelChange)="updateWorkflowNote(order.id, $event)"
+                        />
+                      } @else { {{ order.decisionNote || order.notes || '—' }} }
+                    </td>
+                    <td class="workflow-actions">
+                      @if (order.status === 'pending_approval') {
+                        <app-button buttonClass="admin-primary-button" [disabled]="saving()" (click)="decideTransfer(order, 'approved')">Setujui</app-button>
+                        <app-button buttonClass="admin-secondary-button" [disabled]="saving()" (click)="decideTransfer(order, 'rejected')">Tolak</app-button>
+                      }
+                      @if (order.status === 'approved') { <app-button buttonClass="admin-primary-button" [disabled]="saving()" (click)="dispatchTransfer(order)">Dispatch</app-button> }
+                      @if (order.status === 'dispatched') { <app-button buttonClass="admin-primary-button" [disabled]="saving()" (click)="receiveTransfer(order)">Terima</app-button> }
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        } @else { <div class="admin-empty">Belum ada transfer order.</div> }
+      </section>
+    } @else {
+      <section class="workflow-panel">
+        <form class="workflow-form" (ngSubmit)="createFulfillmentOrder()">
+          <h2>Buat fulfillment dari transaksi POS selesai</h2>
+          <app-form-field label="Transaksi" forId="fulfillmentSale" [required]="true">
+            <select id="fulfillmentSale" name="fulfillmentSale" required [ngModel]="fulfillmentDraft().saleId" (ngModelChange)="updateFulfillment('saleId', $event)">
+              <option value="" disabled>Pilih transaksi</option>
+              @for (sale of eligibleSales(); track sale.id) { <option [value]="sale.id">{{ sale.id.slice(0, 8) }} · {{ sale.createdAt | date: 'short' }} · Rp{{ sale.total }}</option> }
+            </select>
+          </app-form-field>
+          @if (eligibleSalesTotal() > pageSize) { <app-pagination [page]="eligibleSalesPage()" [pageCount]="eligibleSalesPageCount()" [total]="eligibleSalesTotal()" label="Paginasi transaksi POS" (pageChange)="setEligibleSalesPage($event)" /> }
+          <app-form-field label="Jenis pemenuhan" forId="fulfillmentType">
+            <select id="fulfillmentType" name="fulfillmentType" [ngModel]="fulfillmentDraft().fulfillmentType" (ngModelChange)="updateFulfillment('fulfillmentType', $event)">
+              <option value="delivery">Pengiriman</option><option value="pickup">Ambil di toko</option>
+            </select>
+          </app-form-field>
+          @if (fulfillmentDraft().fulfillmentType === 'pickup') {
+            <app-form-field label="Lokasi pickup" forId="fulfillmentPickup" [required]="true">
+              <input id="fulfillmentPickup" name="fulfillmentPickup" maxlength="240" required [ngModel]="fulfillmentDraft().pickupLocation" (ngModelChange)="updateFulfillment('pickupLocation', $event)" />
+            </app-form-field>
+          } @else {
+            <app-form-field label="Nama penerima" forId="fulfillmentRecipient" [required]="true">
+              <input id="fulfillmentRecipient" name="fulfillmentRecipient" maxlength="160" required [ngModel]="fulfillmentDraft().recipientName" (ngModelChange)="updateFulfillment('recipientName', $event)" />
+            </app-form-field>
+            <app-form-field label="Alamat" forId="fulfillmentAddress" [required]="true">
+              <input id="fulfillmentAddress" name="fulfillmentAddress" maxlength="1000" required [ngModel]="fulfillmentDraft().deliveryAddress" (ngModelChange)="updateFulfillment('deliveryAddress', $event)" />
+            </app-form-field>
+          }
+          <app-button buttonClass="admin-primary-button" type="submit" [disabled]="saving()">Buat pesanan</app-button>
+        </form>
+        <p class="workflow-note">Stok sudah dikurangi saat checkout POS; fulfillment hanya mengelola picking, packing, dan status pengiriman.</p>
+        @if (fulfillmentOrders().length) {
+          <div class="workflow-form">
+            <app-form-field label="Kurir untuk pengiriman" forId="fulfillmentCarrier">
+              <input id="fulfillmentCarrier" name="fulfillmentCarrier" maxlength="120" [ngModel]="fulfillmentDraft().carrier" (ngModelChange)="updateFulfillment('carrier', $event)" />
+            </app-form-field>
+            <app-form-field label="Nomor resi" forId="fulfillmentTracking">
+              <input id="fulfillmentTracking" name="fulfillmentTracking" maxlength="160" [ngModel]="fulfillmentDraft().trackingNumber" (ngModelChange)="updateFulfillment('trackingNumber', $event)" />
+            </app-form-field>
+          </div>
+          <div class="workflow-table-scroll">
+            <table class="admin-table">
+              <thead><tr><th>TRANSAKSI</th><th>TIPE</th><th>PENERIMA</th><th>DESTINASI</th><th>STATUS</th><th>KURIR / RESI</th><th>AKSI</th></tr></thead>
+              <tbody>
+                @for (order of fulfillmentOrders(); track order.id) {
+                  <tr>
+                    <td>
+                      {{ order.saleId.slice(0, 8) }}
+                      @for (item of order.sale?.items || []; track $index) { <small>{{ item.name }} × {{ item.quantity }}</small> }
+                    </td>
+                    <td>{{ order.fulfillmentType }}</td>
+                    <td>{{ order.recipientName || order.sale?.customer?.name || '—' }}</td>
+                    <td>{{ order.fulfillmentType === 'pickup' ? order.pickupLocation : order.deliveryAddress }}</td>
+                    <td>{{ order.status }}</td>
+                    <td>{{ order.carrier || '—' }} {{ order.trackingNumber || '' }}</td>
+                    <td class="workflow-actions">
+                      @if (order.status !== 'delivered' && order.status !== 'collected' && order.status !== 'cancelled') { <app-button buttonClass="admin-primary-button" [disabled]="saving()" (click)="transitionFulfillment(order)">{{ fulfillmentNextStatus(order) }}</app-button> }
+                      @if (order.status === 'pending' || order.status === 'picking' || order.status === 'packed') { <app-button buttonClass="admin-secondary-button" [disabled]="saving()" (click)="cancelFulfillment(order)">Batalkan</app-button> }
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        } @else { <div class="admin-empty">Belum ada pesanan fulfillment.</div> }
+      </section>
+    }
+
+    @if (total() > pageSize) {
+      <app-pagination [page]="page()" [pageCount]="pageCount()" [total]="total()" label="Paginasi workflow inventory" (pageChange)="setPage($event)" />
+    }
+  </section>
+</app-admin-shell>

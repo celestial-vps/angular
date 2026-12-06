@@ -1,0 +1,42 @@
+.inventory-history-page {
+  display: grid;
+  gap: 18px;
+}
+
+.inventory-history-filter {
+  flex-wrap: wrap;
+}
+
+.inventory-history-filter app-form-field {
+  flex: 1 1 150px;
+  width: auto;
+}
+
+.inventory-history-filter app-button {
+  margin-bottom: 1px;
+}
+
+.metrics-updated strong {
+  font-size: 13px;
+}
+
+.inventory-metrics-error {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid #f0c4c1;
+  border-radius: 9px;
+  color: #8d2923;
+  background: #fff7f6;
+}
+
+@media (max-width: 700px) {
+  .inventory-history-filter app-form-field {
+    width: 100%;
+  }
+
+  .inventory-metrics-error {
+    flex-direction: column;
+  }
+}

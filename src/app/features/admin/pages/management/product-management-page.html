@@ -1,0 +1,306 @@
+<app-admin-shell
+  title="Produk"
+  description="Kelola katalog, harga, stok, dan gambar produk."
+  eyebrow="PENGATURAN TOKO"
+  [errorMessage]="errorMessage()"
+  [successMessage]="successMessage()"
+  (logout)="logout()"
+  (dismissError)="dismissError()"
+  (dismissSuccess)="dismissSuccess()"
+>
+  <section class="admin-section" aria-labelledby="product-heading">
+    <div class="admin-section-heading">
+      <div class="section-icon product-section-icon">▦</div>
+      <div>
+        <h2 id="product-heading">Produk</h2>
+        <p>Tambah atau ubah informasi produk dan stok katalog.</p>
+      </div>
+      <app-badge class="admin-count">{{ products().length }} produk</app-badge>
+    </div>
+
+    <div class="management-grid">
+      <form id="product-form" class="admin-form-card" (ngSubmit)="saveProduct()">
+        <div class="form-card-heading">
+          <div>
+            <h3>{{ editingProductId() ? 'Ubah produk' : 'Tambah produk baru' }}</h3>
+            <p>Informasi produk yang tampil di kasir.</p>
+          </div>
+          @if (editingProductId()) {
+            <button class="text-button" type="button" (click)="resetProductForm()">
+              Batal ubah
+            </button>
+          }
+        </div>
+
+        <div class="form-grid">
+          <app-form-field label="Nama produk" forId="productName" [wide]="true" [required]="true">
+            <input
+              id="productName"
+              name="productName"
+              required
+              maxlength="180"
+              placeholder="Contoh: Kopi Arabika 250g"
+              [ngModel]="productForm().name"
+              (ngModelChange)="updateProductField('name', $event)"
+            />
+          </app-form-field>
+          <app-form-field label="SKU" forId="productSku" [required]="true">
+            <input
+              id="productSku"
+              name="productSku"
+              required
+              maxlength="80"
+              placeholder="Contoh: KOP-250"
+              [ngModel]="productForm().sku"
+              (ngModelChange)="updateProductField('sku', $event)"
+            />
+          </app-form-field>
+          <app-form-field label="Kategori lama (opsional)" forId="productCategory">
+            <input
+              id="productCategory"
+              name="productCategory"
+              maxlength="100"
+              placeholder="Dipakai untuk kompatibilitas produk lama"
+              [ngModel]="productForm().category"
+              (ngModelChange)="updateProductField('category', $event)"
+            />
+          </app-form-field>
+          <app-form-field label="Cari kategori" forId="productCategorySearch" [wide]="true">
+            <input id="productCategorySearch" name="productCategorySearch" maxlength="100" placeholder="Ketik nama kategori untuk mencari" [ngModel]="productForm().categorySearch" (ngModelChange)="searchCategories($event)" />
+          </app-form-field>
+          <app-form-field label="Kategori produk" forId="productCategoryId" [wide]="true">
+            <select id="productCategoryId" name="productCategoryId" [ngModel]="productForm().categoryId" (ngModelChange)="setCategoryId($event)">
+              <option value="">Tanpa relasi kategori</option>
+              @for (category of categories(); track category.id) {
+                <option [value]="category.id">{{ category.name }}</option>
+              }
+            </select>
+          </app-form-field>
+          <app-form-field label="Cari vendor" forId="productVendorSearch" [wide]="true">
+            <input id="productVendorSearch" name="productVendorSearch" maxlength="100" placeholder="Ketik nama vendor untuk mencari" [ngModel]="productForm().vendorSearch" (ngModelChange)="searchVendors($event)" />
+          </app-form-field>
+          <app-form-field label="Vendor produk" forId="productVendorId" [wide]="true">
+            <select id="productVendorId" name="productVendorId" [ngModel]="productForm().vendorId" (ngModelChange)="setVendorId($event)">
+              <option value="">Tanpa relasi vendor</option>
+              @for (vendor of vendors(); track vendor.id) {
+                <option [value]="vendor.id">{{ vendor.name }}</option>
+              }
+            </select>
+          </app-form-field>
+          <app-form-field label="Barcode" forId="productBarcode">
+            <input id="productBarcode" name="productBarcode" maxlength="120" [ngModel]="productForm().barcode" (ngModelChange)="updateProductField('barcode', $event)" />
+          </app-form-field>
+          <app-form-field label="Merek" forId="productBrand">
+            <input id="productBrand" name="productBrand" maxlength="100" [ngModel]="productForm().brand" (ngModelChange)="updateProductField('brand', $event)" />
+          </app-form-field>
+          <app-form-field label="Deskripsi" forId="productDescription" [wide]="true">
+            <textarea id="productDescription" name="productDescription" maxlength="2000" [ngModel]="productForm().description" (ngModelChange)="updateProductField('description', $event)"></textarea>
+          </app-form-field>
+          <app-form-field label="Harga jual (Rp)" forId="salePrice" [required]="true">
+            <input
+              id="salePrice"
+              name="salePrice"
+              type="number"
+              required
+              min="0"
+              step="1"
+              placeholder="0"
+              [ngModel]="productForm().salePrice"
+              (ngModelChange)="updateProductField('salePrice', $event === null ? null : +$event)"
+            />
+          </app-form-field>
+          <app-form-field label="Harga modal (Rp)" forId="costPrice" [required]="true">
+            <input
+              id="costPrice"
+              name="costPrice"
+              type="number"
+              required
+              min="0"
+              step="1"
+              placeholder="0"
+              [ngModel]="productForm().costPrice"
+              (ngModelChange)="updateProductField('costPrice', $event === null ? null : +$event)"
+            />
+          </app-form-field>
+          <app-form-field label="Stok awal / stok baru" forId="stock" [required]="true">
+            <input
+              id="stock"
+              name="stock"
+              type="number"
+              required
+              min="0"
+              step="1"
+              placeholder="0"
+              [ngModel]="productForm().stock"
+              (ngModelChange)="updateProductField('stock', $event === null ? null : +$event)"
+            />
+          </app-form-field>
+          <app-form-field label="Batas stok minimum" forId="productMinStock" [required]="true">
+            <input id="productMinStock" name="productMinStock" type="number" required min="0" step="1" [ngModel]="productForm().minStock" (ngModelChange)="updateProductField('minStock', $event === null ? null : +$event)" />
+          </app-form-field>
+          <app-form-field label="Satuan" forId="unit" [required]="true">
+            <input
+              id="unit"
+              name="unit"
+              required
+              maxlength="30"
+              placeholder="pcs, kg, botol"
+              [ngModel]="productForm().unit"
+              (ngModelChange)="updateProductField('unit', $event)"
+            />
+          </app-form-field>
+          <app-form-field
+            label="Gambar produk"
+            forId="productImage"
+            hint="JPG atau PNG, maksimal 5 MiB"
+            [wide]="true"
+          >
+            <input
+              id="productImage"
+              name="productImage"
+              type="file"
+              accept="image/jpeg,image/png"
+              (change)="onImageSelected($event)"
+            />
+          </app-form-field>
+          @if (productImagePreview(); as imagePreview) {
+            <div class="product-image-preview form-field-wide">
+              <img
+                [src]="productImage(imagePreview)"
+                [alt]="'Pratinjau gambar ' + (productForm().name || 'produk')"
+              />
+              <span
+                ><strong>Pratinjau gambar produk</strong
+                ><small>Gambar ini akan disimpan bersama data produk.</small></span
+              >
+            </div>
+          }
+        </div>
+
+        @if (editingProductId()) {
+          <label class="active-toggle">
+            <input
+              name="productActive"
+              type="checkbox"
+              [ngModel]="productForm().active"
+              (ngModelChange)="updateProductField('active', $event)"
+            />
+            <span>Produk aktif dan tersedia untuk transaksi</span>
+          </label>
+        }
+
+        <app-button
+          buttonClass="admin-primary-button"
+          type="submit"
+          [disabled]="savingProduct()"
+          [loading]="savingProduct()"
+        >
+          @if (savingProduct()) {
+            <app-spinner spinnerClass="admin-spinner" /> Menyimpan...
+          } @else {
+            {{ editingProductId() ? 'Simpan perubahan' : 'Tambah produk' }}
+          }
+        </app-button>
+      </form>
+
+      <div class="admin-list-card">
+        <div class="form-card-heading">
+          <div>
+            <h3>Daftar produk</h3>
+            <p>Pilih produk untuk mengubah detailnya.</p>
+          </div>
+          <app-search-field
+            label="Cari produk"
+            placeholder="Nama, SKU, atau kategori"
+            [value]="productSearch()"
+            (valueChange)="searchProducts($event)"
+          />
+          <button
+            class="icon-refresh"
+            type="button"
+            aria-label="Segarkan daftar produk"
+            [disabled]="loadingProducts()"
+            (click)="loadProducts()"
+          >
+            ↻
+          </button>
+        </div>
+        @if (loadingProducts()) {
+          <div class="admin-empty">Memuat produk...</div>
+        } @else if (products().length) {
+          <div class="admin-table-scroll">
+            <table class="admin-table">
+              <thead>
+                <tr>
+                  <th><app-sort-header label="PRODUK" field="name" [active]="productSortBy() === 'name'" [direction]="productSortOrder()" (sortChange)="sortProducts($event)" /></th>
+                  <th><app-sort-header label="HARGA JUAL" field="salePrice" [active]="productSortBy() === 'salePrice'" [direction]="productSortOrder()" (sortChange)="sortProducts($event)" /></th>
+                  <th><app-sort-header label="STOK" field="stock" [active]="productSortBy() === 'stock'" [direction]="productSortOrder()" (sortChange)="sortProducts($event)" /></th>
+                  <th><app-sort-header label="STATUS" field="active" [active]="productSortBy() === 'active'" [direction]="productSortOrder()" (sortChange)="sortProducts($event)" /></th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (product of products(); track product.id) {
+                  <tr>
+                    <td>
+                      <strong>{{ product.name }}</strong
+                      ><small>{{ product.sku }} · {{ product.barcode || 'Tanpa barcode' }} · {{ product.category || 'Umum' }}</small>
+                      <small>{{ product.brand || 'Tanpa merek' }} · Vendor: {{ product.vendorName || '—' }}</small>
+                    </td>
+                    <td>{{ formatMoney(product.salePrice) }}</td>
+                    <td>{{ product.stock }} {{ product.unit }}</td>
+                    <td>
+                      <app-badge
+                        class="product-status"
+                        [class.product-status-inactive]="!product.active"
+                        >{{ product.active ? 'Aktif' : 'Nonaktif' }}</app-badge
+                      >
+                    </td>
+                    <td>
+                      <div class="product-actions">
+                        <button
+                          class="table-edit-button"
+                          type="button"
+                          (click)="editProduct(product)"
+                        >
+                          Ubah
+                        </button>
+                        <button
+                          class="table-deactivate-button"
+                          type="button"
+                          [disabled]="!product.active || deactivatingProductId() === product.id"
+                          (click)="deactivateProduct(product)"
+                        >
+                          {{
+                            deactivatingProductId() === product.id
+                              ? 'Menonaktifkan...'
+                              : 'Nonaktifkan'
+                          }}
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        } @else {
+          <div class="admin-empty">
+            {{
+              productTotal()
+                ? 'Produk tidak ditemukan dengan kata kunci tersebut.'
+                : 'Belum ada produk. Isi formulir untuk menambah produk pertama.'
+            }}
+          </div>
+        }
+        <app-pagination
+          [page]="productPage()"
+          [pageCount]="productPageCount()"
+          [total]="productTotal()"
+          label="Paginasi produk"
+          (pageChange)="setProductPage($event)"
+        />
+      </div>
+    </div>
+  </section>
+</app-admin-shell>

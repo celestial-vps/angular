@@ -1,0 +1,35 @@
+.workflow-subheading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 18px 0 11px;
+  color: #414253;
+  font-size: 12px;
+}
+
+.purchase-line {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(85px, 0.7fr) minmax(115px, 1fr) auto;
+  align-items: end;
+  gap: 9px;
+  margin-bottom: 10px;
+  padding: 11px;
+  border: 1px solid #ededf2;
+  border-radius: 8px;
+  background: #fdfdff;
+}
+
+.purchase-line > button {
+  min-height: 34px;
+}
+
+@media (max-width: 700px) {
+  .purchase-line {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .purchase-line app-form-field:first-child,
+  .purchase-line > button {
+    grid-column: 1 / -1;
+  }
+}

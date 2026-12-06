@@ -1,0 +1,144 @@
+.inventory-page,
+.inventory-panel {
+  display: grid;
+  gap: 18px;
+}
+
+.inventory-summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 12px;
+}
+
+.inventory-summary article,
+.inventory-warehouse-card {
+  display: grid;
+  gap: 8px;
+  padding: 16px;
+  border: 1px solid #ececf2;
+  border-radius: 12px;
+  background: #fff;
+}
+
+.inventory-summary article span,
+.inventory-warehouse-card span,
+.inventory-note {
+  color: #858697;
+  font-size: 13px;
+}
+
+.inventory-summary article strong {
+  color: #303144;
+  font-size: 21px;
+}
+
+.inventory-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid #ececf2;
+}
+
+.inventory-tabs button {
+  padding: 9px 13px;
+  border: 1px solid #e5e5ed;
+  border-radius: 8px;
+  background: #fff;
+  color: #66677a;
+  cursor: pointer;
+  font: inherit;
+}
+
+.inventory-tabs button.active {
+  border-color: #4947c5;
+  background: #f0efff;
+  color: #3937a7;
+  font-weight: 650;
+}
+
+.inventory-toolbar {
+  display: flex;
+  align-items: end;
+}
+
+.inventory-toolbar app-form-field {
+  width: min(100%, 360px);
+}
+
+.inventory-staged-lines {
+  grid-column: 1 / -1;
+}
+
+.inventory-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  align-items: end;
+  gap: 14px;
+  padding-bottom: 20px;
+  border-bottom: 1px solid #ececf2;
+}
+
+.inventory-form h2,
+.inventory-panel h2 {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: #303144;
+  font-size: 17px;
+}
+
+.inventory-form app-button {
+  margin-bottom: 1px;
+}
+
+.inventory-warehouse-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 12px;
+}
+
+.inventory-warehouse-card {
+  grid-template-columns: 1fr auto;
+  align-items: start;
+}
+
+.inventory-warehouse-card div {
+  display: grid;
+  gap: 5px;
+}
+
+.inventory-warehouse-card ul {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: 5px;
+  margin: 0;
+  padding-left: 18px;
+  color: #5f6072;
+  font-size: 13px;
+}
+
+.inventory-note {
+  margin: 0;
+  line-height: 1.6;
+}
+
+.admin-table td small {
+  display: block;
+  margin-top: 3px;
+  color: #858697;
+}
+
+@media (max-width: 720px) {
+  .inventory-tabs {
+    align-items: stretch;
+  }
+
+  .inventory-tabs button {
+    flex: 1 1 130px;
+  }
+
+  .inventory-form {
+    grid-template-columns: 1fr;
+  }
+}

@@ -1,0 +1,458 @@
+<main class="admin-page">
+  <app-navigation (logout)="logout()" />
+  <header class="admin-topbar">
+    <div class="admin-breadcrumb">
+      Workspace <span>/</span> <strong>{{ pageTitle }}</strong>
+    </div>
+    <div class="admin-topbar-actions">
+      <span class="admin-user">{{ auth.user()?.name }} <span>· Administrator</span></span>
+    </div>
+  </header>
+
+  <div class="admin-content">
+    <div class="admin-heading">
+      <div>
+        <span class="eyebrow">PENGATURAN TOKO</span>
+        <h1>{{ pageTitle }}</h1>
+        <p>{{ pageDescription }}</p>
+      </div>
+      <app-badge class="admin-role-chip"><span class="online-dot"></span> Admin</app-badge>
+    </div>
+
+    @if (errorMessage()) {
+      <app-alert class="admin-alert admin-alert-error" role="alert">
+        <span>!</span>
+        <p>{{ errorMessage() }}</p>
+        <button type="button" aria-label="Tutup pesan" (click)="errorMessage.set('')">×</button>
+      </app-alert>
+    }
+    @if (successMessage()) {
+      <app-alert class="admin-alert admin-alert-success" role="status">
+        <span>✓</span>
+        <p>{{ successMessage() }}</p>
+        <button type="button" aria-label="Tutup pesan" (click)="successMessage.set('')">×</button>
+      </app-alert>
+    }
+
+    @if (section === 'roles') {
+      <section class="admin-section role-section" aria-labelledby="role-heading">
+        <div class="admin-section-heading">
+          <div class="section-icon user-section-icon">♙</div>
+          <div>
+            <h2 id="role-heading">Role pengguna</h2>
+            <p>Role kustom mendapatkan akses Sales; hak admin hanya untuk role admin.</p>
+          </div>
+          <button
+            class="icon-refresh"
+            type="button"
+            aria-label="Segarkan daftar role"
+            [disabled]="loadingRoles()"
+            (click)="loadUserRoles()"
+          >
+            ↻
+          </button>
+        </div>
+
+        <form class="admin-form-card role-create-form" (ngSubmit)="createRole()">
+          <div class="form-card-heading">
+            <div>
+              <h3>Tambah role</h3>
+              <p>Kode 2–50 karakter: huruf kecil, angka, garis bawah, atau tanda hubung.</p>
+            </div>
+          </div>
+          <div class="role-create-fields">
+            <app-form-field label="Kode role" forId="roleCode" [required]="true">
+              <input
+                id="roleCode"
+                name="roleCode"
+                required
+                minlength="2"
+                maxlength="50"
+                pattern="[a-z][a-z0-9_-]{1,49}"
+                placeholder="contoh: gudang"
+                [ngModel]="roleForm().code"
+                (ngModelChange)="updateRoleField('code', $event)"
+              />
+            </app-form-field>
+            <app-form-field label="Nama tampilan" forId="roleName" [required]="true">
+              <input
+                id="roleName"
+                name="roleName"
+                required
+                maxlength="100"
+                placeholder="Contoh: Petugas Gudang"
+                [ngModel]="roleForm().name"
+                (ngModelChange)="updateRoleField('name', $event)"
+              />
+            </app-form-field>
+            <app-button
+              buttonClass="admin-primary-button"
+              type="submit"
+              [disabled]="savingNewRole()"
+              [loading]="savingNewRole()"
+            >
+              @if (savingNewRole()) {
+                <app-spinner spinnerClass="admin-spinner" /> Menyimpan...
+              } @else {
+                Tambah role
+              }
+            </app-button>
+          </div>
+        </form>
+
+        @if (loadingRoles()) {
+          <div class="admin-empty">Memuat role...</div>
+        } @else if (filteredRoles().length) {
+          <div class="admin-list-card">
+            <div class="form-card-heading">
+              <div>
+                <h3>Daftar role</h3>
+                <p>{{ userRoles().length }} role terdaftar.</p>
+              </div>
+              <app-search-field
+                label="Cari role"
+                placeholder="Nama atau kode role"
+                [value]="roleSearch()"
+                (valueChange)="searchRoles($event)"
+              />
+            </div>
+            <div class="admin-table-scroll">
+              <table class="admin-table">
+                <thead>
+                  <tr>
+                    <th><app-sort-header label="ROLE" field="code" [active]="roleSortBy() === 'code'" [direction]="roleSortOrder()" (sortChange)="sortRoles('code')" /></th>
+                    <th><app-sort-header label="KODE" field="code" [active]="roleSortBy() === 'code'" [direction]="roleSortOrder()" (sortChange)="sortRoles('code')" /></th>
+                    <th><app-sort-header label="STATUS" field="active" [active]="roleSortBy() === 'active'" [direction]="roleSortOrder()" (sortChange)="sortRoles('active')" /></th>
+                    <th><app-sort-header label="NAMA TAMPILAN" field="name" [active]="roleSortBy() === 'name'" [direction]="roleSortOrder()" (sortChange)="sortRoles('name')" /></th>
+                    <th>AKSI</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (role of paginatedRoles(); track role.id) {
+                    <tr>
+                      <td>
+                        <strong>{{ roleLabel(role.code) }}</strong>
+                      </td>
+                      <td>{{ role.code }}</td>
+                      <td>
+                        <app-badge
+                          class="product-status"
+                          [class.product-status-inactive]="!role.active"
+                        >
+                          {{ role.active ? 'Aktif' : 'Nonaktif' }}
+                        </app-badge>
+                      </td>
+                      <td>
+                        <form class="role-name-form" (ngSubmit)="saveRoleName(role)">
+                          <input
+                            [id]="'role-name-' + role.id"
+                            [name]="'roleName-' + role.id"
+                            required
+                            maxlength="100"
+                            aria-label="Nama tampilan role"
+                            [ngModel]="roleNameDrafts()[role.id] ?? role.name"
+                            (ngModelChange)="updateRoleNameDraft(role.id, $event)"
+                          />
+                          <button
+                            class="table-edit-button"
+                            type="submit"
+                            [disabled]="savingRoleId() === role.id"
+                          >
+                            {{ savingRoleId() === role.id ? 'Menyimpan...' : 'Simpan' }}
+                          </button>
+                        </form>
+                      </td>
+                      <td>
+                        <button
+                          class="table-deactivate-button"
+                          type="button"
+                          [disabled]="deactivatingRoleId() === role.id"
+                          (click)="toggleRoleActive(role)"
+                        >
+                          {{
+                            deactivatingRoleId() === role.id
+                              ? 'Menyimpan...'
+                              : role.active
+                                ? 'Nonaktifkan'
+                                : 'Aktifkan'
+                          }}
+                        </button>
+                      </td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+            <app-pagination
+              [page]="rolePage()"
+              [pageCount]="rolePageCount()"
+              [total]="filteredRoles().length"
+              label="Paginasi role"
+              (pageChange)="setRolePage($event)"
+            />
+          </div>
+        } @else {
+          <div class="admin-empty">
+            {{
+              userRoles().length
+                ? 'Role tidak ditemukan dengan kata kunci tersebut.'
+                : 'Role belum tersedia dari API.'
+            }}
+          </div>
+        }
+      </section>
+    }
+
+    @if (section === 'users' || section === 'salesmen') {
+      <section class="admin-section user-section" aria-labelledby="user-heading">
+        <div class="admin-section-heading">
+          <div class="section-icon user-section-icon">♙</div>
+          <div>
+            <h2 id="user-heading">{{ section === 'salesmen' ? 'Salesman' : 'Pengguna' }}</h2>
+            <p>
+              {{
+                section === 'salesmen'
+                  ? 'Kelola akun salesman yang menangani customer.'
+                  : 'Kelola akun admin, kasir, dan salesman toko.'
+              }}
+            </p>
+          </div>
+        </div>
+
+        <div class="management-grid user-management-grid">
+          <form id="user-form" class="admin-form-card" (ngSubmit)="saveUser()">
+            <div class="form-card-heading">
+              <div>
+                <h3>{{ editingUserId() ? 'Ubah pengguna' : 'Tambah pengguna' }}</h3>
+                <p>
+                  {{
+                    editingUserId()
+                      ? 'Perbarui nama, email, dan role pengguna.'
+                      : 'Kata sandi awal minimal 12 karakter.'
+                  }}
+                </p>
+              </div>
+              @if (editingUserId()) {
+                <button class="text-button" type="button" (click)="resetUserForm()">
+                  Batal ubah
+                </button>
+              }
+            </div>
+            <div class="form-grid">
+              <app-form-field label="Nama lengkap" forId="userName" [wide]="true" [required]="true">
+                <input
+                  id="userName"
+                  name="userName"
+                  required
+                  maxlength="120"
+                  autocomplete="name"
+                  placeholder="Nama pengguna"
+                  [ngModel]="userForm().name"
+                  (ngModelChange)="updateUserField('name', $event)"
+                />
+              </app-form-field>
+              <app-form-field label="Email" forId="userEmail" [wide]="true" [required]="true">
+                <input
+                  id="userEmail"
+                  name="userEmail"
+                  type="email"
+                  required
+                  maxlength="254"
+                  autocomplete="email"
+                  placeholder="nama@toko.com"
+                  [ngModel]="userForm().email"
+                  (ngModelChange)="updateUserField('email', $event)"
+                />
+              </app-form-field>
+              @if (!editingUserId()) {
+                <app-form-field
+                  label="Kata sandi awal"
+                  forId="userPassword"
+                  [wide]="true"
+                  [required]="true"
+                >
+                  <input
+                    id="userPassword"
+                    name="userPassword"
+                    type="password"
+                    required
+                    minlength="12"
+                    maxlength="72"
+                    autocomplete="new-password"
+                    placeholder="Minimal 12 karakter"
+                    [ngModel]="userForm().password"
+                    (ngModelChange)="updateUserField('password', $event)"
+                  />
+                </app-form-field>
+              }
+              @if (section === 'salesmen') {
+                <app-form-field label="Role" forId="userRole" [wide]="true">
+                  <input id="userRole" value="Salesman" readonly />
+                </app-form-field>
+                <app-form-field label="Nomor telepon" forId="salesmanPhone">
+                  <input id="salesmanPhone" name="salesmanPhone" type="tel" maxlength="30" [ngModel]="userForm().phone" (ngModelChange)="updateUserField('phone', $event)" />
+                </app-form-field>
+                <app-form-field label="Kode karyawan" forId="salesmanEmployeeCode">
+                  <input id="salesmanEmployeeCode" name="salesmanEmployeeCode" maxlength="40" [ngModel]="userForm().employeeCode" (ngModelChange)="updateUserField('employeeCode', $event)" />
+                </app-form-field>
+                <app-form-field label="Wilayah" forId="salesmanTerritory">
+                  <input id="salesmanTerritory" name="salesmanTerritory" maxlength="160" [ngModel]="userForm().territory" (ngModelChange)="updateUserField('territory', $event)" />
+                </app-form-field>
+                <app-form-field label="Komisi (%)" forId="salesmanCommission">
+                  <input id="salesmanCommission" name="salesmanCommission" type="number" min="0" max="100" step="any" [ngModel]="userForm().commissionRate" (ngModelChange)="updateUserField('commissionRate', $event === '' || $event === null ? null : +$event)" />
+                </app-form-field>
+                <app-form-field label="Gambar salesman" forId="salesmanImage" hint="JPEG, PNG, atau WebP, maksimal 5 MiB" [wide]="true">
+                  <input id="salesmanImage" name="salesmanImage" type="file" accept="image/jpeg,image/png,image/webp" (change)="onSalesmanImageSelected($event)" />
+                </app-form-field>
+                @if (salesmanImagePreview(); as imagePreview) {
+                  <div class="entity-image-preview form-field-wide">
+                    <img [src]="imageUrl(imagePreview) ?? ''" [alt]="'Pratinjau gambar ' + (userForm().name || 'salesman')" />
+                    <span><strong>Pratinjau gambar salesman</strong><small>Gambar akan diunggah setelah data salesman disimpan.</small></span>
+                  </div>
+                }
+                @if (editingUserId() && currentSalesmanImageUrl() && !selectedSalesmanImage()) {
+                  <button class="entity-image-remove text-button form-field-wide" type="button" [disabled]="savingUser()" (click)="removeSalesmanImage()">Hapus gambar salesman</button>
+                }
+              } @else {
+                <app-form-field label="Role" forId="userRole" [wide]="true" [required]="true">
+                  <select
+                    id="userRole"
+                    name="userRole"
+                    required
+                    [ngModel]="userForm().role"
+                    (ngModelChange)="updateUserField('role', $event)"
+                  >
+                    @if (loadingRoles()) {
+                      <option value="" disabled>Memuat role...</option>
+                    } @else {
+                      @for (role of activeUserRoles(); track role.id) {
+                        <option [value]="formRole(role.code)">{{ role.name }}</option>
+                      }
+                    }
+                  </select>
+                </app-form-field>
+              }
+            </div>
+            <app-button
+              buttonClass="admin-primary-button"
+              type="submit"
+              [disabled]="savingUser()"
+              [loading]="savingUser()"
+            >
+              @if (savingUser()) {
+                <app-spinner spinnerClass="admin-spinner" /> Menyimpan...
+              } @else {
+                {{ editingUserId() ? 'Simpan perubahan' : 'Tambah pengguna' }}
+              }
+            </app-button>
+          </form>
+
+          <div class="admin-list-card">
+            <div class="form-card-heading">
+              <div>
+                <h3>Daftar {{ section === 'salesmen' ? 'salesman' : 'pengguna' }}</h3>
+                <p>Kelola akses dan informasi akun yang terdaftar.</p>
+              </div>
+              <app-search-field
+                [label]="section === 'salesmen' ? 'Cari salesman' : 'Cari pengguna'"
+                placeholder="Nama, email, atau role"
+                [value]="userSearch()"
+                (valueChange)="searchUsers($event)"
+              />
+              <button
+                class="icon-refresh"
+                type="button"
+                aria-label="Segarkan daftar pengguna"
+                [disabled]="loadingUsers()"
+                (click)="loadUsers()"
+              >
+                ↻
+              </button>
+            </div>
+            @if (loadingUsers()) {
+              <div class="admin-empty">Memuat pengguna...</div>
+            } @else if (filteredUsers().length) {
+              <div class="admin-table-scroll">
+                <table class="admin-table">
+                  <thead>
+                    <tr>
+                      <th><app-sort-header label="PENGGUNA" field="name" [active]="userSortBy() === 'name'" [direction]="userSortOrder()" (sortChange)="sortUsers('name')" /></th>
+                      <th><app-sort-header label="ROLE" field="role" [active]="userSortBy() === 'role'" [direction]="userSortOrder()" (sortChange)="sortUsers('role')" /></th>
+                      <th><app-sort-header label="STATUS" field="active" [active]="userSortBy() === 'active'" [direction]="userSortOrder()" (sortChange)="sortUsers('active')" /></th>
+                      <th></th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    @for (user of filteredUsers(); track user.id) {
+                      <tr>
+                        <td>
+                          @if (section === 'salesmen') {
+                            <div class="entity-list-identity">
+                              @if (user.imageUrl) {
+                                <img [src]="imageUrl(user.imageUrl) ?? ''" [alt]="'Gambar ' + user.name" />
+                              }
+                              <div>
+                                <strong>{{ user.name }}</strong>
+                                <small>{{ user.email }}</small>
+                                <small>{{ user.employeeCode || 'Tanpa kode' }} · {{ user.phone || 'Tanpa telepon' }}</small>
+                                <small>{{ user.territory || 'Tanpa wilayah' }} · Komisi {{ user.commissionRate ?? 0 }}%</small>
+                              </div>
+                            </div>
+                          } @else {
+                            <strong>{{ user.name }}</strong>
+                            <small>{{ user.email }}</small>
+                          }
+                        </td>
+                        <td>{{ roleLabel(user.role) }}</td>
+                        <td>
+                          <app-badge
+                            class="product-status"
+                            [class.product-status-inactive]="!user.active"
+                          >
+                            {{ user.active ? 'Aktif' : 'Nonaktif' }}
+                          </app-badge>
+                        </td>
+                        <td>
+                          <div class="product-actions">
+                            <button
+                              class="table-edit-button"
+                              type="button"
+                              (click)="editUser(user)"
+                            >
+                              Ubah
+                            </button>
+                            <button
+                              class="table-deactivate-button"
+                              type="button"
+                              [disabled]="!user.active || deactivatingUserId() === userId(user)"
+                              (click)="deactivateUser(user)"
+                            >
+                              {{
+                                deactivatingUserId() === userId(user)
+                                  ? 'Menonaktifkan...'
+                                  : 'Nonaktifkan'
+                              }}
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+            } @else {
+              <div class="admin-empty">Belum ada pengguna yang cocok.</div>
+            }
+            <app-pagination
+              [page]="userPage()"
+              [pageCount]="userPageCount()"
+              [total]="userTotal()"
+              [label]="section === 'salesmen' ? 'Paginasi salesman' : 'Paginasi pengguna'"
+              (pageChange)="setUserPage($event)"
+            />
+          </div>
+        </div>
+      </section>
+    }
+  </div>
+</main>

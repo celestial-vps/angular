@@ -1,0 +1,86 @@
+<app-admin-shell
+  title="Peralatan"
+  description="Kelola daftar peralatan dan status aset toko."
+  [errorMessage]="errorMessage()"
+  [successMessage]="successMessage()"
+  (logout)="logout()"
+  (dismissError)="dismissError()"
+  (dismissSuccess)="dismissSuccess()"
+>
+  <section class="admin-section" aria-labelledby="equipment-heading">
+    <div class="admin-section-heading">
+      <div class="section-icon product-section-icon">▤</div>
+      <div><h2 id="equipment-heading">Peralatan</h2><p>Catat aset dan status penggunaannya.</p></div>
+      <app-badge class="admin-count">{{ equipment().length }} aset</app-badge>
+    </div>
+    <div class="management-grid">
+      <form class="admin-form-card" (ngSubmit)="save()">
+        <div class="form-card-heading">
+          <div><h3>{{ editingId() ? 'Ubah peralatan' : 'Tambah peralatan' }}</h3><p>Data harga dan tanggal perolehan aset.</p></div>
+          @if (editingId()) { <button class="text-button" type="button" (click)="reset()">Batal ubah</button> }
+        </div>
+        <div class="form-grid">
+          <app-form-field label="Nama peralatan" forId="equipmentName" [wide]="true" [required]="true"><input id="equipmentName" name="equipmentName" required maxlength="160" [ngModel]="draft().name" (ngModelChange)="update('name', $event)" /></app-form-field>
+          <app-form-field label="Kategori" forId="equipmentCategory" [required]="true"><input id="equipmentCategory" name="equipmentCategory" required maxlength="100" [ngModel]="draft().category" (ngModelChange)="update('category', $event)" /></app-form-field>
+          <app-form-field label="Nomor seri" forId="equipmentSerial"><input id="equipmentSerial" name="equipmentSerial" maxlength="120" [ngModel]="draft().serialNumber" (ngModelChange)="update('serialNumber', $event)" /></app-form-field>
+          <app-form-field label="Kode aset" forId="equipmentAssetTag"><input id="equipmentAssetTag" name="equipmentAssetTag" maxlength="60" [ngModel]="draft().assetTag" (ngModelChange)="update('assetTag', $event)" /></app-form-field>
+          <app-form-field label="Merek / pabrikan" forId="equipmentManufacturer"><input id="equipmentManufacturer" name="equipmentManufacturer" maxlength="100" [ngModel]="draft().manufacturer" (ngModelChange)="update('manufacturer', $event)" /></app-form-field>
+          <app-form-field label="Model" forId="equipmentModel"><input id="equipmentModel" name="equipmentModel" maxlength="100" [ngModel]="draft().model" (ngModelChange)="update('model', $event)" /></app-form-field>
+          <app-form-field label="Tanggal perolehan" forId="equipmentDate" [required]="true"><input id="equipmentDate" name="equipmentDate" type="date" required [ngModel]="draft().purchaseDate" (ngModelChange)="update('purchaseDate', $event)" /></app-form-field>
+          <app-form-field label="Harga perolehan (Rp)" forId="equipmentCost" [required]="true"><input id="equipmentCost" name="equipmentCost" type="number" min="0" step="any" required [ngModel]="draft().purchaseCost" (ngModelChange)="update('purchaseCost', $event === null ? null : +$event)" /></app-form-field>
+          <app-form-field label="Lokasi" forId="equipmentLocation"><input id="equipmentLocation" name="equipmentLocation" maxlength="160" [ngModel]="draft().location" (ngModelChange)="update('location', $event)" /></app-form-field>
+          <app-form-field label="Garansi hingga" forId="equipmentWarranty"><input id="equipmentWarranty" name="equipmentWarranty" type="date" [ngModel]="draft().warrantyUntil" (ngModelChange)="update('warrantyUntil', $event || null)" /></app-form-field>
+          <app-form-field label="Servis terakhir" forId="equipmentLastService"><input id="equipmentLastService" name="equipmentLastService" type="date" [ngModel]="draft().lastMaintenanceDate" (ngModelChange)="update('lastMaintenanceDate', $event || null)" /></app-form-field>
+          <app-form-field label="Servis berikutnya" forId="equipmentNextService"><input id="equipmentNextService" name="equipmentNextService" type="date" [ngModel]="draft().nextMaintenanceDate" (ngModelChange)="update('nextMaintenanceDate', $event || null)" /></app-form-field>
+          <app-form-field label="Status" forId="equipmentStatus" [required]="true">
+            <select id="equipmentStatus" name="equipmentStatus" [ngModel]="draft().status" (ngModelChange)="update('status', $event)">
+              <option value="active">Digunakan</option><option value="maintenance">Perawatan</option><option value="disposed">Dihapus</option>
+            </select>
+          </app-form-field>
+          <app-form-field label="Catatan" forId="equipmentNotes" [wide]="true"><input id="equipmentNotes" name="equipmentNotes" maxlength="500" [ngModel]="draft().notes" (ngModelChange)="update('notes', $event)" /></app-form-field>
+        </div>
+        @if (editingId()) {
+          <label class="active-toggle"><input name="equipmentActive" type="checkbox" [ngModel]="draft().active" (ngModelChange)="update('active', $event)" /><span>Aset aktif</span></label>
+        }
+        <app-button buttonClass="admin-primary-button" type="submit" [disabled]="saving()" [loading]="saving()">
+          @if (saving()) { <app-spinner spinnerClass="admin-spinner" /> Menyimpan... }
+          @else { {{ editingId() ? 'Simpan perubahan' : 'Tambah peralatan' }} }
+        </app-button>
+      </form>
+
+      <div class="admin-list-card">
+        <div class="form-card-heading">
+          <div><h3>Daftar peralatan</h3><p>Status aset dapat diperbarui tanpa menghapus riwayat.</p></div>
+          <app-search-field label="Cari peralatan" placeholder="Nama, kategori, atau nomor seri" [value]="search()" (valueChange)="searchEquipment($event)" />
+        </div>
+        @if (loading()) { <div class="admin-empty">Memuat peralatan...</div> }
+        @else if (equipment().length) {
+          <div class="admin-table-scroll">
+            <table class="admin-table">
+              <thead><tr>
+                <th><app-sort-header label="PERALATAN" field="name" [active]="sortBy() === 'name'" [direction]="sortOrder()" (sortChange)="sort($event)" /></th>
+                <th><app-sort-header label="STATUS" field="status" [active]="sortBy() === 'status'" [direction]="sortOrder()" (sortChange)="sort($event)" /></th>
+                <th><app-sort-header label="NILAI" field="purchaseCost" [active]="sortBy() === 'purchaseCost'" [direction]="sortOrder()" (sortChange)="sort($event)" /></th>
+                <th></th>
+              </tr></thead>
+              <tbody>
+                @for (item of equipment(); track item.id) {
+                  <tr>
+                    <td><strong>{{ item.name }}</strong><small>{{ item.category }} · {{ item.assetTag || 'Tanpa kode aset' }}</small><small>{{ item.manufacturer || 'Tanpa merek' }} {{ item.model || '' }} · {{ item.serialNumber || 'Tanpa nomor seri' }}</small></td>
+                    <td>{{ item.status === 'active' ? 'Digunakan' : item.status === 'maintenance' ? 'Perawatan' : 'Dihapus' }}<small>{{ item.location || 'Lokasi belum diisi' }}</small><small>Servis: {{ item.nextMaintenanceDate || 'Belum dijadwalkan' }}</small></td>
+                    <td>{{ formatMoney(item.purchaseCost) }}</td>
+                    <td><div class="product-actions">
+                      <button class="table-edit-button" type="button" (click)="edit(item)">Ubah</button>
+                      <button class="table-deactivate-button" type="button" [disabled]="!item.active || deactivatingId() === item.id" (click)="deactivate(item)">Nonaktifkan</button>
+                    </div></td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        } @else { <div class="admin-empty">{{ search().trim() ? 'Peralatan tidak ditemukan.' : 'Belum ada peralatan.' }}</div> }
+        <app-pagination [page]="page()" [pageCount]="pageCount()" [total]="total()" label="Paginasi peralatan" (pageChange)="setPage($event)" />
+      </div>
+    </div>
+  </section>
+</app-admin-shell>

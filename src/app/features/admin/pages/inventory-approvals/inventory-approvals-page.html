@@ -1,0 +1,73 @@
+<app-admin-shell
+  title="Persetujuan Inventory"
+  description="Tinjau perubahan stok sensitif. Pemohon tidak dapat menyetujui atau menolak permintaannya sendiri."
+  eyebrow="CONTROL & AUDIT"
+  [errorMessage]="errorMessage()"
+  [successMessage]="successMessage()"
+  (logout)="logout()"
+  (dismissError)="dismissError()"
+  (dismissSuccess)="dismissSuccess()"
+>
+  <section class="admin-section approvals-page">
+    <div class="approvals-toolbar">
+      <app-form-field label="Status permintaan" forId="approvalStatus">
+        <select id="approvalStatus" name="approvalStatus" [ngModel]="status()" (ngModelChange)="updateStatus($event)">
+          <option value="pending">Menunggu</option>
+          <option value="approved">Disetujui</option>
+          <option value="rejected">Ditolak</option>
+          <option value="all">Semua</option>
+        </select>
+      </app-form-field>
+      <app-form-field label="Catatan keputusan (wajib untuk menolak)" forId="approvalNote">
+        <input id="approvalNote" name="approvalNote" maxlength="500" [ngModel]="decisionNote()" (ngModelChange)="updateDecisionNote($event)" />
+      </app-form-field>
+    </div>
+
+    @if (loading()) {
+      <div class="admin-empty">Memuat permintaan persetujuan...</div>
+    } @else if (approvals().length) {
+      <div class="approvals-list">
+        @for (approval of approvals(); track approval.id) {
+          <article class="approval-card">
+            <header>
+              <div>
+                <strong>{{ typeLabel(approval.requestType) }}</strong>
+                <span>{{ statusLabel(approval.status) }} · {{ approval.createdAt | date: 'medium' }}</span>
+              </div>
+              <code>{{ approval.id }}</code>
+            </header>
+            <p>{{ requestSummary(approval) }}</p>
+            <p class="approval-meta">
+              Diajukan oleh {{ approval.requesterName || approval.requestedBy }}
+              @if (approval.deciderName) { · Diputuskan oleh {{ approval.deciderName }} }
+              @if (approval.decisionNote) { · Catatan: {{ approval.decisionNote }} }
+            </p>
+            @if (approval.status === 'pending') {
+              @if (canDecide(approval)) {
+                <div class="approval-actions">
+                  <app-button
+                    buttonClass="admin-primary-button"
+                    [disabled]="savingId() !== ''"
+                    (click)="approve(approval)"
+                  >Setujui & posting</app-button>
+                  <app-button
+                    buttonClass="admin-secondary-button"
+                    [disabled]="savingId() !== ''"
+                    (click)="reject(approval)"
+                  >Tolak</app-button>
+                </div>
+              } @else {
+                <p class="approval-meta">Anda mengajukan permintaan ini; keputusan harus dilakukan admin lain.</p>
+              }
+            }
+          </article>
+        }
+      </div>
+      @if (total() > pageSize) {
+        <app-pagination [page]="page()" [pageCount]="pageCount()" [total]="total()" label="Paginasi persetujuan inventory" (pageChange)="setPage($event)" />
+      }
+    } @else {
+      <div class="admin-empty">Tidak ada permintaan dengan status ini.</div>
+    }
+  </section>
+</app-admin-shell>

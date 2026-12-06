@@ -1,0 +1,313 @@
+<app-admin-shell
+  title="Perencanaan & Kontrol Inventory"
+  description="Forecast stok, reservasi, putaway gudang, evaluasi supplier, dan audit mutasi."
+  eyebrow="OPERASI INVENTORY"
+  [errorMessage]="errorMessage()"
+  [successMessage]="successMessage()"
+  (logout)="logout()"
+  (dismissError)="dismissError()"
+  (dismissSuccess)="dismissSuccess()"
+>
+  <section class="admin-section inventory-planning-page">
+    <nav class="planning-tabs" aria-label="Menu perencanaan inventory">
+      @for (item of sections; track item.id) {
+        <button type="button" [class.active]="section() === item.id" (click)="setSection(item.id)">
+          {{ item.label }}
+        </button>
+      }
+      <app-button buttonClass="admin-secondary-button" [disabled]="loading()" (click)="load()">Muat ulang</app-button>
+    </nav>
+
+    @if (loading()) {
+      <div class="admin-empty">Memuat data inventory...</div>
+    } @else if (section() === 'forecast') {
+      <section class="planning-panel">
+        <form class="planning-form" (ngSubmit)="refreshWithFilters()">
+          <h2>Forecast dan rekomendasi pengadaan</h2>
+          <app-form-field label="Riwayat demand (hari)" forId="forecastPeriod">
+            <input id="forecastPeriod" name="forecastPeriod" type="number" min="7" max="365"
+              [ngModel]="forecastDraft().periodDays" (ngModelChange)="setForecastField('periodDays', $event)" />
+          </app-form-field>
+          <app-form-field label="Lead time (hari)" forId="forecastLead">
+            <input id="forecastLead" name="forecastLead" type="number" min="0" max="365"
+              [ngModel]="forecastDraft().leadTimeDays" (ngModelChange)="setForecastField('leadTimeDays', $event)" />
+          </app-form-field>
+          <app-form-field label="Safety stock (hari)" forId="forecastSafety">
+            <input id="forecastSafety" name="forecastSafety" type="number" min="0" max="365"
+              [ngModel]="forecastDraft().safetyDays" (ngModelChange)="setForecastField('safetyDays', $event)" />
+          </app-form-field>
+          <app-form-field label="Gudang" forId="forecastWarehouse">
+            <select id="forecastWarehouse" name="forecastWarehouse" [ngModel]="forecastDraft().warehouseId"
+              (ngModelChange)="setForecastField('warehouseId', $event)">
+              <option value="">Semua gudang</option>
+              @for (warehouse of warehouses(); track warehouse.id) {
+                <option [value]="warehouse.id">{{ warehouse.code }} · {{ warehouse.name }}</option>
+              }
+            </select>
+          </app-form-field>
+          <app-form-field label="Cari SKU / barang" forId="forecastSearch">
+            <input id="forecastSearch" name="forecastSearch" [ngModel]="forecastDraft().search"
+              (ngModelChange)="setForecastField('search', $event)" />
+          </app-form-field>
+          <app-button buttonClass="admin-primary-button" type="submit">Hitung forecast</app-button>
+        </form>
+        <p class="planning-note">Saran dihitung dari penjualan POS berstatus selesai. Hasil hanya rekomendasi; sistem tidak membuat PO otomatis.</p>
+        @if (forecasts().length) {
+          <div class="planning-table-scroll">
+            <table class="admin-table">
+              <thead><tr><th>SKU / BARANG</th><th>GUDANG</th><th>TERSEDIA</th><th>TERJUAL</th><th>RATA-RATA / HARI</th><th>TARGET</th><th>SARAN BELI</th></tr></thead>
+              <tbody>
+                @for (row of forecasts(); track row.itemId + row.warehouseId) {
+                  <tr>
+                    <td><strong>{{ row.sku }}</strong><small>{{ row.itemName }}</small></td>
+                    <td>{{ row.warehouseName }}</td>
+                    <td>{{ row.available | number: '1.0-3' }} {{ row.unit }}</td>
+                    <td>{{ row.soldQuantity | number: '1.0-3' }} {{ row.unit }}</td>
+                    <td>{{ row.averageDailyDemand | number: '1.0-3' }}</td>
+                    <td>{{ row.targetStock | number: '1.0-3' }}</td>
+                    <td><strong>{{ row.suggestedQuantity | number: '1.0-3' }} {{ row.unit }}</strong></td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        } @else { <div class="admin-empty">Belum ada saldo inventory untuk dihitung.</div> }
+        <app-pagination [page]="page()" [pageCount]="pageCount()" [total]="total()"
+          label="Paginasi forecast inventory" (pageChange)="setPage($event)" />
+      </section>
+    } @else if (section() === 'reservations') {
+      <section class="planning-panel">
+        <form class="planning-form" (ngSubmit)="createReservation()">
+          <h2>Reservasi stok / backorder</h2>
+          <app-form-field label="Cari SKU / barang" forId="reservationSearch">
+            <input id="reservationSearch" name="reservationSearch" [ngModel]="balanceSearch()"
+              (ngModelChange)="setBalanceSearch($event)" />
+          </app-form-field>
+          <app-form-field label="Barang dan lokasi" forId="reservationBalance" [required]="true">
+            <select id="reservationBalance" name="reservationBalance" required
+              [ngModel]="reservationDraft().balanceId" (ngModelChange)="setReservationField('balanceId', $event)">
+              <option value="" disabled>Pilih saldo barang</option>
+              @for (balance of balances(); track balance.id) {
+                <option [value]="balance.id">{{ itemName(balance) }} · tersedia {{ balance.available }}</option>
+              }
+            </select>
+          </app-form-field>
+          @if (balanceTotal() > pageSize) {
+            <app-pagination [page]="balancePage()" [pageCount]="balancePageCount()" [total]="balanceTotal()"
+              label="Paginasi pilihan saldo reservasi" (pageChange)="setBalancePage($event)" />
+          }
+          <app-form-field label="Jumlah" forId="reservationQuantity" [required]="true">
+            <input id="reservationQuantity" name="reservationQuantity" type="number" min="0.001" step="0.001" required
+              [ngModel]="reservationDraft().quantity" (ngModelChange)="setReservationField('quantity', $event)" />
+          </app-form-field>
+          <app-form-field label="Referensi / pelanggan" forId="reservationReference">
+            <input id="reservationReference" name="reservationReference" maxlength="120"
+              [ngModel]="reservationDraft().reference" (ngModelChange)="setReservationField('reference', $event)" />
+          </app-form-field>
+          <app-button buttonClass="admin-primary-button" type="submit" [disabled]="saving()">Simpan reservasi</app-button>
+        </form>
+        <p class="planning-note">Jika stok tersedia tidak cukup, permintaan masuk sebagai backorder tanpa mengunci stok. Alokasi dilakukan manual setelah penerimaan.</p>
+        @if (reservations().length) {
+          <div class="planning-table-scroll">
+            <table class="admin-table">
+              <thead><tr><th>WAKTU</th><th>BARANG</th><th>GUDANG / LOKASI</th><th>JUMLAH</th><th>STATUS</th><th>REFERENSI</th><th>AKSI</th></tr></thead>
+              <tbody>
+                @for (row of reservations(); track row.id) {
+                  <tr>
+                    <td>{{ row.createdAt | date: 'short' }}</td>
+                    <td>{{ row.product?.sku || row.rawMaterial?.sku }} · {{ row.product?.name || row.rawMaterial?.name }}</td>
+                    <td>{{ row.location.warehouse?.name }} / {{ row.location.code }}</td>
+                    <td>{{ row.quantity }}</td><td><span class="status-chip">{{ row.status }}</span></td>
+                    <td>{{ row.reference || '—' }}</td>
+                    <td class="action-cell">
+                      @if (row.status === 'backordered') {
+                        <app-button buttonClass="admin-secondary-button" [disabled]="saving()" (click)="allocateReservation(row)">Alokasikan</app-button>
+                      }
+                      @if (row.status !== 'released') {
+                        <app-button buttonClass="admin-secondary-button" [disabled]="saving()" (click)="releaseReservation(row)">Lepas</app-button>
+                      }
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        } @else { <div class="admin-empty">Belum ada reservasi.</div> }
+        <app-pagination [page]="page()" [pageCount]="pageCount()" [total]="total()"
+          label="Paginasi reservasi inventory" (pageChange)="setPage($event)" />
+      </section>
+    } @else if (section() === 'bins') {
+      <section class="planning-panel">
+        <form class="planning-form" (ngSubmit)="createBin()">
+          <h2>Tambah bin gudang</h2>
+          <app-form-field label="Gudang" forId="binWarehouse" [required]="true">
+            <select id="binWarehouse" name="binWarehouse" required [ngModel]="binDraft().warehouseId"
+              (ngModelChange)="setBinField('warehouseId', $event)">
+              @for (warehouse of warehouses(); track warehouse.id) {
+                <option [value]="warehouse.id">{{ warehouse.code }} · {{ warehouse.name }}</option>
+              }
+            </select>
+          </app-form-field>
+          <app-form-field label="Lokasi induk" forId="binParent">
+            <select id="binParent" name="binParent" [ngModel]="binDraft().parentLocationId"
+              (ngModelChange)="setBinField('parentLocationId', $event)">
+              <option value="">Tanpa induk</option>
+              @for (location of allLocations(); track location.id) {
+                @if (location.warehouseId === binDraft().warehouseId) {
+                  <option [value]="location.id">{{ location.code }} · {{ location.name }}</option>
+                }
+              }
+            </select>
+          </app-form-field>
+          <app-form-field label="Kode bin" forId="binCode" [required]="true">
+            <input id="binCode" name="binCode" required maxlength="40" [ngModel]="binDraft().code"
+              (ngModelChange)="setBinField('code', $event)" />
+          </app-form-field>
+          <app-form-field label="Nama bin" forId="binName" [required]="true">
+            <input id="binName" name="binName" required maxlength="160" [ngModel]="binDraft().name"
+              (ngModelChange)="setBinField('name', $event)" />
+          </app-form-field>
+          <app-button buttonClass="admin-primary-button" type="submit" [disabled]="saving()">Tambah bin</app-button>
+        </form>
+
+        <form class="planning-form" (ngSubmit)="createPutawayTask()">
+          <h2>Buat tugas putaway</h2>
+          <app-form-field label="Cari SKU / barang" forId="putawaySearch">
+            <input id="putawaySearch" name="putawaySearch" [ngModel]="balanceSearch()"
+              (ngModelChange)="setBalanceSearch($event)" />
+          </app-form-field>
+          <app-form-field label="Saldo sumber" forId="putawayBalance" [required]="true">
+            <select id="putawayBalance" name="putawayBalance" required [ngModel]="putawayDraft().balanceId"
+              (ngModelChange)="setPutawayField('balanceId', $event)">
+              <option value="" disabled>Pilih barang dan lokasi asal</option>
+              @for (balance of availableBalances(); track balance.id) {
+                <option [value]="balance.id">{{ itemName(balance) }} · tersedia {{ balance.available }}</option>
+              }
+            </select>
+          </app-form-field>
+          @if (balanceTotal() > pageSize) {
+            <app-pagination [page]="balancePage()" [pageCount]="balancePageCount()" [total]="balanceTotal()"
+              label="Paginasi pilihan saldo putaway" (pageChange)="setBalancePage($event)" />
+          }
+          <app-form-field label="Bin tujuan" forId="putawayBin" [required]="true">
+            <select id="putawayBin" name="putawayBin" required [ngModel]="putawayDraft().binLocationId"
+              (ngModelChange)="setPutawayField('binLocationId', $event)">
+              <option value="" disabled>Pilih bin</option>
+              @for (bin of bins(); track bin.id) {
+                <option [value]="bin.id">{{ bin.warehouse.code }} · {{ bin.code }} · {{ bin.name }}</option>
+              }
+            </select>
+          </app-form-field>
+          <app-form-field label="Jumlah" forId="putawayQuantity" [required]="true">
+            <input id="putawayQuantity" name="putawayQuantity" type="number" min="0.001" step="0.001" required
+              [ngModel]="putawayDraft().quantity" (ngModelChange)="setPutawayField('quantity', $event)" />
+          </app-form-field>
+          <app-form-field label="Referensi" forId="putawayReference">
+            <input id="putawayReference" name="putawayReference" maxlength="120"
+              [ngModel]="putawayDraft().reference" (ngModelChange)="setPutawayField('reference', $event)" />
+          </app-form-field>
+          <app-button buttonClass="admin-primary-button" type="submit" [disabled]="saving()">Buat tugas</app-button>
+        </form>
+
+        <h2>Daftar bin</h2>
+        @if (bins().length) {
+          <div class="planning-table-scroll"><table class="admin-table">
+            <thead><tr><th>GUDANG</th><th>KODE</th><th>NAMA</th><th>LOKASI INDUK</th></tr></thead>
+            <tbody>@for (bin of bins(); track bin.id) {
+              <tr><td>{{ bin.warehouse.name }}</td><td>{{ bin.code }}</td><td>{{ bin.name }}</td><td>{{ bin.parentLocation?.name || '—' }}</td></tr>
+            }</tbody>
+          </table></div>
+        } @else { <div class="admin-empty">Belum ada bin untuk ditampilkan.</div> }
+        <h2>Tugas putaway</h2>
+        @if (putawayTasks().length) {
+          <div class="planning-table-scroll"><table class="admin-table">
+            <thead><tr><th>BARANG</th><th>ASAL</th><th>BIN</th><th>JUMLAH</th><th>STATUS</th><th>AKSI</th></tr></thead>
+            <tbody>@for (task of putawayTasks(); track task.id) {
+              <tr>
+                <td>{{ task.product?.sku || task.rawMaterial?.sku }} · {{ task.product?.name || task.rawMaterial?.name }}</td>
+                <td>{{ task.sourceLocation.code }}</td><td>{{ task.binLocation.code }}</td><td>{{ task.quantity }}</td>
+                <td>{{ task.status }}</td><td>
+                  @if (task.status === 'pending') {
+                    <app-button buttonClass="admin-secondary-button" [disabled]="saving()" (click)="completePutaway(task)">Selesaikan</app-button>
+                  }
+                </td>
+              </tr>
+            }</tbody>
+          </table></div>
+        } @else { <div class="admin-empty">Belum ada tugas putaway.</div> }
+        <app-pagination [page]="page()" [pageCount]="pageCount()" [total]="total()"
+          label="Paginasi bin dan putaway" (pageChange)="setPage($event)" />
+      </section>
+    } @else if (section() === 'suppliers') {
+      <section class="planning-panel">
+        <form class="planning-form compact-form" (ngSubmit)="refreshWithFilters()">
+          <h2>Scorecard supplier</h2>
+          <app-form-field label="Periode (hari)" forId="supplierDays">
+            <input id="supplierDays" name="supplierDays" type="number" min="30" max="365"
+              [ngModel]="scorecardDays()" (ngModelChange)="scorecardDays.set(+$event)" />
+          </app-form-field>
+          <app-button buttonClass="admin-primary-button" type="submit">Hitung scorecard</app-button>
+        </form>
+        <p class="planning-note">Skor berbobot 40% pemenuhan jumlah, 40% ketepatan waktu, dan 20% tingkat retur. PO tanpa tanggal tiba terjadwal tidak masuk perhitungan ketepatan waktu.</p>
+        @if (scorecards().length) {
+          <div class="planning-table-scroll"><table class="admin-table">
+            <thead><tr><th>SUPPLIER</th><th>PO</th><th>TERPENUHI</th><th>TEPAT WAKTU</th><th>RATA-RATA LEAD TIME</th><th>RETUR QTY</th><th>SKOR</th></tr></thead>
+            <tbody>@for (row of scorecards(); track row.vendorId) {
+              <tr>
+                <td>{{ row.vendorName }}</td><td>{{ row.orderCount }}</td>
+                <td>{{ row.fulfillmentRate | number: '1.0-1' }}%</td>
+                <td>{{ row.onTimeRate | number: '1.0-1' }}%</td>
+                <td>{{ row.averageLeadDays | number: '1.0-1' }} hari</td>
+                <td>{{ row.returnQuantity | number: '1.0-3' }} ({{ row.returnRate | number: '1.0-1' }}%)</td>
+                <td><strong>{{ row.score | number: '1.0-1' }}</strong></td>
+              </tr>
+            }</tbody>
+          </table></div>
+        } @else { <div class="admin-empty">Belum ada supplier aktif.</div> }
+        <app-pagination [page]="page()" [pageCount]="pageCount()" [total]="total()"
+          label="Paginasi scorecard supplier" (pageChange)="setPage($event)" />
+      </section>
+    } @else {
+      <section class="planning-panel">
+        <form class="planning-form" (ngSubmit)="refreshWithFilters()">
+          <h2>Laporan audit dan selisih inventory</h2>
+          <app-form-field label="Dari tanggal" forId="auditFrom" [required]="true">
+            <input id="auditFrom" name="auditFrom" type="date" required [ngModel]="auditDraft().from"
+              (ngModelChange)="setAuditField('from', $event)" />
+          </app-form-field>
+          <app-form-field label="Sampai tanggal" forId="auditTo" [required]="true">
+            <input id="auditTo" name="auditTo" type="date" required [ngModel]="auditDraft().to"
+              (ngModelChange)="setAuditField('to', $event)" />
+          </app-form-field>
+          <app-form-field label="Cari SKU / barang" forId="auditSearch">
+            <input id="auditSearch" name="auditSearch" [ngModel]="auditDraft().search"
+              (ngModelChange)="setAuditField('search', $event)" />
+          </app-form-field>
+          <app-button buttonClass="admin-primary-button" type="submit">Tampilkan laporan</app-button>
+        </form>
+        @if (auditReport(); as report) {
+          <div class="audit-summary">
+            <div><small>Event</small><strong>{{ report.summary.eventCount }}</strong></div>
+            <div><small>Mutasi absolut</small><strong>{{ report.summary.absoluteQuantityDelta | number: '1.0-3' }}</strong></div>
+            <div><small>Nilai mutasi absolut (Rp)</small><strong>{{ report.summary.absoluteValueDelta | number: '1.0-2' }}</strong></div>
+            <div><small>Baris stocktake / write-off</small><strong>{{ report.summary.stocktakeLineCount }} / {{ report.summary.writeoffLineCount }}</strong></div>
+          </div>
+          @if (report.data.length) {
+            <div class="planning-table-scroll"><table class="admin-table">
+              <thead><tr><th>WAKTU</th><th>EVENT / REFERENSI</th><th>BARANG</th><th>GUDANG / LOKASI</th><th>QTY Δ</th><th>NILAI Δ (Rp)</th><th>OPERATOR</th></tr></thead>
+              <tbody>@for (row of report.data; track row.eventId + row.itemName + row.locationCode) {
+                <tr>
+                  <td>{{ row.occurredAt | date: 'short' }}</td><td>{{ row.eventType }}<small>{{ row.reference || '—' }}</small></td>
+                  <td>{{ row.sku }} · {{ row.itemName }}</td><td>{{ row.warehouseName }} / {{ row.locationCode }}</td>
+                  <td>{{ row.quantityDelta | number: '1.0-3' }}</td><td>{{ row.valueDelta | number: '1.0-2' }}</td><td>{{ row.actorName || '—' }}</td>
+                </tr>
+              }</tbody>
+            </table></div>
+          } @else { <div class="admin-empty">Tidak ada mutasi audit pada periode ini.</div> }
+        }
+        <app-pagination [page]="page()" [pageCount]="pageCount()" [total]="total()"
+          label="Paginasi audit inventory" (pageChange)="setPage($event)" />
+      </section>
+    }
+  </section>
+</app-admin-shell>

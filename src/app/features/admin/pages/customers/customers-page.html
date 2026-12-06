@@ -1,0 +1,155 @@
+<app-admin-shell
+  title="Customer"
+  description="Kelola data customer dan salesman yang bertanggung jawab."
+  [errorMessage]="errorMessage()"
+  [successMessage]="successMessage()"
+  (logout)="logout()"
+  (dismissError)="dismissError()"
+  (dismissSuccess)="dismissSuccess()"
+>
+  <section class="admin-section" aria-labelledby="customers-heading">
+    <div class="admin-section-heading">
+      <div class="section-icon user-section-icon">♙</div>
+      <div>
+        <h2 id="customers-heading">Customer</h2>
+        <p>Setiap customer ditangani oleh satu salesman aktif.</p>
+      </div>
+      <app-badge class="admin-count">{{ customers().length }} customer</app-badge>
+    </div>
+    <div class="management-grid">
+      <form class="admin-form-card" (ngSubmit)="save()">
+        <div class="form-card-heading">
+          <div>
+            <h3>{{ editingId() ? 'Ubah customer' : 'Tambah customer' }}</h3>
+            <p>Data customer dan salesman yang bertanggung jawab.</p>
+          </div>
+          @if (editingId()) {
+            <button class="text-button" type="button" (click)="reset()">Batal ubah</button>
+          }
+        </div>
+        <div class="form-grid">
+          <app-form-field label="Nama customer" forId="customerName" [wide]="true" [required]="true">
+            <input id="customerName" name="customerName" required maxlength="160" [ngModel]="draft().name" (ngModelChange)="update('name', $event)" />
+          </app-form-field>
+          <app-form-field label="Nomor telepon" forId="customerPhone" [required]="true">
+            <input id="customerPhone" name="customerPhone" type="tel" inputmode="tel" autocomplete="tel" required maxlength="20" pattern="[+]?[0-9 ()-]{8,20}" placeholder="0812... atau +62812..." [ngModel]="draft().phone" (ngModelChange)="update('phone', $event)" />
+          </app-form-field>
+          <app-form-field label="Gambar customer" forId="customerImage" hint="JPEG, PNG, atau WebP, maksimal 5 MiB" [wide]="true">
+            <input id="customerImage" name="customerImage" type="file" accept="image/jpeg,image/png,image/webp" (change)="onImageSelected($event)" />
+          </app-form-field>
+          @if (customerImagePreview(); as imagePreview) {
+            <div class="entity-image-preview form-field-wide">
+              <img [src]="imageUrl(imagePreview) ?? ''" [alt]="'Pratinjau gambar ' + (draft().name || 'customer')" />
+              <span><strong>Pratinjau gambar customer</strong><small>Gambar akan diunggah setelah data customer disimpan.</small></span>
+            </div>
+          }
+          @if (editingId() && currentImageUrl() && !selectedImage()) {
+            <button class="entity-image-remove text-button form-field-wide" type="button" [disabled]="saving()" (click)="removeCustomerImage()">Hapus gambar customer</button>
+          }
+          <app-form-field label="Email" forId="customerEmail">
+            <input id="customerEmail" name="customerEmail" type="email" maxlength="254" [ngModel]="draft().email" (ngModelChange)="update('email', $event)" />
+          </app-form-field>
+          <app-form-field label="Kode customer" forId="customerCode">
+            <input id="customerCode" name="customerCode" maxlength="40" [ngModel]="draft().customerCode" (ngModelChange)="update('customerCode', $event)" />
+          </app-form-field>
+          <app-form-field label="Tipe customer" forId="customerType">
+            <select id="customerType" name="customerType" [ngModel]="draft().customerType" (ngModelChange)="update('customerType', $event)">
+              <option value="">Tidak ditentukan</option><option value="individual">Perorangan</option><option value="business">Bisnis</option>
+            </select>
+          </app-form-field>
+          <app-form-field label="Nama perusahaan" forId="customerCompany" [wide]="true">
+            <input id="customerCompany" name="customerCompany" maxlength="160" [ngModel]="draft().companyName" (ngModelChange)="update('companyName', $event)" />
+          </app-form-field>
+          <app-form-field label="Alamat" forId="customerAddress" [wide]="true">
+            <input id="customerAddress" name="customerAddress" maxlength="300" [ngModel]="draft().address" (ngModelChange)="update('address', $event)" />
+          </app-form-field>
+          <app-form-field label="Latitude" forId="customerLatitude">
+            <input id="customerLatitude" name="customerLatitude" type="number" min="-90" max="90" step="any" [ngModel]="draft().latitude" (ngModelChange)="update('latitude', $event === '' || $event === null ? null : +$event)" />
+          </app-form-field>
+          <app-form-field label="Longitude" forId="customerLongitude">
+            <input id="customerLongitude" name="customerLongitude" type="number" min="-180" max="180" step="any" [ngModel]="draft().longitude" (ngModelChange)="update('longitude', $event === '' || $event === null ? null : +$event)" />
+          </app-form-field>
+          <app-form-field label="Cari salesman" forId="salesmanSearch" [wide]="true">
+            <input id="salesmanSearch" name="salesmanSearch" maxlength="120" placeholder="Cari nama, email, atau kode karyawan" [ngModel]="draft().salesmanSearch" (ngModelChange)="searchSalesmen($event)" />
+          </app-form-field>
+          <app-form-field label="Salesman" forId="customerSalesman" [wide]="true" [required]="true">
+            <select id="customerSalesman" name="customerSalesman" required [ngModel]="draft().salesmanId" (ngModelChange)="update('salesmanId', $event)">
+              <option value="" disabled>Pilih salesman</option>
+              @for (salesman of salesmen(); track salesman.id) {
+                <option [value]="salesman.id">{{ salesman.name }} · {{ salesman.email }}</option>
+              }
+            </select>
+          </app-form-field>
+          <app-form-field label="Catatan" forId="customerNotes" [wide]="true">
+            <input id="customerNotes" name="customerNotes" maxlength="500" [ngModel]="draft().notes" (ngModelChange)="update('notes', $event)" />
+          </app-form-field>
+        </div>
+        @if (editingId()) {
+          <label class="active-toggle">
+            <input name="customerActive" type="checkbox" [ngModel]="draft().active" (ngModelChange)="update('active', $event)" />
+            <span>Customer aktif</span>
+          </label>
+        }
+        <app-button buttonClass="admin-primary-button" type="submit" [disabled]="saving() || !salesmen().length" [loading]="saving()">
+          @if (saving()) {
+            <app-spinner spinnerClass="admin-spinner" /> Menyimpan...
+          } @else {
+            {{ editingId() ? 'Simpan perubahan' : 'Tambah customer' }}
+          }
+        </app-button>
+        @if (!salesmen().length) {
+          <p class="user-api-note">Buat akun salesman aktif terlebih dahulu agar dapat menghubungkan customer.</p>
+        }
+      </form>
+
+      <div class="admin-list-card">
+        <div class="form-card-heading">
+          <div>
+            <h3>Daftar customer</h3>
+            <p>Setiap salesman dapat menangani banyak customer.</p>
+          </div>
+          <app-search-field label="Cari customer" placeholder="Nama, telepon, atau salesman" [value]="search()" (valueChange)="searchCustomers($event)" />
+        </div>
+        @if (loading()) {
+          <div class="admin-empty">Memuat customer...</div>
+        } @else if (customers().length) {
+          <div class="admin-table-scroll">
+            <table class="admin-table">
+              <thead><tr>
+                <th><app-sort-header label="CUSTOMER" field="name" [active]="sortBy() === 'name'" [direction]="sortOrder()" (sortChange)="sort($event)" /></th>
+                <th><app-sort-header label="SALESMAN" field="salesmanName" [active]="sortBy() === 'salesmanName'" [direction]="sortOrder()" (sortChange)="sort($event)" /></th>
+                <th><app-sort-header label="STATUS" field="active" [active]="sortBy() === 'active'" [direction]="sortOrder()" (sortChange)="sort($event)" /></th>
+                <th></th>
+              </tr></thead>
+              <tbody>
+                @for (customer of customers(); track customer.id) {
+                  <tr>
+                    <td>
+                      <div class="entity-list-identity">
+                        @if (customer.imageUrl) {
+                          <img [src]="imageUrl(customer.imageUrl) ?? ''" [alt]="'Gambar ' + customer.name" />
+                        }
+                        <div>
+                          <strong>{{ customer.name }}</strong><small>{{ customer.customerCode || 'Tanpa kode' }} · {{ customer.companyName || customer.customerType || 'Perorangan' }}</small><small>{{ customer.phone }} · {{ customer.email || 'Tanpa email' }}</small>
+                        </div>
+                      </div>
+                    </td>
+                    <td>{{ customer.salesmanName || '—' }}</td>
+                    <td><app-badge class="product-status" [class.product-status-inactive]="!customer.active">{{ customer.active ? 'Aktif' : 'Nonaktif' }}</app-badge></td>
+                    <td><div class="product-actions">
+                      <button class="table-edit-button" type="button" (click)="edit(customer)">Ubah</button>
+                      <button class="table-deactivate-button" type="button" [disabled]="!customer.active || deactivatingId() === customer.id" (click)="deactivate(customer)">Nonaktifkan</button>
+                    </div></td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        } @else {
+          <div class="admin-empty">{{ search().trim() ? 'Customer tidak ditemukan.' : 'Belum ada customer.' }}</div>
+        }
+        <app-pagination [page]="page()" [pageCount]="pageCount()" [total]="total()" label="Paginasi customer" (pageChange)="setPage($event)" />
+      </div>
+    </div>
+  </section>
+</app-admin-shell>

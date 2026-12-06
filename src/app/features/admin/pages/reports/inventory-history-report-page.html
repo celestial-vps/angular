@@ -1,0 +1,112 @@
+<app-admin-shell
+  title="Laporan Inventory Historis"
+  description="Tinjau valuasi persediaan pada akhir periode, perputaran HPP, umur stok berdasarkan lot, dan dead stock."
+  eyebrow="INVENTORY ANALYTICS"
+  [errorMessage]="errorMessage()"
+  (logout)="logout()"
+  (dismissError)="dismissError()"
+>
+  <section class="admin-section inventory-history-page">
+    @if (metrics(); as snapshot) {
+      <div class="report-summary">
+        <div><small>PERMINTAAN APPROVAL</small><strong>{{ snapshot.pendingApprovals }}</strong></div>
+        <div><small>STOCK OPNAME DRAFT</small><strong>{{ snapshot.draftStocktakes }}</strong></div>
+        <div><small>LOT KEDALUWARSA</small><strong>{{ snapshot.expiredLots }}</strong></div>
+        <div><small>LOT KEDALUWARSA ≤ 30 HARI</small><strong>{{ snapshot.expiringLots }}</strong></div>
+        <div><small>NILAI INVENTORY SAAT INI</small><strong>{{ formatMoney(snapshot.inventoryValue) }}</strong></div>
+        <div class="metrics-updated"><small>METRIK DIPERBARUI</small><strong>{{ snapshot.measuredAt | date: 'short' }}</strong></div>
+      </div>
+    } @else if (metricsError()) {
+      <div class="inventory-metrics-error" role="alert">
+        {{ metricsError() }}
+        <button type="button" (click)="loadMetrics()">Coba muat metrik lagi</button>
+      </div>
+    }
+
+    <form class="report-filter inventory-history-filter" (ngSubmit)="load()">
+      <app-form-field label="Dari tanggal" forId="inventoryReportFrom" [required]="true">
+        <input id="inventoryReportFrom" name="from" type="date" required [ngModel]="from()" (ngModelChange)="updateFrom($event)" />
+      </app-form-field>
+      <app-form-field label="Sampai tanggal" forId="inventoryReportTo" [required]="true">
+        <input id="inventoryReportTo" name="to" type="date" required [ngModel]="to()" (ngModelChange)="updateTo($event)" />
+      </app-form-field>
+      <app-form-field label="Gudang" forId="inventoryReportWarehouse">
+        <select id="inventoryReportWarehouse" name="warehouseId" [ngModel]="warehouseId()" (ngModelChange)="updateWarehouse($event)">
+          <option value="">Semua gudang</option>
+          @for (warehouse of warehouses(); track warehouse.id) {
+            <option [value]="warehouse.id">{{ warehouse.name }}</option>
+          }
+        </select>
+      </app-form-field>
+      <app-form-field label="Cari SKU atau nama" forId="inventoryReportSearch">
+        <input id="inventoryReportSearch" name="search" type="search" [ngModel]="search()" (ngModelChange)="updateSearch($event)" />
+      </app-form-field>
+      <app-form-field label="Batas dead stock (hari)" forId="deadStockDays">
+        <select id="deadStockDays" name="deadStockDays" [ngModel]="deadStockDays()" (ngModelChange)="updateDeadStockDays($event)">
+          <option [ngValue]="30">30 hari</option>
+          <option [ngValue]="60">60 hari</option>
+          <option [ngValue]="90">90 hari</option>
+          <option [ngValue]="180">180 hari</option>
+          <option [ngValue]="365">365 hari</option>
+        </select>
+      </app-form-field>
+      <app-button buttonClass="admin-primary-button" type="submit" [disabled]="loading()">Terapkan filter</app-button>
+    </form>
+
+    @if (loading()) {
+      <div class="admin-empty">Memuat laporan inventory...</div>
+    } @else if (report(); as result) {
+      <div class="report-summary report-summary-financial">
+        <div><small>NILAI STOK PADA {{ result.to }}</small><strong>{{ formatMoney(result.summary.totalValue) }}</strong></div>
+        <div><small>HPP TERJUAL PADA PERIODE</small><strong>{{ formatMoney(result.summary.totalCostOfGoodsSold) }}</strong></div>
+        <div><small>RATA-RATA NILAI PERSEDIAAN</small><strong>{{ formatMoney(result.summary.averageInventoryValue) }}</strong></div>
+        <div><small>PERPUTARAN INVENTORY</small><strong>{{ result.summary.turnoverRatio | number: '1.0-2' }}x</strong></div>
+        <div><small>NILAI DEAD STOCK ({{ result.deadStockDays }}+ HARI)</small><strong>{{ formatMoney(result.summary.deadStockValue) }}</strong></div>
+        <div><small>ITEM DEAD STOCK</small><strong>{{ result.summary.deadStockItems }}</strong></div>
+      </div>
+
+      @if (result.data.length) {
+        <div class="admin-table-scroll">
+          <table class="admin-table">
+            <thead>
+              <tr>
+                <th>BARANG</th><th>GUDANG / LOKASI</th><th>QTY AWAL</th><th>QTY AKHIR</th>
+                <th>NILAI AKHIR</th><th>HPP PERIODE</th><th>UMUR STOK (0-30 / 31-90 / 90+ HARI)</th>
+                <th>HARI TANPA MUTASI</th><th>STATUS</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (row of result.data; track row.itemId + row.locationId) {
+                <tr>
+                  <td><strong>{{ row.sku }}</strong><small>{{ row.itemName }} · {{ itemTypeLabel(row.itemType) }}</small></td>
+                  <td>{{ row.warehouseName }}<small>{{ row.locationName }}</small></td>
+                  <td>{{ row.openingQuantity | number: '1.0-3' }} {{ row.unit }}</td>
+                  <td>{{ row.closingQuantity | number: '1.0-3' }} {{ row.unit }}</td>
+                  <td>{{ formatMoney(row.closingValue) }}</td>
+                  <td>{{ formatMoney(row.costOfGoodsSold) }}</td>
+                  <td>
+                    {{ row.age0To30Quantity | number: '1.0-3' }} /
+                    {{ row.age31To90Quantity | number: '1.0-3' }} /
+                    {{ row.ageOver90Quantity | number: '1.0-3' }}
+                    @if (row.untrackedAgeQuantity > 0) { <small>Tanpa lot: {{ row.untrackedAgeQuantity | number: '1.0-3' }}</small> }
+                  </td>
+                  <td>{{ row.daysSinceLastMovement }} hari</td>
+                  <td>{{ row.isDeadStock ? 'Dead stock' : 'Aktif' }}</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+        <app-pagination
+          [page]="page()"
+          [pageCount]="pageCount()"
+          [total]="result.pagination.total"
+          label="Paginasi laporan inventory historis"
+          (pageChange)="setPage($event)"
+        />
+      } @else {
+        <div class="admin-empty">Tidak ada saldo inventory pada periode dan filter ini.</div>
+      }
+    }
+  </section>
+</app-admin-shell>

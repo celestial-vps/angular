@@ -1,0 +1,97 @@
+<app-admin-shell
+  title="Scanner Barcode"
+  description="Gunakan scanner keyboard-wedge untuk mencari barang dan menghitung stok fisik."
+  eyebrow="OPERASI INVENTORY"
+  [errorMessage]="errorMessage()"
+  [successMessage]="successMessage()"
+  (logout)="logout()"
+  (dismissError)="dismissError()"
+  (dismissSuccess)="dismissSuccess()"
+>
+  <section class="admin-section inventory-scanner-page">
+    <div class="scanner-toolbar">
+      <app-form-field label="Gudang" forId="scanWarehouse" [required]="true">
+        <select id="scanWarehouse" [ngModel]="selectedWarehouseId()" (ngModelChange)="setWarehouse($event)">
+          @for (warehouse of warehouses(); track warehouse.id) {
+            <option [value]="warehouse.id">{{ warehouse.code }} · {{ warehouse.name }}</option>
+          }
+        </select>
+      </app-form-field>
+      <app-form-field label="Lokasi hitung" forId="scanLocation" [required]="true">
+        <select id="scanLocation" [ngModel]="selectedLocationId()" (ngModelChange)="selectedLocationId.set($event)">
+          @for (location of locations(); track location.id) {
+            <option [value]="location.id">{{ location.code }} · {{ location.name }}</option>
+          }
+        </select>
+      </app-form-field>
+      <form class="scanner-input" (ngSubmit)="scan()">
+        <app-form-field label="Scan barcode atau masukkan SKU" forId="scanCode" [required]="true">
+          <input
+            id="scanCode"
+            name="scanCode"
+            autocomplete="off"
+            autofocus
+            [ngModel]="code()"
+            (ngModelChange)="code.set($event)"
+            placeholder="Arahkan scanner lalu tekan Enter"
+          />
+        </app-form-field>
+        <app-button buttonClass="admin-primary-button" type="submit" [disabled]="loading()">Cari</app-button>
+      </form>
+    </div>
+
+    @if (loading()) { <div class="admin-empty">Mencari barang...</div> }
+    @if (scannedItem(); as item) {
+      <article class="scan-result">
+        <div>
+          <strong>{{ item.name }}</strong>
+          <span>{{ item.sku }} · {{ item.barcode || 'tanpa barcode' }} · {{ item.trackingMode }}</span>
+          <small>
+            @for (balance of item.availableByWarehouse; track balance.warehouseId) {
+              {{ balance.warehouseName }}: {{ balance.available | number: '1.0-3' }} {{ item.unit }}&nbsp;
+            }
+          </small>
+        </div>
+        @if (item.trackingMode === 'serial_number') {
+          <app-form-field label="Nomor seri" forId="scanSerial" [required]="true">
+            <input id="scanSerial" [ngModel]="serialNumber()" (ngModelChange)="serialNumber.set($event)" />
+          </app-form-field>
+        }
+        @if (item.trackingMode === 'batch_expiry') {
+          <app-form-field label="Nomor lot" forId="scanLot" [required]="true">
+            <input id="scanLot" [ngModel]="lotNumber()" (ngModelChange)="lotNumber.set($event)" />
+          </app-form-field>
+          <app-form-field label="Kedaluwarsa" forId="scanExpiry" [required]="true">
+            <input id="scanExpiry" type="date" [ngModel]="expiryDate()" (ngModelChange)="expiryDate.set($event)" />
+          </app-form-field>
+        }
+        <app-button buttonClass="admin-primary-button" (click)="addCount()">Tambah hasil hitung</app-button>
+      </article>
+    }
+
+    <div class="scan-counts">
+      <div class="scan-counts-heading">
+        <div><h2>Hasil hitung fisik</h2><p>{{ countLines().length }} jenis barang</p></div>
+        <app-button buttonClass="admin-primary-button" [disabled]="saving() || !countLines().length" (click)="postStocktake()">
+          {{ saving() ? 'Menyimpan...' : 'Simpan stock opname draft' }}
+        </app-button>
+      </div>
+      @if (countLines().length) {
+        <div class="workflow-table-scroll">
+          <table class="admin-table">
+            <thead><tr><th>SKU</th><th>BARANG</th><th>JUMLAH</th><th>PELACAKAN</th><th>AKSI</th></tr></thead>
+            <tbody>
+              @for (line of countLines(); track line.itemId) {
+                <tr>
+                  <td>{{ line.sku }}</td><td>{{ line.name }}</td><td>{{ line.quantity }} {{ line.trackingMode === 'none' ? '' : line.trackingMode }}</td>
+                  <td>{{ line.serialNumbers.length ? line.serialNumbers.join(', ') : line.lotNumber || '—' }}</td>
+                  <td><app-button buttonClass="admin-secondary-button" (click)="removeCount(line.itemId)">Hapus</app-button></td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      } @else { <div class="admin-empty">Belum ada hasil scan untuk stock opname.</div> }
+    </div>
+  </section>
+</app-admin-shell>

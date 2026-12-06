@@ -1,0 +1,66 @@
+.approvals-page,
+.approvals-list {
+  display: grid;
+  gap: 14px;
+}
+
+.approvals-toolbar {
+  display: grid;
+  grid-template-columns: minmax(180px, 0.6fr) minmax(260px, 1fr);
+  gap: 14px;
+}
+
+.approval-card {
+  display: grid;
+  gap: 12px;
+  padding: 18px;
+  border: 1px solid #e8e8f0;
+  border-radius: 12px;
+  background: #fff;
+}
+
+.approval-card header,
+.approval-card header div,
+.approval-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.approval-card header div {
+  align-items: flex-start;
+  flex-direction: column;
+}
+
+.approval-card header span,
+.approval-meta {
+  color: #77788a;
+  font-size: 13px;
+}
+
+.approval-card p {
+  margin: 0;
+  line-height: 1.5;
+}
+
+.approval-card code {
+  color: #66677a;
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+.approval-actions {
+  justify-content: flex-start;
+}
+
+@media (max-width: 640px) {
+  .approvals-toolbar {
+    grid-template-columns: 1fr;
+  }
+
+  .approval-card header {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+}

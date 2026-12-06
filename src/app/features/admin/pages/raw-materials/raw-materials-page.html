@@ -1,0 +1,96 @@
+<app-admin-shell
+  title="Bahan Baku"
+  description="Kelola katalog bahan baku dan pantau stok tersedia."
+  [errorMessage]="errorMessage()"
+  [successMessage]="successMessage()"
+  (logout)="logout()"
+  (dismissError)="dismissError()"
+  (dismissSuccess)="dismissSuccess()"
+>
+  <section class="admin-section" aria-labelledby="materials-heading">
+    <div class="admin-section-heading">
+      <div class="section-icon product-section-icon">◈</div>
+      <div><h2 id="materials-heading">Bahan baku</h2><p>Stok berubah melalui pembelian dan kehilangan stok.</p></div>
+      <app-badge class="admin-count">{{ materials().length }} bahan</app-badge>
+    </div>
+    <div class="management-grid">
+      <form class="admin-form-card" (ngSubmit)="save()">
+        <div class="form-card-heading">
+          <div><h3>{{ editingId() ? 'Ubah bahan baku' : 'Tambah bahan baku' }}</h3><p>Harga modal digunakan untuk valuasi stok.</p></div>
+          @if (editingId()) { <button class="text-button" type="button" (click)="reset()">Batal ubah</button> }
+        </div>
+        <div class="form-grid">
+          <app-form-field label="Nama bahan" forId="materialName" [wide]="true" [required]="true"><input id="materialName" name="materialName" required maxlength="160" [ngModel]="draft().name" (ngModelChange)="update('name', $event)" /></app-form-field>
+          <app-form-field label="SKU" forId="materialSku" [required]="true"><input id="materialSku" name="materialSku" required maxlength="80" [ngModel]="draft().sku" (ngModelChange)="update('sku', $event)" /></app-form-field>
+          <app-form-field label="Barcode" forId="materialBarcode"><input id="materialBarcode" name="materialBarcode" maxlength="120" [ngModel]="draft().barcode" (ngModelChange)="update('barcode', $event)" /></app-form-field>
+          <app-form-field label="Kategori" forId="materialCategory" [required]="true"><input id="materialCategory" name="materialCategory" required maxlength="100" [ngModel]="draft().category" (ngModelChange)="update('category', $event)" /></app-form-field>
+          <app-form-field label="Satuan" forId="materialUnit" [required]="true"><input id="materialUnit" name="materialUnit" required maxlength="30" [ngModel]="draft().unit" (ngModelChange)="update('unit', $event)" /></app-form-field>
+          <app-form-field label="Stok awal" forId="materialStock" [required]="true" [hint]="editingId() ? 'Stok dikelola melalui pembelian dan kehilangan' : ''">
+            <input id="materialStock" name="materialStock" type="number" min="0" step="any" required [disabled]="!!editingId()" [ngModel]="draft().stock" (ngModelChange)="update('stock', $event === null ? null : +$event)" />
+          </app-form-field>
+          <app-form-field label="Batas stok minimum" forId="materialReorder" [required]="true">
+            <input id="materialReorder" name="materialReorder" type="number" min="0" step="any" required [ngModel]="draft().reorderLevel" (ngModelChange)="update('reorderLevel', $event === null ? null : +$event)" />
+          </app-form-field>
+          <app-form-field label="Harga modal per unit (Rp)" forId="materialCost" [wide]="true" [required]="true">
+            <input id="materialCost" name="materialCost" type="number" min="0" step="any" required [ngModel]="draft().unitCost" (ngModelChange)="update('unitCost', $event === null ? null : +$event)" />
+          </app-form-field>
+          <app-form-field label="Lokasi penyimpanan" forId="materialLocation">
+            <input id="materialLocation" name="materialLocation" maxlength="160" [ngModel]="draft().storageLocation" (ngModelChange)="update('storageLocation', $event)" />
+          </app-form-field>
+          <app-form-field label="Cari vendor utama" forId="preferredVendorSearch" [wide]="true">
+            <input id="preferredVendorSearch" name="preferredVendorSearch" maxlength="120" placeholder="Ketik nama vendor untuk mencari" [ngModel]="draft().preferredVendorSearch" (ngModelChange)="searchVendors($event)" />
+          </app-form-field>
+          <app-form-field label="Vendor utama" forId="preferredVendorId" [wide]="true">
+            <select id="preferredVendorId" name="preferredVendorId" [ngModel]="draft().preferredVendorId" (ngModelChange)="setPreferredVendor($event)">
+              <option value="">Tanpa vendor utama</option>
+              @for (vendor of vendors(); track vendor.id) { <option [value]="vendor.id">{{ vendor.name }}</option> }
+            </select>
+          </app-form-field>
+        </div>
+        @if (editingId()) {
+          <label class="active-toggle"><input name="materialActive" type="checkbox" [ngModel]="draft().active" (ngModelChange)="update('active', $event)" /><span>Bahan baku aktif</span></label>
+        }
+        <app-button buttonClass="admin-primary-button" type="submit" [disabled]="saving()" [loading]="saving()">
+          @if (saving()) { <app-spinner spinnerClass="admin-spinner" /> Menyimpan... }
+          @else { {{ editingId() ? 'Simpan perubahan' : 'Tambah bahan baku' }} }
+        </app-button>
+      </form>
+
+      <div class="admin-list-card">
+        <div class="form-card-heading">
+          <div><h3>Daftar bahan baku</h3><p>Stok rendah ditandai jika mencapai batas minimum.</p></div>
+          <app-search-field label="Cari bahan baku" placeholder="Nama, SKU, atau kategori" [value]="search()" (valueChange)="searchMaterials($event)" />
+        </div>
+        @if (loading()) { <div class="admin-empty">Memuat bahan baku...</div> }
+        @else if (materials().length) {
+          <div class="admin-table-scroll">
+            <table class="admin-table">
+              <thead><tr>
+                <th><app-sort-header label="BAHAN" field="name" [active]="sortBy() === 'name'" [direction]="sortOrder()" (sortChange)="sort($event)" /></th>
+                <th><app-sort-header label="STOK" field="stock" [active]="sortBy() === 'stock'" [direction]="sortOrder()" (sortChange)="sort($event)" /></th>
+                <th><app-sort-header label="MODAL / UNIT" field="unitCost" [active]="sortBy() === 'unitCost'" [direction]="sortOrder()" (sortChange)="sort($event)" /></th>
+                <th><app-sort-header label="STATUS" field="active" [active]="sortBy() === 'active'" [direction]="sortOrder()" (sortChange)="sort($event)" /></th>
+                <th></th>
+              </tr></thead>
+              <tbody>
+                @for (material of materials(); track material.id) {
+                  <tr>
+                    <td><strong>{{ material.name }}</strong><small>{{ material.sku }} · {{ material.category }}</small><small>{{ material.barcode || 'Tanpa barcode' }} · {{ material.storageLocation || 'Lokasi belum diisi' }}</small><small>Vendor: {{ material.preferredVendorName || '—' }}</small></td>
+                    <td>{{ material.stock }} {{ material.unit }}<small>Minimum {{ material.reorderLevel }}</small></td>
+                    <td>{{ formatMoney(material.unitCost) }}</td>
+                    <td><app-badge class="product-status" [class.product-status-inactive]="!material.active || material.stock <= material.reorderLevel">{{ !material.active ? 'Nonaktif' : material.stock <= material.reorderLevel ? 'Stok rendah' : 'Aktif' }}</app-badge></td>
+                    <td><div class="product-actions">
+                      <button class="table-edit-button" type="button" (click)="edit(material)">Ubah</button>
+                      <button class="table-deactivate-button" type="button" [disabled]="!material.active || deactivatingId() === material.id" (click)="deactivate(material)">Nonaktifkan</button>
+                    </div></td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        } @else { <div class="admin-empty">{{ search().trim() ? 'Bahan baku tidak ditemukan.' : 'Belum ada bahan baku.' }}</div> }
+        <app-pagination [page]="page()" [pageCount]="pageCount()" [total]="total()" label="Paginasi bahan baku" (pageChange)="setPage($event)" />
+      </div>
+    </div>
+  </section>
+</app-admin-shell>

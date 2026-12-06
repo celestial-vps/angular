@@ -1,0 +1,122 @@
+.account-security-page {
+  display: grid;
+  gap: 1rem;
+}
+
+.security-panel {
+  background: #fff;
+  border: 1px solid var(--border-color, #dce2e9);
+  border-radius: 0.75rem;
+  padding: 1.1rem;
+}
+
+.security-panel h2 {
+  font-size: 1rem;
+  margin: 0 0 0.75rem;
+}
+
+.security-form {
+  align-items: end;
+  display: grid;
+  gap: 0.8rem;
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  margin: 1rem 0;
+}
+
+.security-form label,
+.secret-field {
+  display: grid;
+  gap: 0.4rem;
+}
+
+.security-form input {
+  border: 1px solid var(--border-color, #dce2e9);
+  border-radius: 0.45rem;
+  font: inherit;
+  min-width: 0;
+  padding: 0.6rem;
+}
+
+.secret-field code,
+.uri-value {
+  background: #f3f5f7;
+  border-radius: 0.4rem;
+  display: block;
+  overflow-wrap: anywhere;
+  padding: 0.65rem;
+  user-select: all;
+}
+
+.uri-value {
+  margin-top: 0.65rem;
+}
+
+.security-warning {
+  color: #8a4b08;
+}
+
+.recovery-codes {
+  background: #fff8e8;
+  border: 1px solid #e8c878;
+  border-radius: 0.6rem;
+  margin-top: 1rem;
+  padding: 1rem;
+}
+
+.recovery-codes h3 {
+  font-size: 0.95rem;
+  margin: 0;
+}
+
+.recovery-codes ul {
+  display: grid;
+  gap: 0.45rem;
+  grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+  list-style: none;
+  margin: 0 0 1rem;
+  padding: 0;
+}
+
+.recovery-codes li code {
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-weight: 700;
+  user-select: all;
+}
+
+.security-heading {
+  align-items: start;
+  display: flex;
+  gap: 1rem;
+  justify-content: space-between;
+}
+
+.security-table-wrap {
+  overflow-x: auto;
+}
+
+.security-table-wrap table {
+  border-collapse: collapse;
+  min-width: 42rem;
+  width: 100%;
+}
+
+.security-table-wrap th,
+.security-table-wrap td {
+  border-bottom: 1px solid #e8ebef;
+  padding: 0.7rem;
+  text-align: left;
+  vertical-align: top;
+}
+
+.security-table-wrap th {
+  color: #687485;
+  font-size: 0.72rem;
+  letter-spacing: 0.04em;
+}
+
+@media (max-width: 700px) {
+  .security-heading {
+    align-items: stretch;
+    flex-direction: column;
+  }
+}

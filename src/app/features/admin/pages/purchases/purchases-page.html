@@ -1,0 +1,100 @@
+<app-admin-shell
+  title="Pembelian Bahan Baku"
+  description="Catat pembelian vendor dan tambahkan stok bahan baku."
+  [errorMessage]="errorMessage()"
+  [successMessage]="successMessage()"
+  (logout)="logout()"
+  (dismissError)="dismissError()"
+  (dismissSuccess)="dismissSuccess()"
+>
+  <section class="admin-section" aria-labelledby="purchases-heading">
+    <div class="admin-section-heading">
+      <div class="section-icon product-section-icon">↙</div>
+      <div><h2 id="purchases-heading">Pembelian bahan baku</h2><p>Stok bertambah setelah transaksi pembelian berhasil.</p></div>
+    </div>
+    <div class="management-grid">
+      <form class="admin-form-card" (ngSubmit)="create()">
+        <div class="form-card-heading"><div><h3>Catat pembelian</h3><p>Transaksi yang sudah disimpan tidak dapat diedit.</p></div></div>
+        <div class="form-grid">
+          <app-form-field label="Vendor" forId="purchaseVendor" [wide]="true" [required]="true">
+            <select id="purchaseVendor" name="purchaseVendor" required [ngModel]="draft().vendorId" (ngModelChange)="updateDraft('vendorId', $event)">
+              <option value="" disabled>Pilih vendor</option>
+              @for (vendor of vendors(); track vendor.id) {
+                @if (vendor.active) { <option [value]="vendor.id">{{ vendor.name }}</option> }
+              }
+            </select>
+          </app-form-field>
+          <app-form-field label="Tanggal pembelian" forId="purchaseDate" [required]="true"><input id="purchaseDate" name="purchaseDate" type="date" required [ngModel]="draft().purchaseDate" (ngModelChange)="updateDraft('purchaseDate', $event)" /></app-form-field>
+          <app-form-field label="Nomor invoice" forId="purchaseInvoice"><input id="purchaseInvoice" name="purchaseInvoice" maxlength="100" [ngModel]="draft().invoiceNumber" (ngModelChange)="updateDraft('invoiceNumber', $event)" /></app-form-field>
+          <app-form-field label="Catatan" forId="purchaseNotes" [wide]="true"><input id="purchaseNotes" name="purchaseNotes" maxlength="500" [ngModel]="draft().notes" (ngModelChange)="updateDraft('notes', $event)" /></app-form-field>
+        </div>
+        <div class="workflow-subheading"><strong>Item pembelian</strong><button class="table-edit-button" type="button" (click)="addLine()">Tambah item</button></div>
+        @for (line of lines(); track $index; let i = $index) {
+          <div class="purchase-line">
+            <app-form-field label="Bahan baku" [forId]="'purchaseMaterial-' + i" [required]="true">
+              <select [id]="'purchaseMaterial-' + i" [name]="'purchaseMaterial-' + i" required [ngModel]="line.rawMaterialId" (ngModelChange)="updateLine(i, 'rawMaterialId', $event)">
+                <option value="" disabled>Pilih bahan</option>
+                @for (material of materials(); track material.id) {
+                  @if (material.active) { <option [value]="material.id">{{ material.name }}</option> }
+                }
+              </select>
+            </app-form-field>
+            <app-form-field label="Jumlah" [forId]="'purchaseQuantity-' + i" [required]="true">
+              <input [id]="'purchaseQuantity-' + i" [name]="'purchaseQuantity-' + i" type="number" min="0.001" step="0.001" required [ngModel]="line.quantity" (ngModelChange)="updateLine(i, 'quantity', $event === null ? null : +$event)" />
+            </app-form-field>
+            <app-form-field label="Harga modal/unit" [forId]="'purchaseCost-' + i" [required]="true">
+              <input [id]="'purchaseCost-' + i" [name]="'purchaseCost-' + i" type="number" min="0" step="any" required [ngModel]="line.unitCost" (ngModelChange)="updateLine(i, 'unitCost', $event === null ? null : +$event)" />
+            </app-form-field>
+            @if (trackingMode(line.rawMaterialId) === 'batch_expiry') {
+              <app-form-field label="Nomor batch" [forId]="'purchaseLot-' + i" [required]="true">
+                <input [id]="'purchaseLot-' + i" [name]="'purchaseLot-' + i" required maxlength="100" [ngModel]="line.lotNumber" (ngModelChange)="updateLine(i, 'lotNumber', $event)" />
+              </app-form-field>
+              <app-form-field label="Kedaluwarsa" [forId]="'purchaseExpiry-' + i" [required]="true">
+                <input [id]="'purchaseExpiry-' + i" [name]="'purchaseExpiry-' + i" type="date" required [ngModel]="line.expiryDate" (ngModelChange)="updateLine(i, 'expiryDate', $event)" />
+              </app-form-field>
+            }
+            @if (trackingMode(line.rawMaterialId) === 'serial_number') {
+              <app-form-field label="Nomor seri (pisahkan koma/baris)" [forId]="'purchaseSerials-' + i" [required]="true">
+                <textarea [id]="'purchaseSerials-' + i" [name]="'purchaseSerials-' + i" rows="2" required [ngModel]="line.serials" (ngModelChange)="updateLine(i, 'serials', $event)"></textarea>
+              </app-form-field>
+            }
+            <button class="table-deactivate-button" type="button" [disabled]="lines().length <= 1" (click)="removeLine(i)" aria-label="Hapus baris">×</button>
+          </div>
+        }
+        <app-button buttonClass="admin-primary-button" type="submit" [disabled]="saving()" [loading]="saving()">
+          @if (saving()) { <app-spinner spinnerClass="admin-spinner" /> Menyimpan... }
+          @else { Simpan pembelian }
+        </app-button>
+      </form>
+
+      <div class="admin-list-card">
+        <div class="form-card-heading">
+          <div><h3>Riwayat pembelian</h3><p>Stok bertambah setelah transaksi tersimpan.</p></div>
+          <app-search-field label="Cari pembelian" placeholder="Vendor, invoice, atau bahan" [value]="search()" (valueChange)="searchPurchases($event)" />
+        </div>
+        @if (loading()) { <div class="admin-empty">Memuat pembelian...</div> }
+        @else if (purchases().length) {
+          <div class="admin-table-scroll">
+            <table class="admin-table">
+              <thead><tr>
+                <th><app-sort-header label="TANGGAL / VENDOR" field="purchaseDate" [active]="sortBy() === 'purchaseDate'" [direction]="sortOrder()" (sortChange)="sort($event)" /></th>
+                <th>ITEM</th>
+                <th><app-sort-header label="TOTAL" field="total" [active]="sortBy() === 'total'" [direction]="sortOrder()" (sortChange)="sort($event)" /></th>
+              </tr></thead>
+              <tbody>
+                @for (purchase of purchases(); track purchase.id) {
+                  <tr>
+                    <td><strong>{{ purchase.vendorName }}</strong><small>{{ purchase.purchaseDate | date: 'mediumDate' }} · {{ purchase.invoiceNumber || purchase.id }}</small></td>
+                    <td>{{ purchase.items.length }} item</td>
+                    <td>{{ formatMoney(purchase.total) }}</td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        } @else { <div class="admin-empty">{{ search().trim() ? 'Pembelian tidak ditemukan.' : 'Belum ada pembelian.' }}</div> }
+        <app-pagination [page]="page()" [pageCount]="pageCount()" [total]="total()" label="Paginasi pembelian" (pageChange)="setPage($event)" />
+      </div>
+    </div>
+  </section>
+</app-admin-shell>

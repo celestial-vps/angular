@@ -1,0 +1,346 @@
+<app-admin-shell
+  [title]="pageTitle()"
+  [description]="pageDescription()"
+  eyebrow="ACCOUNTING"
+  [errorMessage]="errorMessage()"
+  [successMessage]="successMessage()"
+  (logout)="logout()"
+  (dismissError)="dismissError()"
+  (dismissSuccess)="dismissSuccess()"
+>
+  @if (section() === 'dashboard') {
+    <section class="admin-section accounting-panel" aria-label="Ringkasan akuntansi">
+      <div class="accounting-toolbar">
+        <app-form-field label="Dari tanggal" forId="accountingFrom" [required]="true">
+          <input id="accountingFrom" type="date" [ngModel]="fromDate()" (ngModelChange)="fromDate.set($event)" />
+        </app-form-field>
+        <app-form-field label="Sampai tanggal" forId="accountingTo" [required]="true">
+          <input id="accountingTo" type="date" [ngModel]="toDate()" (ngModelChange)="toDate.set($event)" />
+        </app-form-field>
+        <app-button buttonClass="admin-primary-button" [disabled]="loading()" (click)="loadSection()">Perbarui</app-button>
+      </div>
+      @if (loading()) {
+        <div class="admin-empty">Memuat ringkasan...</div>
+      } @else if (dashboard(); as summary) {
+        <div class="accounting-metrics">
+          <article><span>Pendapatan</span><strong>{{ formatMoney(summary.revenue) }}</strong></article>
+          <article><span>Beban</span><strong>{{ formatMoney(summary.expenses) }}</strong></article>
+          <article><span>Laba bersih</span><strong>{{ formatMoney(summary.netProfit) }}</strong></article>
+          <article><span>Kas</span><strong>{{ formatMoney(summary.cash) }}</strong></article>
+          <article><span>Bank</span><strong>{{ formatMoney(summary.bank) }}</strong></article>
+          <article><span>Piutang usaha</span><strong>{{ formatMoney(summary.receivables) }}</strong></article>
+          <article><span>Utang usaha</span><strong>{{ formatMoney(summary.payables) }}</strong></article>
+        </div>
+        <p class="accounting-note">Saldo kas, bank, piutang, dan utang dihitung dari jurnal hingga {{ summary.to | date: 'longDate' }}.</p>
+      }
+    </section>
+  } @else if (section() === 'accounts') {
+    <section class="admin-section accounting-panel" aria-label="Daftar akun">
+      <form class="accounting-form" (ngSubmit)="createAccount()">
+        <app-form-field label="Kode akun" forId="accountCode" [required]="true">
+          <input id="accountCode" name="accountCode" maxlength="20" required [ngModel]="accountDraft().code" (ngModelChange)="updateAccountDraft('code', $event)" />
+        </app-form-field>
+        <app-form-field label="Nama akun" forId="accountName" [required]="true">
+          <input id="accountName" name="accountName" maxlength="120" required [ngModel]="accountDraft().name" (ngModelChange)="updateAccountDraft('name', $event)" />
+        </app-form-field>
+        <app-form-field label="Jenis akun" forId="accountType" [required]="true">
+          <select id="accountType" name="accountType" [ngModel]="accountDraft().type" (ngModelChange)="updateAccountType($event)">
+            <option value="asset">Aset</option><option value="liability">Kewajiban</option><option value="equity">Modal</option><option value="revenue">Pendapatan</option><option value="expense">Beban</option>
+          </select>
+        </app-form-field>
+        <app-form-field label="Saldo normal" forId="normalBalance" [required]="true">
+          <select id="normalBalance" name="normalBalance" [ngModel]="accountDraft().normalBalance" (ngModelChange)="updateAccountDraft('normalBalance', $event)">
+            <option value="debit">Debit</option><option value="credit">Kredit</option>
+          </select>
+        </app-form-field>
+        <app-button buttonClass="admin-primary-button" type="submit" [disabled]="saving()" [loading]="saving()">Tambah akun</app-button>
+      </form>
+      @if (loading()) {
+        <div class="admin-empty">Memuat akun...</div>
+      } @else if (accounts().length) {
+        <div class="admin-table-scroll">
+          <table class="admin-table">
+            <thead><tr><th>KODE</th><th>NAMA AKUN</th><th>JENIS</th><th>SALDO NORMAL</th><th>STATUS</th><th>AKSI</th></tr></thead>
+            <tbody>
+              @for (account of accounts(); track account.id) {
+                <tr>
+                  <td>{{ account.code }}</td><td><input [attr.aria-label]="'Nama akun ' + account.code" [ngModel]="accountNameDraft(account)" (ngModelChange)="updateAccountNameDraft(account.id, $event)" /></td>
+                  <td>{{ account.type }}</td><td>{{ account.normalBalance }}</td>
+                  <td>{{ account.active ? 'Aktif' : 'Nonaktif' }}{{ account.system ? ' · Sistem' : '' }}</td>
+                  <td><button class="table-edit-button" type="button" [disabled]="saving()" (click)="saveAccountName(account)">Simpan nama</button> <button class="table-edit-button" type="button" [disabled]="saving()" (click)="toggleAccount(account)">{{ account.active ? 'Nonaktifkan' : 'Aktifkan' }}</button></td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      } @else {
+        <div class="admin-empty">Akun belum tersedia. Jalankan migrasi database untuk membuat daftar akun awal.</div>
+      }
+    </section>
+  } @else if (section() === 'opening-balances') {
+    <section class="admin-section accounting-panel" aria-label="Saldo awal">
+      <form class="accounting-journal-form" (ngSubmit)="createOpeningBalance()">
+        <app-form-field label="Tanggal saldo awal" forId="openingDate" [required]="true">
+          <input id="openingDate" name="openingDate" type="date" required [ngModel]="openingDate()" (ngModelChange)="openingDate.set($event)" />
+        </app-form-field>
+        <app-form-field label="Keterangan" forId="openingDescription">
+          <input id="openingDescription" name="openingDescription" maxlength="500" [ngModel]="journalDescription()" (ngModelChange)="journalDescription.set($event)" />
+        </app-form-field>
+        @for (line of journalLines(); track $index; let i = $index) {
+          <div class="accounting-journal-line">
+            <app-form-field label="Akun" [forId]="'openingAccount-' + i" [required]="true">
+              <select [id]="'openingAccount-' + i" [name]="'openingAccount-' + i" required [ngModel]="line.accountId" (ngModelChange)="updateJournalLine(i, 'accountId', $event)">
+                <option value="" disabled>Pilih akun</option>
+                @for (account of accounts(); track account.id) { @if (account.active) { <option [value]="account.id">{{ account.code }} · {{ account.name }}</option> } }
+              </select>
+            </app-form-field>
+            <app-form-field label="Debit" [forId]="'openingDebit-' + i"><input [id]="'openingDebit-' + i" [name]="'openingDebit-' + i" type="number" min="0" step="0.01" [ngModel]="line.debit" (ngModelChange)="updateJournalLine(i, 'debit', $event === null ? null : +$event)" /></app-form-field>
+            <app-form-field label="Kredit" [forId]="'openingCredit-' + i"><input [id]="'openingCredit-' + i" [name]="'openingCredit-' + i" type="number" min="0" step="0.01" [ngModel]="line.credit" (ngModelChange)="updateJournalLine(i, 'credit', $event === null ? null : +$event)" /></app-form-field>
+            <button class="accounting-remove-line" type="button" [disabled]="journalLines().length <= 2" (click)="removeJournalLine(i)" aria-label="Hapus baris">×</button>
+          </div>
+        }
+        <div class="accounting-form-actions">
+          <button class="table-edit-button" type="button" (click)="addJournalLine()">Tambah baris</button>
+          <span [class.accounting-unbalanced]="!journalBalanced()">{{ journalBalanced() ? 'Saldo akan diseimbangkan ke laba ditahan' : 'Saldo awal belum seimbang' }}</span>
+          <app-button buttonClass="admin-primary-button" type="submit" [disabled]="saving()" [loading]="saving()">Posting saldo awal</app-button>
+        </div>
+      </form>
+      <p class="accounting-note">Selisih debit dan kredit otomatis dicatat ke akun laba ditahan. Saldo awal hanya dapat dibuat sekali per tanggal.</p>
+    </section>
+  } @else if (section() === 'journals') {
+    <section class="admin-section accounting-panel" aria-label="Jurnal umum">
+      <form class="accounting-form accounting-journal-form" (ngSubmit)="createJournal()">
+        <app-form-field label="Tanggal jurnal" forId="journalDate" [required]="true">
+          <input id="journalDate" name="journalDate" type="date" required [ngModel]="journalDate()" (ngModelChange)="journalDate.set($event)" />
+        </app-form-field>
+        <app-form-field label="Keterangan" forId="journalDescription" [required]="true">
+          <input id="journalDescription" name="journalDescription" maxlength="500" required [ngModel]="journalDescription()" (ngModelChange)="journalDescription.set($event)" />
+        </app-form-field>
+        @for (line of journalLines(); track $index; let i = $index) {
+          <div class="accounting-journal-line">
+            <app-form-field label="Akun" [forId]="'journalAccount-' + i" [required]="true">
+              <select [id]="'journalAccount-' + i" [name]="'journalAccount-' + i" required [ngModel]="line.accountId" (ngModelChange)="updateJournalLine(i, 'accountId', $event)">
+                <option value="" disabled>Pilih akun</option>
+                @for (account of accounts(); track account.id) {
+                  @if (account.active) { <option [value]="account.id">{{ account.code }} · {{ account.name }}</option> }
+                }
+              </select>
+            </app-form-field>
+            <app-form-field label="Debit" [forId]="'journalDebit-' + i">
+              <input [id]="'journalDebit-' + i" [name]="'journalDebit-' + i" type="number" min="0" step="0.01" [ngModel]="line.debit" (ngModelChange)="updateJournalLine(i, 'debit', $event === null ? null : +$event)" />
+            </app-form-field>
+            <app-form-field label="Kredit" [forId]="'journalCredit-' + i">
+              <input [id]="'journalCredit-' + i" [name]="'journalCredit-' + i" type="number" min="0" step="0.01" [ngModel]="line.credit" (ngModelChange)="updateJournalLine(i, 'credit', $event === null ? null : +$event)" />
+            </app-form-field>
+            <button class="accounting-remove-line" type="button" [disabled]="journalLines().length <= 2" (click)="removeJournalLine(i)" aria-label="Hapus baris">×</button>
+          </div>
+        }
+        <div class="accounting-form-actions">
+          <button class="table-edit-button" type="button" (click)="addJournalLine()">Tambah baris</button>
+          <span [class.accounting-unbalanced]="!journalBalanced()">{{ journalBalanced() ? 'Debit dan kredit seimbang' : 'Jurnal belum seimbang' }}</span>
+          <app-button buttonClass="admin-primary-button" type="submit" [disabled]="saving()" [loading]="saving()">Posting jurnal</app-button>
+        </div>
+      </form>
+      <div class="accounting-toolbar">
+        <app-form-field label="Dari tanggal" forId="journalFrom"><input id="journalFrom" type="date" [ngModel]="fromDate()" (ngModelChange)="fromDate.set($event)" /></app-form-field>
+        <app-form-field label="Sampai tanggal" forId="journalTo"><input id="journalTo" type="date" [ngModel]="toDate()" (ngModelChange)="toDate.set($event)" /></app-form-field>
+        <app-button buttonClass="admin-primary-button" [disabled]="loading()" (click)="loadSection()">Tampilkan jurnal</app-button>
+      </div>
+      @if (loading()) { <div class="admin-empty">Memuat jurnal...</div> }
+      @else if (journals().length) {
+        <div class="accounting-journal-list">
+          @for (journal of journals(); track journal.id) {
+            <article class="accounting-journal-card">
+              <header><div><strong>{{ journal.description }}</strong><small>{{ journal.entryDate | date: 'mediumDate' }} · {{ journal.sourceType || 'manual' }}</small></div><code>{{ journal.id }}</code></header>
+              <div class="admin-table-scroll">
+                <table class="admin-table"><thead><tr><th>AKUN</th><th>KETERANGAN</th><th>DEBIT</th><th>KREDIT</th></tr></thead>
+                  <tbody>@for (line of journal.lines; track line.id) {
+                    <tr><td>{{ line.accountCode }} · {{ line.accountName }}</td><td>{{ line.description || '—' }}</td><td>{{ formatMoney(line.debit) }}</td><td>{{ formatMoney(line.credit) }}</td></tr>
+                  }</tbody>
+                </table>
+              </div>
+            </article>
+          }
+        </div>
+      } @else { <div class="admin-empty">Belum ada jurnal pada rentang tanggal ini.</div> }
+    </section>
+  } @else if (section() === 'cash-bank') {
+    <section class="admin-section accounting-panel" aria-label="Transaksi kas dan bank">
+      <form class="accounting-form" (ngSubmit)="createCashTransaction()">
+        <app-form-field label="Tanggal" forId="cashDate" [required]="true"><input id="cashDate" name="cashDate" type="date" required [ngModel]="cashDraft().entryDate" (ngModelChange)="updateCashDraft('entryDate', $event)" /></app-form-field>
+        <app-form-field label="Jenis transaksi" forId="cashDirection" [required]="true">
+          <select id="cashDirection" name="cashDirection" [ngModel]="cashDraft().direction" (ngModelChange)="updateCashDraft('direction', $event)"><option value="receipt">Uang masuk</option><option value="payment">Uang keluar</option></select>
+        </app-form-field>
+        <app-form-field label="Keterangan" forId="cashDescription" [required]="true"><input id="cashDescription" name="cashDescription" required maxlength="500" [ngModel]="cashDraft().description" (ngModelChange)="updateCashDraft('description', $event)" /></app-form-field>
+        <app-form-field label="Akun lawan" forId="cashCounterpart" [required]="true">
+          <select id="cashCounterpart" name="cashCounterpart" required [ngModel]="cashDraft().counterpartAccountId" (ngModelChange)="updateCashDraft('counterpartAccountId', $event)">
+            <option value="" disabled>Pilih akun</option>@for (account of accounts(); track account.id) { @if (account.active) { <option [value]="account.id">{{ account.code }} · {{ account.name }}</option> } }
+          </select>
+        </app-form-field>
+        <app-form-field label="Jumlah" forId="cashAmount" [required]="true"><input id="cashAmount" name="cashAmount" type="number" min="0.01" step="0.01" required [ngModel]="cashDraft().amount" (ngModelChange)="updateCashDraft('amount', $event)" /></app-form-field>
+        <app-form-field label="Metode" forId="cashMethod" [required]="true"><select id="cashMethod" name="cashMethod" [ngModel]="cashDraft().paymentMethod" (ngModelChange)="updateCashDraft('paymentMethod', $event)"><option value="cash">Tunai</option><option value="bank_transfer">Transfer bank</option><option value="card">Kartu</option></select></app-form-field>
+        <app-button buttonClass="admin-primary-button" type="submit" [disabled]="saving()" [loading]="saving()">Posting transaksi</app-button>
+      </form>
+      @if (journals().length) {
+        <div class="accounting-journal-list">@for (journal of journals(); track journal.id) {
+          <article class="accounting-journal-card"><header><div><strong>{{ journal.description }}</strong><small>{{ journal.entryDate | date: 'mediumDate' }}</small></div></header>
+            <div class="admin-table-scroll"><table class="admin-table"><thead><tr><th>AKUN</th><th>DEBIT</th><th>KREDIT</th></tr></thead><tbody>@for (line of journal.lines; track line.id) { <tr><td>{{ line.accountCode }} · {{ line.accountName }}</td><td>{{ formatMoney(line.debit) }}</td><td>{{ formatMoney(line.credit) }}</td></tr> }</tbody></table></div>
+          </article>
+        }</div>
+      } @else if (!loading()) { <div class="admin-empty">Belum ada transaksi pada rentang tanggal ini.</div> }
+    </section>
+  } @else if (section() === 'receivables' || section() === 'payables') {
+    <section class="admin-section accounting-panel" aria-label="Piutang dan utang usaha">
+      @if (section() === 'receivables') {
+        <form class="accounting-form" (ngSubmit)="createReceivable()">
+          <app-form-field label="Pelanggan" forId="invoiceCustomer" [required]="true"><select id="invoiceCustomer" name="invoiceCustomer" required [ngModel]="receivableDraft().customerId" (ngModelChange)="updateReceivableDraft('customerId', $event)"><option value="" disabled>Pilih pelanggan</option>@for (party of parties(); track party.id) { <option [value]="party.id">{{ party.name }}</option> }</select></app-form-field>
+          <app-form-field label="Nomor tagihan" forId="invoiceReference" [required]="true"><input id="invoiceReference" name="invoiceReference" required maxlength="120" [ngModel]="receivableDraft().reference" (ngModelChange)="updateReceivableDraft('reference', $event)" /></app-form-field>
+          <app-form-field label="Keterangan" forId="invoiceDescription" [required]="true"><input id="invoiceDescription" name="invoiceDescription" required maxlength="300" [ngModel]="receivableDraft().description" (ngModelChange)="updateReceivableDraft('description', $event)" /></app-form-field>
+          <app-form-field label="Tanggal tagihan" forId="invoiceDate" [required]="true"><input id="invoiceDate" name="invoiceDate" type="date" required [ngModel]="receivableDraft().issueDate" (ngModelChange)="updateReceivableDraft('issueDate', $event)" /></app-form-field>
+          <app-form-field label="Jatuh tempo" forId="invoiceDue"><input id="invoiceDue" name="invoiceDue" type="date" [ngModel]="receivableDraft().dueDate" (ngModelChange)="updateReceivableDraft('dueDate', $event)" /></app-form-field>
+          <app-form-field label="Total tagihan" forId="invoiceTotal" [required]="true"><input id="invoiceTotal" name="invoiceTotal" type="number" min="0.01" step="0.01" required [ngModel]="receivableDraft().total" (ngModelChange)="updateReceivableDraft('total', $event)" /></app-form-field>
+          <app-form-field label="Pajak termasuk total" forId="invoiceTax"><input id="invoiceTax" name="invoiceTax" type="number" min="0" step="0.01" [ngModel]="receivableDraft().taxAmount" (ngModelChange)="updateReceivableDraft('taxAmount', $event)" /></app-form-field>
+          <app-button buttonClass="admin-primary-button" type="submit" [disabled]="saving()" [loading]="saving()">Buat tagihan</app-button>
+        </form>
+      } @else { <p class="accounting-note">Tagihan utang dibuat otomatis saat pembelian bahan baku dicatat.</p> }
+      @if (selectedOpenItemId()) {
+        <form class="accounting-form" (ngSubmit)="settleOpenItem()">
+          <app-form-field label="Tanggal pembayaran" forId="settlementDate" [required]="true"><input id="settlementDate" name="settlementDate" type="date" required [ngModel]="paymentDraft().paidAt" (ngModelChange)="updatePaymentDraft('paidAt', $event)" /></app-form-field>
+          <app-form-field label="Jumlah pembayaran" forId="settlementAmount" [required]="true"><input id="settlementAmount" name="settlementAmount" type="number" min="0.01" step="0.01" required [ngModel]="paymentDraft().amount" (ngModelChange)="updatePaymentDraft('amount', $event)" /></app-form-field>
+          <app-form-field label="Metode pembayaran" forId="settlementMethod"><select id="settlementMethod" name="settlementMethod" [ngModel]="paymentDraft().paymentMethod" (ngModelChange)="updatePaymentDraft('paymentMethod', $event)"><option value="cash">Tunai</option><option value="bank_transfer">Transfer bank</option><option value="card">Kartu</option></select></app-form-field>
+          <app-button buttonClass="admin-primary-button" type="submit" [disabled]="saving()" [loading]="saving()">Catat pembayaran</app-button>
+        </form>
+      }
+      @if (openItems().length) {
+        <div class="admin-table-scroll"><table class="admin-table"><thead><tr><th>PIHAK</th><th>REFERENSI</th><th>TANGGAL</th><th>JATUH TEMPO</th><th>TOTAL</th><th>TERBAYAR</th><th>SISA</th><th>STATUS</th><th></th></tr></thead><tbody>
+          @for (item of openItems(); track item.id) { <tr><td>{{ item.customerName || item.vendorName }}</td><td>{{ item.reference }} · {{ item.description }}</td><td>{{ item.issueDate | date: 'mediumDate' }}</td><td>{{ item.dueDate ? (item.dueDate | date: 'mediumDate') : '—' }}</td><td>{{ formatMoney(item.total) }}</td><td>{{ formatMoney(item.settledAmount) }}</td><td>{{ formatMoney(item.outstandingAmount) }}</td><td>{{ item.status }}</td><td>@if (item.status !== 'paid') { <button class="table-edit-button" type="button" (click)="selectOpenItem(item)">Bayar</button> }</td></tr> }
+        </tbody></table></div>
+      } @else if (!loading()) { <div class="admin-empty">Belum ada tagihan.</div> }
+    </section>
+  } @else if (section() === 'expenses') {
+    <section class="admin-section accounting-panel" aria-label="Beban operasional">
+      <form class="accounting-form" (ngSubmit)="createExpense()">
+        <app-form-field label="Tanggal" forId="expenseDate"><input id="expenseDate" name="expenseDate" type="date" [ngModel]="expenseDraft().entryDate" (ngModelChange)="updateExpenseDraft('entryDate', $event)" /></app-form-field>
+        <app-form-field label="Keterangan beban" forId="expenseDescription" [required]="true"><input id="expenseDescription" name="expenseDescription" required maxlength="500" [ngModel]="expenseDraft().description" (ngModelChange)="updateExpenseDraft('description', $event)" /></app-form-field>
+        <app-form-field label="Akun beban" forId="expenseAccount"><select id="expenseAccount" name="expenseAccount" [ngModel]="expenseDraft().accountId" (ngModelChange)="updateExpenseDraft('accountId', $event)"><option value="">Gunakan akun beban default</option>@for (account of accounts(); track account.id) { @if (account.active && account.type === 'expense') { <option [value]="account.id">{{ account.code }} · {{ account.name }}</option> } }</select></app-form-field>
+        <app-form-field label="Jumlah" forId="expenseAmount" [required]="true"><input id="expenseAmount" name="expenseAmount" type="number" min="0.01" step="0.01" required [ngModel]="expenseDraft().amount" (ngModelChange)="updateExpenseDraft('amount', $event)" /></app-form-field>
+        <app-form-field label="Dibayar melalui" forId="expenseMethod"><select id="expenseMethod" name="expenseMethod" [ngModel]="expenseDraft().paymentMethod" (ngModelChange)="updateExpenseDraft('paymentMethod', $event)"><option value="cash">Tunai</option><option value="bank_transfer">Transfer bank</option><option value="card">Kartu</option></select></app-form-field>
+        <app-button buttonClass="admin-primary-button" type="submit" [disabled]="saving()" [loading]="saving()">Posting beban</app-button>
+      </form>
+      <div class="accounting-journal-list">@for (journal of journals(); track journal.id) { <article class="accounting-journal-card"><header><div><strong>{{ journal.description }}</strong><small>{{ journal.entryDate | date: 'mediumDate' }}</small></div></header></article> }</div>
+    </section>
+  } @else if (section() === 'assets') {
+    <section class="admin-section accounting-panel" aria-label="Penyusutan aset tetap">
+      <div class="admin-table-scroll"><table class="admin-table"><thead><tr><th>ASET</th><th>HARGA PEROLEHAN</th><th>STATUS PENCATATAN</th><th>AKUMULASI PENYUSUTAN</th><th>NILAI BUKU</th><th>JADWAL</th></tr></thead><tbody>
+        @for (asset of assets(); track asset.id) { <tr><td>{{ asset.name }} {{ asset.assetTag ? '· ' + asset.assetTag : '' }}</td><td>{{ formatMoney(asset.purchaseCost) }}</td><td>{{ asset.capitalized ? 'Tercatat di buku besar' : 'Belum dikapitalisasi' }}</td><td>{{ asset.schedule ? formatMoney(asset.schedule.accumulatedDepreciation) : '—' }}</td><td>{{ asset.schedule ? formatMoney(asset.schedule.netBookValue) : '—' }}</td><td>{{ asset.schedule ? asset.schedule.usefulLifeMonths + ' bulan' : 'Belum diatur' }}</td></tr> }
+      </tbody></table></div>
+      <div class="accounting-settings-grid">
+        <app-form-field label="Pilih aset" forId="assetSelect"><select id="assetSelect" [ngModel]="assetDraft().equipmentId" (ngModelChange)="selectAsset($event)"><option value="">Pilih aset</option>@for (asset of assets(); track asset.id) { @if (asset.status !== 'disposed' && asset.purchaseDate) { <option [value]="asset.id">{{ asset.name }} · {{ asset.purchaseDate }}</option> } }</select></app-form-field>
+        @if (selectedAsset(); as selected) {
+          @if (!selected.capitalized) {
+            <app-form-field label="Tanggal perolehan" forId="assetAcquisitionDate"><input id="assetAcquisitionDate" type="date" [ngModel]="assetDraft().entryDate" (ngModelChange)="updateAssetDraft('entryDate', $event)" /></app-form-field>
+            <app-form-field label="Dibayar melalui" forId="assetAcquisitionMethod"><select id="assetAcquisitionMethod" [ngModel]="assetDraft().paymentMethod" (ngModelChange)="updateAssetDraft('paymentMethod', $event)"><option value="cash">Tunai</option><option value="bank_transfer">Transfer bank</option><option value="card">Kartu</option></select></app-form-field>
+            <app-button buttonClass="admin-primary-button" [disabled]="saving()" (click)="capitalizeAsset()">Catat perolehan</app-button>
+          }
+        }
+        <app-form-field label="Nilai residu" forId="assetResidual"><input id="assetResidual" type="number" min="0" step="0.01" [ngModel]="assetDraft().residualValue" (ngModelChange)="updateAssetDraft('residualValue', $event)" /></app-form-field>
+        <app-form-field label="Umur manfaat (bulan)" forId="assetLife"><input id="assetLife" type="number" min="1" step="1" [ngModel]="assetDraft().usefulLifeMonths" (ngModelChange)="updateAssetDraft('usefulLifeMonths', +$event)" /></app-form-field>
+        <app-form-field label="Mulai penyusutan" forId="assetStart"><input id="assetStart" type="date" [ngModel]="assetDraft().startDate" (ngModelChange)="updateAssetDraft('startDate', $event)" /></app-form-field>
+        <app-button buttonClass="admin-primary-button" [disabled]="saving() || !selectedAsset()?.capitalized" (click)="configureAsset()">Simpan jadwal</app-button>
+        <app-form-field label="Periode posting" forId="depreciationMonth"><input id="depreciationMonth" type="month" [ngModel]="assetDraft().periodMonth" (ngModelChange)="updateAssetDraft('periodMonth', $event)" /></app-form-field>
+        <app-button buttonClass="admin-primary-button" [disabled]="saving() || !selectedAsset()?.schedule" (click)="postDepreciation()">Posting penyusutan</app-button>
+      </div>
+      <p class="accounting-note">Catat perolehan aset ke akun aset tetap dengan mengkredit akun pembayaran yang dipilih. Penyusutan garis lurus harus diposting berurutan setiap bulan dan hanya tersedia setelah perolehan dicatat.</p>
+    </section>
+  } @else if (section() === 'settings') {
+    <section class="admin-section accounting-panel" aria-label="Pengaturan akuntansi">
+      @if (settings(); as mapping) {
+        <div class="accounting-settings-grid">
+          @for (field of accountMappingFields; track field.key) {
+            <app-form-field [label]="field.label" [forId]="'mapping-' + field.key">
+              <select [id]="'mapping-' + field.key" [name]="'mapping-' + field.key" [ngModel]="mapping[field.key]" (ngModelChange)="updateMapping(field.key, $event)">
+                @for (account of accountsForMapping(field.key); track account.id) {
+                  <option [value]="account.code">{{ account.code }} · {{ account.name }}</option>
+                }
+              </select>
+            </app-form-field>
+          }
+          <app-form-field label="Pembayaran tunai" forId="payment-cash">
+            <select id="payment-cash" [ngModel]="mapping.paymentMethods.cash" (ngModelChange)="updatePaymentMethod('cash', $event)">
+              @for (account of accountsForMapping('paymentMethods'); track account.id) { <option [value]="account.code">{{ account.code }} · {{ account.name }}</option> }
+            </select>
+          </app-form-field>
+          <app-form-field label="Transfer bank" forId="payment-transfer">
+            <select id="payment-transfer" [ngModel]="mapping.paymentMethods.bank_transfer" (ngModelChange)="updatePaymentMethod('bank_transfer', $event)">
+              @for (account of accountsForMapping('paymentMethods'); track account.id) { <option [value]="account.code">{{ account.code }} · {{ account.name }}</option> }
+            </select>
+          </app-form-field>
+          <app-form-field label="Kartu" forId="payment-card">
+            <select id="payment-card" [ngModel]="mapping.paymentMethods.card" (ngModelChange)="updatePaymentMethod('card', $event)">
+              @for (account of accountsForMapping('paymentMethods'); track account.id) { <option [value]="account.code">{{ account.code }} · {{ account.name }}</option> }
+            </select>
+          </app-form-field>
+          <app-form-field label="Tarif pajak POS (%)" forId="accounting-tax-rate">
+            <input id="accounting-tax-rate" type="number" min="0" max="100" step="0.01" [ngModel]="mapping.taxRate" (ngModelChange)="updateTaxRate($event)" />
+          </app-form-field>
+        </div>
+        <p class="accounting-note">Pemetaan akun dipakai otomatis oleh POS, pembelian, write-off stok, pembayaran tagihan, serta penyusutan. Tarif pajak di sini menjadi tarif resmi POS.</p>
+        <app-button buttonClass="admin-primary-button" [disabled]="saving()" [loading]="saving()" (click)="saveSettings()">Simpan pengaturan</app-button>
+      } @else if (loading()) { <div class="admin-empty">Memuat pengaturan...</div> }
+    </section>
+  } @else if (section() === 'close') {
+    <section class="admin-section accounting-panel" aria-label="Tutup buku">
+      <form class="accounting-toolbar" (ngSubmit)="closePeriod()">
+        <app-form-field label="Periode mulai" forId="closeStart" [required]="true"><input id="closeStart" name="closeStart" type="date" required [ngModel]="closeStartDate()" (ngModelChange)="closeStartDate.set($event)" /></app-form-field>
+        <app-form-field label="Periode akhir" forId="closeEnd" [required]="true"><input id="closeEnd" name="closeEnd" type="date" required [ngModel]="closeEndDate()" (ngModelChange)="closeEndDate.set($event)" /></app-form-field>
+        <app-button buttonClass="admin-primary-button" type="submit" [disabled]="saving()" [loading]="saving()">Tutup periode</app-button>
+      </form>
+      <p class="accounting-note">Periode yang ditutup tidak dapat dibuka kembali melalui aplikasi. Pastikan seluruh transaksi sudah dicatat.</p>
+      @if (periods().length) {
+        <div class="admin-table-scroll"><table class="admin-table"><thead><tr><th>MULAI</th><th>AKHIR</th><th>STATUS</th><th>DITUTUP PADA</th></tr></thead><tbody>
+          @for (period of periods(); track period.id) { <tr><td>{{ period.startDate | date: 'mediumDate' }}</td><td>{{ period.endDate | date: 'mediumDate' }}</td><td>Ditutup</td><td>{{ period.closedAt | date: 'medium' }}</td></tr> }
+        </tbody></table></div>
+      } @else if (!loading()) { <div class="admin-empty">Belum ada periode yang ditutup.</div> }
+    </section>
+  } @else {
+    <section class="admin-section accounting-panel" aria-label="Laporan akuntansi">
+      <div class="accounting-toolbar">
+        @if (section() === 'reports') {
+          <app-form-field label="Jenis laporan" forId="reportType">
+            <select id="reportType" [ngModel]="selectedReport()" (ngModelChange)="selectReport($event)">
+              <option value="income-statement">Laba Rugi</option><option value="balance-sheet">Neraca</option><option value="cash-flow">Arus Kas</option><option value="general-ledger">Buku Besar</option><option value="trial-balance">Neraca Saldo</option><option value="sales">Penjualan</option><option value="purchases">Pembelian</option><option value="inventory">Persediaan</option><option value="receivables">Piutang Usaha</option><option value="payables">Utang Usaha</option><option value="tax">Pajak</option>
+            </select>
+          </app-form-field>
+        }
+        <app-form-field label="Dari tanggal" forId="reportFrom"><input id="reportFrom" type="date" [ngModel]="fromDate()" (ngModelChange)="fromDate.set($event)" /></app-form-field>
+        <app-form-field label="Sampai tanggal" forId="reportTo"><input id="reportTo" type="date" [ngModel]="toDate()" (ngModelChange)="toDate.set($event)" /></app-form-field>
+        <app-button buttonClass="admin-primary-button" [disabled]="loading()" [loading]="loading()" (click)="loadReport()">Tampilkan laporan</app-button>
+      </div>
+      @if (loading()) {
+        <div class="admin-empty">Memuat laporan...</div>
+      } @else if (report(); as result) {
+        @if (reportRows().length) {
+          @if (result['revenue'] !== undefined || result['totalValue'] !== undefined || result['netCashFlow'] !== undefined || result['assets'] !== undefined) {
+            <div class="accounting-metrics accounting-report-metrics">
+              @for (key of ['revenue', 'expenses', 'netProfit', 'assets', 'liabilities', 'equity', 'netIncome', 'inflow', 'outflow', 'netCashFlow', 'totalValue', 'count']; track key) {
+                @if (result[key] !== undefined) { <article><span>{{ key }}</span><strong>{{ displayCell(result, key) }}</strong></article> }
+              }
+            </div>
+          }
+          <div class="admin-table-scroll">
+            <table class="admin-table accounting-report-table">
+              <thead><tr>@for (column of reportColumns(); track column) { <th>{{ column | uppercase }}</th> }</tr></thead>
+              <tbody>@for (row of reportRows(); track $index) { <tr>@for (column of reportColumns(); track column) { <td>{{ displayCell(row, column) }}</td> }</tr> }</tbody>
+            </table>
+          </div>
+        } @else if (result['revenue'] !== undefined || result['totalValue'] !== undefined || result['netCashFlow'] !== undefined || result['assets'] !== undefined) {
+          <div class="accounting-metrics accounting-report-metrics">
+            @for (key of ['revenue', 'expenses', 'netProfit', 'assets', 'liabilities', 'equity', 'netIncome', 'inflow', 'outflow', 'netCashFlow', 'totalValue', 'count']; track key) {
+              @if (result[key] !== undefined) { <article><span>{{ key }}</span><strong>{{ displayCell(result, key) }}</strong></article> }
+            }
+          </div>
+        } @else { <div class="admin-empty">Belum ada data untuk laporan ini pada periode terpilih.</div> }
+      }
+    </section>
+  }
+</app-admin-shell>

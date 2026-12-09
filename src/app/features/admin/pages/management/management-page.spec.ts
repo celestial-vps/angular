@@ -59,24 +59,28 @@ describe('ManagementPage', () => {
         id: '550e8400-e29b-41d4-a716-446655440001',
         code: 'admin',
         name: 'Administrator',
+        permissions: [],
         active: true,
       },
       {
         id: '550e8400-e29b-41d4-a716-446655440002',
         code: 'kasir',
         name: 'Kasir',
+        permissions: [],
         active: true,
       },
       {
         id: '550e8400-e29b-41d4-a716-446655440003',
         code: 'salesman',
         name: 'Salesman',
+        permissions: [],
         active: true,
       },
       {
         id: '550e8400-e29b-41d4-a716-446655440004',
         code: 'customer',
         name: 'Customer',
+        permissions: [],
         active: true,
       },
     ]);
@@ -105,6 +109,18 @@ describe('ManagementPage', () => {
           pagination: { page: 1, limit: 5, total: users.length, pages: Math.ceil(users.length / 5) },
         });
       }
+      http.expectOne('/api/v1/branches').flush([
+        {
+          id: '550e8400-e29b-41d4-a716-446655440030',
+          code: 'MAIN',
+          name: 'Cabang Utama',
+          address: null,
+          phone: null,
+          timezone: 'Asia/Jakarta',
+          active: true,
+          warehouses: [],
+        },
+      ]);
     }
     fixture.detectChanges();
     return { fixture, element: fixture.nativeElement as HTMLElement };
@@ -180,6 +196,7 @@ describe('ManagementPage', () => {
       employeeCode: null,
       territory: null,
       commissionRate: null,
+      branchIds: ['550e8400-e29b-41d4-a716-446655440030'],
     });
     request.flush({
       message: 'Success',
@@ -219,7 +236,7 @@ describe('ManagementPage', () => {
     expect(request.request.body).toEqual({ name: 'Kasir Toko' });
     request.flush({
       message: 'Success',
-      data: { id: roleId, code: 'kasir', name: 'Kasir Toko', active: true },
+      data: { id: roleId, code: 'kasir', name: 'Kasir Toko', permissions: [], active: true },
     });
     fixture.detectChanges();
 
@@ -238,11 +255,17 @@ describe('ManagementPage', () => {
     fixture.detectChanges();
 
     const request = http.expectOne({ method: 'POST', url: '/api/v1/user-roles' });
-    expect(request.request.body).toEqual({ code: 'gudang', name: 'Petugas Gudang', active: true });
+    expect(request.request.body).toEqual({
+      code: 'gudang',
+      name: 'Petugas Gudang',
+      permissions: [],
+      active: true,
+    });
     request.flush({
       id: '550e8400-e29b-41d4-a716-446655440019',
       code: 'gudang',
       name: 'Petugas Gudang',
+      permissions: [],
       active: true,
     });
     fixture.detectChanges();
@@ -251,6 +274,43 @@ describe('ManagementPage', () => {
     expect(element.textContent).toContain('Role Petugas Gudang berhasil ditambahkan.');
     expect(element.querySelector<HTMLInputElement>('#roleCode')?.value).toBe('');
     expect(element.querySelector<HTMLInputElement>('#roleName')?.value).toBe('');
+  });
+
+  it('saves task permissions for a role and keeps administrator access implicit', () => {
+    const { fixture, element } = render('roles');
+    const roleRow = element.querySelector<HTMLElement>(
+      '#role-name-550e8400-e29b-41d4-a716-446655440002',
+    )?.closest('tr');
+    const reportPermission = roleRow?.querySelector<HTMLInputElement>('input[type="checkbox"]');
+    expect(reportPermission).not.toBeNull();
+    reportPermission!.click();
+    fixture.detectChanges();
+
+    roleRow?.querySelector<HTMLButtonElement>('.role-permission-list button')?.click();
+    fixture.detectChanges();
+    const request = http.expectOne({
+      method: 'PATCH',
+      url: '/api/v1/user-roles/550e8400-e29b-41d4-a716-446655440002',
+    });
+    expect(request.request.body).toEqual({ permissions: ['inventory.approvals.view'] });
+    request.flush({
+      message: 'Success',
+      data: {
+        id: '550e8400-e29b-41d4-a716-446655440002',
+        code: 'kasir',
+        name: 'Kasir',
+        permissions: ['inventory.approvals.view'],
+        active: true,
+      },
+    });
+    fixture.detectChanges();
+
+    const adminRow = element.querySelector<HTMLElement>(
+      '#role-name-550e8400-e29b-41d4-a716-446655440001',
+    )?.closest('tr');
+    expect(adminRow?.querySelector('.role-full-access')?.textContent).toContain('Akses penuh');
+    expect(adminRow?.querySelector('input[type="checkbox"]')).toBeNull();
+    expect(element.textContent).toContain('Hak akses role Kasir berhasil diperbarui.');
   });
 
   it('creates a new user without retaining the password in the submitted user list', async () => {
@@ -271,6 +331,7 @@ describe('ManagementPage', () => {
       email: 'sari@example.test',
       password: 'password-minimum-12',
       role: 'kasir',
+      branchIds: ['550e8400-e29b-41d4-a716-446655440030'],
     });
     request.flush({
       message: 'Success',

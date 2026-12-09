@@ -1,0 +1,28 @@
+.contract-line {
+  display: grid;
+  grid-template-columns: minmax(130px, 0.7fr) minmax(220px, 2fr) minmax(140px, 1fr) auto;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.contract-line select,
+.contract-line input {
+  min-width: 0;
+  padding: 9px 10px;
+  border: 1px solid #dfe0e8;
+  border-radius: 7px;
+  background: #fff;
+  font: inherit;
+}
+
+.contract-renewal-warning {
+  display: block;
+  color: #a45b00;
+  font-weight: 600;
+}
+
+@media (max-width: 720px) {
+  .contract-line {
+    grid-template-columns: 1fr;
+  }
+}

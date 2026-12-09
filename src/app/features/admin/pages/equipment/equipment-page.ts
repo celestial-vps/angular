@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, inject, OnInit, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
+import { SpreadsheetImport, SpreadsheetImportColumn } from '../../../../shared/ui/spreadsheet-import/spreadsheet-import';
 import { AuthService } from '../../../../core/auth/auth.service';
 import { EQUIPMENT_REPOSITORY } from '../../application/equipment-repository.token';
 import { Equipment } from '../../domain/models/equipment.models';
@@ -16,6 +17,8 @@ import { UiSortHeader } from '../../../../shared/ui/sort-header/ui-sort-header';
 import { UiSpinner } from '../../../../shared/ui/spinner/ui-spinner';
 import { apiErrorMessage } from '../../../../shared/utils/api-error-message';
 import { formatMoney } from '../../../../shared/utils/format-money';
+import { importSpreadsheetRows } from '../../../../shared/utils/spreadsheet-import';
+import { SpreadsheetRecord } from '../../../../shared/utils/spreadsheet';
 
 interface EquipmentDraft extends Omit<Equipment, 'id' | 'purchaseCost'> {
   purchaseCost: number | null;
@@ -45,6 +48,21 @@ const emptyDraft = (): EquipmentDraft => ({
   active: true,
 });
 
+const equipmentImportColumns: SpreadsheetImportColumn[] = [
+  { key: 'name', label: 'Nama Peralatan', required: true },
+  { key: 'category', label: 'Kategori', required: true },
+  { key: 'purchaseDate', label: 'Tanggal Pembelian', required: true, type: 'date' },
+  { key: 'purchaseCost', label: 'Nilai Perolehan', required: true, type: 'number' },
+  { key: 'serialNumber', label: 'Nomor Seri' },
+  { key: 'assetTag', label: 'Tag Aset' },
+  { key: 'manufacturer', label: 'Pabrikan' },
+  { key: 'model', label: 'Model' },
+  { key: 'warrantyUntil', label: 'Garansi Sampai', type: 'date' },
+  { key: 'location', label: 'Lokasi' },
+  { key: 'notes', label: 'Catatan' },
+  { key: 'status', label: 'Status' },
+];
+
 @Component({
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
@@ -58,6 +76,7 @@ const emptyDraft = (): EquipmentDraft => ({
     UiPagination,
     UiSearchField,
     UiSortHeader,
+    SpreadsheetImport,
     UiSpinner,
   ],
   selector: 'app-equipment-page',
@@ -83,6 +102,8 @@ export class EquipmentPage implements OnInit {
   protected readonly deactivatingId = signal<string | null>(null);
   protected readonly errorMessage = signal('');
   protected readonly successMessage = signal('');
+  protected readonly importing = signal(false);
+  protected readonly importColumns = equipmentImportColumns;
 
   ngOnInit(): void {
     this.load();
@@ -177,6 +198,51 @@ export class EquipmentPage implements OnInit {
     });
   }
 
+  protected importEquipment(rows: SpreadsheetRecord[]): void {
+    this.importing.set(true);
+    this.errorMessage.set('');
+    this.successMessage.set('');
+    importSpreadsheetRows(rows, (row) => {
+      const cost = Number(row['purchaseCost']);
+      if (!Number.isFinite(cost) || cost < 0) throw new Error('Nilai perolehan harus angka nol atau lebih.');
+      const status = String(row['status'] ?? '').trim() || 'active';
+      if (!isEquipmentStatus(status)) {
+        throw new Error('Status harus active, maintenance, atau disposed.');
+      }
+      return this.equipmentRepository.createEquipment({
+        name: String(row['name'] ?? '').trim(),
+        category: String(row['category'] ?? '').trim(),
+        serialNumber: optionalText(row['serialNumber']),
+        assetTag: optionalText(row['assetTag']),
+        manufacturer: optionalText(row['manufacturer']),
+        model: optionalText(row['model']),
+        purchaseDate: String(row['purchaseDate']),
+        purchaseCost: cost,
+        warrantyUntil: optionalText(row['warrantyUntil']),
+        lastMaintenanceDate: null,
+        nextMaintenanceDate: null,
+        location: optionalText(row['location']),
+        status,
+        notes: optionalText(row['notes']),
+        active: status !== 'disposed',
+      });
+    }).subscribe({
+      next: (result) => {
+        this.importing.set(false);
+        this.load();
+        if (result.failed) {
+          this.errorMessage.set(`Impor peralatan selesai: ${result.created} berhasil, ${result.failed} gagal. ${result.failures.slice(0, 3).join(' ')}`);
+        } else {
+          this.successMessage.set(`${result.created} peralatan berhasil diimpor.`);
+        }
+      },
+      error: (error: unknown) => {
+        this.importing.set(false);
+        this.fail(error, 'Impor peralatan gagal.');
+      },
+    });
+  }
+
   protected edit(item: Equipment): void {
     this.editingId.set(item.id);
     this.draft.set({
@@ -239,4 +305,13 @@ export class EquipmentPage implements OnInit {
     this.loading.set(false);
     this.saving.set(false);
   }
+}
+
+function optionalText(value: unknown): string | null {
+  const text = String(value ?? '').trim();
+  return text || null;
+}
+
+function isEquipmentStatus(value: string): value is Equipment['status'] {
+  return ['active', 'maintenance', 'disposed'].includes(value);
 }

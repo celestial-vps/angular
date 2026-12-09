@@ -12,6 +12,36 @@
   gap: 8px;
 }
 
+.offline-stocktake-queue {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px 16px;
+  padding: 12px 14px;
+  border: 1px solid #dfe0e8;
+  border-radius: 8px;
+  background: #f8f8fb;
+}
+
+.offline-stocktake-queue h2,
+.offline-stocktake-queue p {
+  margin: 0;
+}
+
+.offline-stocktake-queue p,
+.queue-error {
+  display: block;
+  margin-top: 5px;
+  color: #77788a;
+  font-size: 12px;
+}
+
+.queue-error {
+  flex-basis: 100%;
+  color: #a33b2f;
+}
+
 .workflow-tabs {
   padding-bottom: 12px;
   border-bottom: 1px solid #ececf2;
@@ -49,6 +79,32 @@
   margin: 0;
   color: #303144;
   font-size: 17px;
+}
+
+.workflow-form p {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: #77788a;
+  font-size: 13px;
+}
+
+.workflow-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 12px;
+}
+
+.workflow-summary-grid > div {
+  display: grid;
+  gap: 5px;
+  padding: 14px;
+  border: 1px solid #ececf2;
+  border-radius: 10px;
+  background: #fff;
+}
+
+.workflow-summary-grid small {
+  color: #77788a;
 }
 
 .workflow-table-scroll {

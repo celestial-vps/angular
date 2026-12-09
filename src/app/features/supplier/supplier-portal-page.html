@@ -1,0 +1,143 @@
+<main class="supplier-portal">
+  <header class="supplier-header">
+    <div>
+      <p class="supplier-eyebrow">PORTAL SUPPLIER</p>
+      <h1>Pesanan Pembelian</h1>
+      <p>Konfirmasi PO, kirim ASN, dan berikan perkiraan kedatangan.</p>
+    </div>
+    <button type="button" class="supplier-logout" (click)="logout()">Keluar</button>
+  </header>
+
+  @if (errorMessage()) {
+    <div class="supplier-message supplier-error" role="alert">{{ errorMessage() }}</div>
+  }
+  @if (successMessage()) {
+    <div class="supplier-message supplier-success" role="status">{{ successMessage() }}</div>
+  }
+
+  @if (loading()) {
+    <p class="supplier-empty">Memuat pesanan pembelian…</p>
+  } @else if (orders().length) {
+    @for (order of orders(); track order.id) {
+      <section class="supplier-order">
+        <div class="supplier-order-header">
+          <div>
+            <p class="supplier-eyebrow">PURCHASE ORDER</p>
+            <h2>{{ order.id }}</h2>
+          </div>
+          <span class="supplier-status">{{ order.status }}</span>
+        </div>
+        <p class="supplier-order-meta">
+          Tanggal {{ order.orderDate | date: 'mediumDate' }}
+          @if (order.expectedDate) { · Diminta tiba {{ order.expectedDate | date: 'mediumDate' }} }
+        </p>
+        @if (order.notes) {
+          <p class="supplier-note">{{ order.notes }}</p>
+        }
+
+        <div class="supplier-table-scroll">
+          <table>
+            <thead>
+              <tr><th>BARANG</th><th>JUMLAH PO</th><th>DITERIMA</th><th>HARGA UNIT</th><th>JUMLAH ASN</th></tr>
+            </thead>
+            <tbody>
+              @for (line of order.items; track line.id) {
+                <tr>
+                  <td>
+                    <strong>{{ line.product?.name || line.rawMaterial?.name || 'Barang' }}</strong>
+                    <small>{{ line.product?.sku || line.rawMaterial?.sku }} · {{ line.product?.unit || line.rawMaterial?.unit }}</small>
+                  </td>
+                  <td>{{ line.orderedQuantity }}</td>
+                  <td>{{ line.receivedQuantity }}</td>
+                  <td>{{ formatMoney(line.unitCost) }}</td>
+                  <td>
+                    @if (!order.supplierResponse) {
+                      <input
+                        type="number"
+                        min="0"
+                        [max]="+line.orderedQuantity - +line.receivedQuantity"
+                        step="0.001"
+                        [name]="'asn-' + order.id + '-' + line.id"
+                        [ngModel]="draftFor(order.id).quantities[line.id] || ''"
+                        (ngModelChange)="updateAsnQuantity(order.id, line.id, $event)"
+                        [attr.aria-label]="'Jumlah ASN ' + (line.product?.name || line.rawMaterial?.name || 'barang')"
+                      />
+                    } @else if (order.status === 'received') {
+                      <div class="supplier-response">PO ini sudah selesai diterima.</div>
+                    } @else {
+                      {{ asnQuantityFor(order, line.id) }}
+                    }
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+
+        @if (order.supplierResponse; as response) {
+          <div class="supplier-response">
+            <strong>Respons dikirim: {{ response.status }}</strong>
+            @if (response.expectedArrivalDate) { <span> · Perkiraan tiba {{ response.expectedArrivalDate | date: 'mediumDate' }}</span> }
+            @if (response.asnNumber) { <span> · ASN {{ response.asnNumber }}</span> }
+            @if (response.note) { <p>{{ response.note }}</p> }
+          </div>
+        } @else {
+          <form class="supplier-response-form" (ngSubmit)="submitResponse(order)">
+            <label>
+              Respons PO
+              <select
+                [name]="'status-' + order.id"
+                [ngModel]="draftFor(order.id).status"
+                (ngModelChange)="setResponseStatus(order.id, $event)"
+              >
+                <option value="accepted">Terima PO</option>
+                <option value="rejected">Tolak PO</option>
+              </select>
+            </label>
+            @if (draftFor(order.id).status === 'accepted') {
+              <label>
+                Perkiraan tanggal kedatangan
+                <input
+                  type="date"
+                  [name]="'arrival-' + order.id"
+                  [ngModel]="draftFor(order.id).expectedArrivalDate"
+                  (ngModelChange)="updateDraft(order.id, { expectedArrivalDate: $event })"
+                />
+              </label>
+              <label>
+                Nomor ASN (opsional)
+                <input
+                  [name]="'asn-number-' + order.id"
+                  maxlength="120"
+                  [ngModel]="draftFor(order.id).asnNumber"
+                  (ngModelChange)="updateDraft(order.id, { asnNumber: $event })"
+                />
+              </label>
+            }
+            <label class="supplier-note-field">
+              Catatan {{ draftFor(order.id).status === 'rejected' ? '(wajib)' : '(opsional)' }}
+              <textarea
+                [name]="'note-' + order.id"
+                maxlength="1000"
+                [ngModel]="draftFor(order.id).note"
+                (ngModelChange)="updateDraft(order.id, { note: $event })"
+              ></textarea>
+            </label>
+            <button type="submit" [disabled]="savingId() === order.id">
+              {{ savingId() === order.id ? 'Mengirim…' : 'Kirim respons' }}
+            </button>
+          </form>
+        }
+      </section>
+    }
+    <div class="supplier-pagination">
+      <span class="supplier-result-count">{{ total() }} PO · Halaman {{ page() }} dari {{ pageCount() }}</span>
+      <div>
+        <button type="button" [disabled]="page() <= 1" (click)="changePage(page() - 1)">Sebelumnya</button>
+        <button type="button" [disabled]="page() >= pageCount()" (click)="changePage(page() + 1)">Berikutnya</button>
+      </div>
+    </div>
+  } @else {
+    <p class="supplier-empty">Belum ada PO yang perlu direspons.</p>
+  }
+</main>

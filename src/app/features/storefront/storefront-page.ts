@@ -1,0 +1,218 @@
+import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, OnInit, signal } from '@angular/core';
+import { FormsModule } from '@angular/forms';
+import { RouterLink } from '@angular/router';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { interval, switchMap, take, takeWhile } from 'rxjs';
+import { AuthService } from '../../core/auth/auth.service';
+import { InventoryApiService } from '../../core/data-access/inventory-api.service';
+import { PosApiService } from '../../core/data-access/pos-api.service';
+import { CustomerAccountProfile } from '../../shared/models/identity.models';
+import { InventoryWarehouse } from '../admin/domain/models/inventory.models';
+import { CheckoutRequest, Product, Sale } from '../../shared/models/pos.models';
+import { apiErrorMessage } from '../../shared/utils/api-error-message';
+import { StoreReorderHandoffService } from './store-reorder-handoff.service';
+
+interface CartLine {
+  product: Product;
+  quantity: number;
+}
+
+@Component({
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [FormsModule, RouterLink],
+  selector: 'app-storefront-page',
+  styleUrl: './storefront.scss',
+  templateUrl: './storefront-page.html',
+})
+export class StorefrontPage implements OnInit {
+  protected readonly auth = inject(AuthService);
+  private readonly api = inject(PosApiService);
+  private readonly inventoryApi = inject(InventoryApiService);
+  private readonly reorderHandoff = inject(StoreReorderHandoffService);
+  private readonly destroyRef = inject(DestroyRef);
+
+  protected readonly products = signal<Product[]>([]);
+  protected readonly cart = signal<CartLine[]>([]);
+  protected readonly warehouses = signal<InventoryWarehouse[]>([]);
+  protected readonly profile = signal<CustomerAccountProfile | null>(null);
+  protected readonly currentSale = signal<Sale | null>(null);
+  protected readonly search = signal('');
+  protected readonly fulfillmentType = signal<'pickup' | 'delivery'>('pickup');
+  protected readonly paymentMethod = signal<'bank_transfer' | 'card'>('bank_transfer');
+  protected readonly recipientName = signal('');
+  protected readonly deliveryAddress = signal('');
+  protected readonly pickupLocation = signal('');
+  protected readonly selectedWarehouseId = signal('');
+  protected readonly loading = signal(true);
+  protected readonly submitting = signal(false);
+  protected readonly errorMessage = signal('');
+  protected readonly successMessage = signal('');
+  protected readonly isCustomer = computed(() => this.auth.user()?.role === 'customer');
+  protected readonly filteredProducts = computed(() => {
+    const term = this.search().trim().toLowerCase();
+    return this.products().filter((product) =>
+      !term || `${product.name} ${product.sku} ${product.category}`.toLowerCase().includes(term),
+    );
+  });
+  protected readonly total = computed(() =>
+    this.cart().reduce((sum, line) => sum + line.product.salePrice * line.quantity, 0),
+  );
+  protected readonly selectedWarehouse = computed(() =>
+    this.warehouses().find((warehouse) => warehouse.id === this.selectedWarehouseId()) ?? null,
+  );
+
+  ngOnInit(): void {
+    this.api.getProducts({ page: 1, limit: 100 }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (page) => {
+        const products = page.data.filter((product) => product.active);
+        this.products.set(products);
+        this.restoreReorder(products);
+        this.loading.set(false);
+      },
+      error: (error: unknown) => {
+        this.errorMessage.set(apiErrorMessage(error, 'Katalog tidak dapat dimuat.'));
+        this.loading.set(false);
+      },
+    });
+
+    if (this.isCustomer()) this.loadCustomerCheckoutData();
+  }
+
+  protected addToCart(product: Product): void {
+    this.cart.update((lines) => {
+      const current = lines.find((line) => line.product.id === product.id);
+      return current
+        ? lines.map((line) => line.product.id === product.id
+          ? { ...line, quantity: line.quantity + 1 }
+          : line)
+        : [...lines, { product, quantity: 1 }];
+    });
+    this.successMessage.set('');
+  }
+
+  protected changeQuantity(productId: string, quantity: number): void {
+    if (!Number.isInteger(quantity) || quantity < 1) {
+      this.cart.update((lines) => lines.filter((line) => line.product.id !== productId));
+      return;
+    }
+    this.cart.update((lines) => lines.map((line) =>
+      line.product.id === productId ? { ...line, quantity } : line,
+    ));
+  }
+
+  protected checkout(): void {
+    const warehouse = this.selectedWarehouse();
+    if (!this.isCustomer()) {
+      this.errorMessage.set('Masuk atau buat akun pelanggan sebelum membayar pesanan.');
+      return;
+    }
+    if (!warehouse) {
+      this.errorMessage.set('Tidak ada gudang aktif pada cabang akun Anda.');
+      return;
+    }
+    if (!this.cart().length) {
+      this.errorMessage.set('Tambahkan produk sebelum checkout.');
+      return;
+    }
+    const fulfillment = this.fulfillmentType();
+    const pickupLocation = this.pickupLocation().trim() || warehouse.name;
+    const recipientName = this.recipientName().trim() || this.profile()?.name || '';
+    const deliveryAddress = this.deliveryAddress().trim() || this.profile()?.address || '';
+    if (fulfillment === 'delivery' && (!recipientName || !deliveryAddress)) {
+      this.errorMessage.set('Nama penerima dan alamat pengiriman wajib diisi.');
+      return;
+    }
+
+    const request: CheckoutRequest = {
+      items: this.cart().map(({ product, quantity }) => ({ productId: product.id, quantity })),
+      warehouseId: warehouse.id,
+      discount: { type: 'amount', value: '0' },
+      taxRate: '0',
+      channel: 'online',
+      paymentMethod: this.paymentMethod(),
+      fulfillment: fulfillment === 'pickup'
+        ? { type: 'pickup', pickupLocation }
+        : { type: 'delivery', recipientName, address: deliveryAddress },
+    };
+
+    this.errorMessage.set('');
+    this.successMessage.set('');
+    this.submitting.set(true);
+    this.api.checkout(request).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (sale) => {
+        this.currentSale.set(sale);
+        this.cart.set([]);
+        this.successMessage.set(sale.status === 'done'
+          ? 'Pembayaran berhasil. Pesanan Anda telah dikonfirmasi.'
+          : 'Pesanan tercatat. Pembayaran akan diproses melalui tautan invoice.');
+        this.submitting.set(false);
+        if (sale.status === 'waiting') this.watchPayment(sale.id);
+      },
+      error: (error: unknown) => {
+        this.errorMessage.set(apiErrorMessage(error, 'Checkout gagal. Periksa stok dan coba kembali.'));
+        this.submitting.set(false);
+      },
+    });
+  }
+
+  protected formatMoney(value: number | string): string {
+    return new Intl.NumberFormat('id-ID', {
+      style: 'currency',
+      currency: 'IDR',
+      maximumFractionDigits: 0,
+    }).format(Number(value));
+  }
+
+  private loadCustomerCheckoutData(): void {
+    this.api.getMyCustomerProfile().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (profile) => {
+        this.profile.set(profile);
+        this.recipientName.set(profile.name);
+        this.deliveryAddress.set(profile.address ?? '');
+      },
+      error: (error: unknown) => this.errorMessage.set(apiErrorMessage(error, 'Profil pelanggan tidak dapat dimuat.')),
+    });
+    this.inventoryApi.getPosWarehouses().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (warehouses) => {
+        this.warehouses.set(warehouses);
+        const preferred = warehouses.find((warehouse) => warehouse.isPosDefault) ?? warehouses[0];
+        if (preferred) {
+          this.selectedWarehouseId.set(preferred.id);
+          this.pickupLocation.set(preferred.name);
+        }
+      },
+      error: (error: unknown) => this.errorMessage.set(apiErrorMessage(error, 'Pilihan gudang tidak dapat dimuat.')),
+    });
+  }
+
+  private restoreReorder(products: Product[]): void {
+    const requestedLines = this.reorderHandoff.consume();
+    if (!requestedLines) return;
+    const productById = new Map(products.map((product) => [product.id, product]));
+    const cart = requestedLines.flatMap((line) => {
+      const product = productById.get(line.productId);
+      return product ? [{ product, quantity: line.quantity }] : [];
+    });
+    this.cart.set(cart);
+    const unavailableCount = requestedLines.length - cart.length;
+    this.successMessage.set(unavailableCount
+      ? 'Produk tidak aktif dilewati. Keranjang hanya memuat produk yang masih tersedia.'
+      : 'Pesanan sebelumnya dimasukkan ke keranjang. Harga dan stok akan diperiksa saat checkout.');
+  }
+
+  private watchPayment(saleId: string): void {
+    interval(4000).pipe(
+      take(120),
+      switchMap(() => this.api.getSale(saleId)),
+      takeWhile((sale) => sale.status === 'waiting', true),
+      takeUntilDestroyed(this.destroyRef),
+    ).subscribe({
+      next: (sale) => {
+        this.currentSale.set(sale);
+        if (sale.status === 'done') this.successMessage.set('Pembayaran berhasil. Pesanan Anda telah dikonfirmasi.');
+        if (sale.status === 'failed') this.errorMessage.set(sale.failureReason || 'Pembayaran gagal atau invoice kedaluwarsa.');
+      },
+      error: (error: unknown) => this.errorMessage.set(apiErrorMessage(error, 'Status pembayaran tidak dapat diperbarui.')),
+    });
+  }
+}

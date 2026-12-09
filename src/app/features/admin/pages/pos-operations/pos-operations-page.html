@@ -1,6 +1,6 @@
 <app-admin-shell
   [title]="title()"
-  description="Shift, promosi, settlement manual, antrean offline, dan performa kanal POS."
+  description="Shift, promosi, settlement, sengketa pembayaran, antrean offline, dan performa kanal POS."
   eyebrow="OPERASI POS"
   [errorMessage]="errorMessage()"
   [successMessage]="successMessage()"
@@ -49,20 +49,43 @@
         <form class="pos-form" (ngSubmit)="createPromotion()">
           <h2>Tambah promosi / kupon</h2>
           <label>Nama <input required maxlength="120" [ngModel]="promotionDraft().name" name="promotionName" (ngModelChange)="updatePromotion('name', $event)" /></label>
-          <label>Kode kupon (opsional) <input maxlength="40" [ngModel]="promotionDraft().code" name="promotionCode" (ngModelChange)="updatePromotion('code', $event)" /></label>
+          @if (promotionDraft().promotionType !== 'bundle_amount') { <label>Kode kupon (opsional) <input maxlength="40" [ngModel]="promotionDraft().code" name="promotionCode" (ngModelChange)="updatePromotion('code', $event)" /></label> }
           <label>Jenis
-            <select [ngModel]="promotionDraft().promotionType" name="promotionType" (ngModelChange)="updatePromotion('promotionType', $event)">
-              <option value="percent">Diskon persen</option><option value="amount">Diskon nominal</option><option value="fixed_price">Harga khusus produk</option>
+            <select [ngModel]="promotionDraft().promotionType" name="promotionType" (ngModelChange)="updatePromotionType($event)">
+              <option value="percent">Diskon persen</option><option value="amount">Diskon nominal</option><option value="fixed_price">Harga khusus produk</option><option value="bundle_amount">Diskon bundle</option>
             </select>
           </label>
+          @if (promotionDraft().promotionType === 'fixed_price') {
           <label>Produk (wajib untuk harga khusus)
             <select [ngModel]="promotionDraft().productId" name="promotionProduct" (ngModelChange)="updatePromotion('productId', $event)">
               <option value="">Semua / tidak dibatasi</option>
               @for (product of products(); track product.id) { <option [value]="product.id">{{ product.sku }} · {{ product.name }}</option> }
             </select>
           </label>
-          <label>Nilai (harga Rp untuk harga khusus) <input required type="number" min="0" step="0.01" [ngModel]="promotionDraft().value" name="promotionValue" (ngModelChange)="updatePromotion('value', $event)" /></label>
+          }
+          @if (promotionDraft().promotionType === 'bundle_amount') {
+            <fieldset>
+              <legend>Komposisi bundle (diskon untuk setiap set lengkap)</legend>
+              @for (item of promotionDraft().bundleItems; track $index) {
+                <div class="pos-form">
+                  <label>Produk
+                    <select [ngModel]="item.productId" [name]="'bundleProduct' + $index" (ngModelChange)="updateBundleItem($index, 'productId', $event)">
+                      <option value="">Pilih produk</option>
+                      @for (product of products(); track product.id) { <option [value]="product.id">{{ product.sku }} · {{ product.name }}</option> }
+                    </select>
+                  </label>
+                  <label>Jumlah minimum
+                    <input type="number" min="1" step="1" [ngModel]="item.quantity" [name]="'bundleQuantity' + $index" (ngModelChange)="updateBundleItem($index, 'quantity', +$event)" />
+                  </label>
+                  @if (promotionDraft().bundleItems.length > 1) { <button type="button" class="admin-quiet-button" (click)="removeBundleItem($index)">Hapus produk</button> }
+                </div>
+              }
+              <button type="button" class="admin-quiet-button" (click)="addBundleItem()">Tambah produk bundle</button>
+            </fieldset>
+          }
+          <label>Nilai (diskon Rp per set bundle; harga Rp untuk harga khusus) <input required type="number" min="0" step="0.01" [ngModel]="promotionDraft().value" name="promotionValue" (ngModelChange)="updatePromotion('value', $event)" /></label>
           <label>Minimum belanja (Rp) <input type="number" min="0" step="0.01" [ngModel]="promotionDraft().minimumSubtotal" name="promotionMinimum" (ngModelChange)="updatePromotion('minimumSubtotal', $event)" /></label>
+          @if (promotionDraft().promotionType !== 'bundle_amount') { <label><input type="checkbox" [ngModel]="promotionDraft().stackable" name="promotionStackable" (ngModelChange)="updatePromotion('stackable', $event)" /> Boleh digabung dengan promosi lain</label> }
           <label>Mulai <input required type="datetime-local" [ngModel]="promotionDraft().startsAt" name="promotionStart" (ngModelChange)="updatePromotion('startsAt', $event)" /></label>
           <label>Berakhir <input required type="datetime-local" [ngModel]="promotionDraft().endsAt" name="promotionEnd" (ngModelChange)="updatePromotion('endsAt', $event)" /></label>
           <label>Batas penukaran <input type="number" min="1" [ngModel]="promotionDraft().maxRedemptions" name="promotionLimit" (ngModelChange)="updatePromotion('maxRedemptions', $event)" /></label>
@@ -72,8 +95,8 @@
           <table><thead><tr><th>NAMA / KODE</th><th>JENIS</th><th>PRODUK</th><th>PERIODE</th><th>TERPAKAI</th><th>STATUS</th></tr></thead>
             <tbody>@for (promotion of promotions(); track promotion.id) {
               <tr><td>{{ promotion.name }}<small>{{ promotion.code || 'Penawaran otomatis' }}</small></td>
-                <td>{{ promotion.promotionType }} · {{ promotion.value }}</td>
-                <td>{{ productName(promotion.productId) }}</td>
+                <td>{{ promotion.promotionType }} · {{ promotion.value }} · {{ promotion.stackable ? 'Bisa ditumpuk' : 'Eksklusif' }}</td>
+                <td>{{ promotionProductsLabel(promotion) }}</td>
                 <td>{{ promotion.startsAt | date:'short' }} – {{ promotion.endsAt | date:'short' }}</td>
                 <td>{{ promotion.redemptionCount }}{{ promotion.maxRedemptions ? ' / ' + promotion.maxRedemptions : '' }}</td>
                 <td>{{ promotion.active ? 'Aktif' : 'Nonaktif' }}</td></tr>
@@ -81,9 +104,98 @@
           </table>
         </div>
       </section>
+    } @else if (section() === 'gift-cards') {
+      <section class="pos-panel">
+        <form class="pos-form" (ngSubmit)="issueGiftCard()">
+          <h2>Terbitkan gift card</h2>
+          <label>Nilai (Rp)
+            <input required type="number" min="0.01" step="0.01" [ngModel]="giftCardDraft().amount" name="giftCardAmount" (ngModelChange)="updateGiftCard('amount', $event)" />
+          </label>
+          <label>Kedaluwarsa (opsional)
+            <input type="datetime-local" [ngModel]="giftCardDraft().expiresAt" name="giftCardExpiry" (ngModelChange)="updateGiftCard('expiresAt', $event)" />
+          </label>
+          <label>Metode pembayaran saat penerbitan
+            <select [ngModel]="giftCardDraft().paymentMethod" name="giftCardPaymentMethod" (ngModelChange)="setGiftCardPaymentMethod($event)">
+              <option value="cash">Tunai</option><option value="qris">QRIS</option><option value="edc">EDC</option>
+            </select>
+          </label>
+          @if (giftCardDraft().paymentMethod === 'qris' || giftCardDraft().paymentMethod === 'edc') {
+            <label><input type="checkbox" [ngModel]="giftCardDraft().paymentConfirmed" name="giftCardPaymentConfirmed" (ngModelChange)="updateGiftCard('paymentConfirmed', $event)" /> Saya sudah memverifikasi pembayaran berhasil</label>
+          }
+          <app-button buttonClass="admin-primary-button" type="submit" [disabled]="saving()">Terbitkan</app-button>
+        </form>
+        @if (issuedGiftCardCode()) {
+          <div class="pos-note"><strong>Kode gift card (tampilkan sekali):</strong><code>{{ issuedGiftCardCode() }}</code></div>
+        }
+        <div class="pos-table-wrap">
+          <table><thead><tr><th>AKHIR KODE</th><th>SALDO</th><th>KEDALUWARSA</th><th>STATUS</th><th>RIWAYAT</th></tr></thead>
+            <tbody>@for (card of giftCards(); track card.id) {
+              <tr><td>•••• {{ card.lastFour }}</td><td>{{ formatMoney(card.balance) }}</td>
+                <td>{{ card.expiresAt ? (card.expiresAt | date:'short') : 'Tidak kedaluwarsa' }}</td>
+                <td>{{ card.status }}</td><td><button type="button" class="admin-quiet-button" (click)="showGiftCardHistory(card)">Lihat</button></td></tr>
+            }</tbody>
+          </table>
+        </div>
+        @if (giftCardHistory(); as history) {
+          <div class="pos-table-wrap">
+            <h3>Riwayat kartu •••• {{ history.lastFour }}</h3>
+            <table><thead><tr><th>WAKTU</th><th>JENIS</th><th>NILAI</th><th>SALDO SESUDAH</th><th>TRANSAKSI</th></tr></thead>
+              <tbody>@for (entry of history.transactions || []; track entry.id) {
+                <tr><td>{{ entry.createdAt | date:'short' }}</td><td>{{ entry.transactionType }}</td>
+                  <td>{{ formatMoney(entry.amount) }}</td><td>{{ formatMoney(entry.balanceAfter) }}</td><td>{{ entry.saleId || 'Penerbitan' }}</td></tr>
+              }</tbody>
+            </table>
+          </div>
+        }
+      </section>
     } @else if (section() === 'settlements') {
       <section class="pos-panel">
         <div class="pos-note">Sinkronisasi Xendit mengambil transaksi sukses dan mencocokkannya berdasarkan ID sale (reference_id) atau ID invoice (product_id). Hasil SETTLED hanya berarti dana tercatat pada saldo Xendit; ini bukan konfirmasi payout ke rekening bank. Proses ini tidak mengubah status pembayaran POS.</div>
+        <form class="pos-form dispute-form" (ngSubmit)="createPaymentDispute()">
+          <h2>Catat sengketa atau chargeback</h2>
+          <label>ID transaksi POS (opsional) <input maxlength="36" [ngModel]="paymentDisputeDraft().saleId" name="disputeSaleId" (ngModelChange)="updatePaymentDispute('saleId', $event)" /></label>
+          <label>Referensi pembayaran <input required maxlength="160" [ngModel]="paymentDisputeDraft().paymentReference" name="disputePaymentReference" (ngModelChange)="updatePaymentDispute('paymentReference', $event)" /></label>
+          <label>Referensi provider / kasus <input maxlength="160" [ngModel]="paymentDisputeDraft().providerReference" name="disputeProviderReference" (ngModelChange)="updatePaymentDispute('providerReference', $event)" /></label>
+          <label>Metode pembayaran
+            <select [ngModel]="paymentDisputeDraft().paymentMethod" name="disputePaymentMethod" (ngModelChange)="updatePaymentDispute('paymentMethod', $event)">
+              <option value="qris">QRIS</option><option value="edc">EDC</option><option value="card">Kartu</option><option value="bank_transfer">Transfer bank</option><option value="other">Lainnya</option>
+            </select>
+          </label>
+          <label>Nominal sengketa (Rp) <input required type="number" min="0.01" step="0.01" [ngModel]="paymentDisputeDraft().amount" name="disputeAmount" (ngModelChange)="updatePaymentDispute('amount', $event)" /></label>
+          <label>Tenggat respons <input required type="date" [ngModel]="paymentDisputeDraft().responseDueAt" name="disputeDueAt" (ngModelChange)="updatePaymentDispute('responseDueAt', $event)" /></label>
+          <label>Alasan sengketa <textarea required rows="2" maxlength="500" [ngModel]="paymentDisputeDraft().reason" name="disputeReason" (ngModelChange)="updatePaymentDispute('reason', $event)"></textarea></label>
+          <label>Ringkasan bukti / referensi dokumen <textarea required rows="3" maxlength="2000" [ngModel]="paymentDisputeDraft().evidenceSummary" name="disputeEvidence" (ngModelChange)="updatePaymentDispute('evidenceSummary', $event)"></textarea></label>
+          <app-button buttonClass="admin-primary-button" type="submit" [disabled]="saving()">Simpan sengketa</app-button>
+        </form>
+        <section class="settlement-batch">
+          <h2>Sengketa pembayaran</h2>
+          @if (!paymentDisputes().length) { <p>Belum ada sengketa pembayaran.</p> }
+          <div class="pos-table-wrap"><table><thead><tr><th>TRANSAKSI / PROVIDER</th><th>METODE / NOMINAL</th><th>ALASAN / BUKTI</th><th>TENGGAT</th><th>STATUS / TINDAK LANJUT</th><th>RIWAYAT</th></tr></thead>
+            <tbody>@for (dispute of paymentDisputes(); track dispute.id) {
+              <tr>
+                <td>{{ dispute.paymentReference }}<small>{{ dispute.providerReference || dispute.saleId || '—' }}</small></td>
+                <td>{{ dispute.paymentMethod }}<small>{{ formatMoney(dispute.amount) }}</small></td>
+                <td>{{ dispute.reason }}<small>{{ dispute.evidenceSummary }}</small></td>
+                <td>{{ dispute.responseDueAt | date:'mediumDate' }}</td>
+                <td>
+                  <strong>{{ dispute.status | titlecase }}</strong>
+                  @if (nextPaymentDisputeStatuses(dispute.status).length) {
+                    <select [ngModel]="disputeStatusDrafts()[dispute.id]" [name]="'dispute-status-' + dispute.id" (ngModelChange)="updatePaymentDisputeStatus(dispute.id, $event)">
+                      @for (status of nextPaymentDisputeStatuses(dispute.status); track status) { <option [value]="status">{{ status | titlecase }}</option> }
+                    </select>
+                    @if (disputeStatusDrafts()[dispute.id] === 'won' || disputeStatusDrafts()[dispute.id] === 'lost' || disputeStatusDrafts()[dispute.id] === 'withdrawn') {
+                      <textarea rows="2" maxlength="1000" [attr.aria-label]="'Catatan penyelesaian ' + dispute.paymentReference" [name]="'dispute-resolution-' + dispute.id" [ngModel]="disputeResolutionDrafts()[dispute.id] || ''" (ngModelChange)="updatePaymentDisputeResolution(dispute.id, $event)"></textarea>
+                    }
+                    <app-button buttonClass="admin-secondary-button" [disabled]="saving()" (click)="changePaymentDisputeStatus(dispute)">Perbarui</app-button>
+                  } @else if (dispute.resolutionNote) { <small>{{ dispute.resolutionNote }}</small> }
+                </td>
+                <td><details><summary>{{ dispute.history.length }} catatan</summary>
+                  @for (event of dispute.history; track event.id) { <small>{{ event.createdAt | date:'short' }} · {{ event.previousStatus || 'baru' }} → {{ event.status }}<br />{{ event.note || '' }}</small> }
+                </details></td>
+              </tr>
+            }</tbody>
+          </table></div>
+        </section>
         <form class="pos-form xendit-sync-form" (ngSubmit)="syncXenditSettlements()">
           <h2>Sinkronkan transaksi Xendit</h2>
           <label>Dari <input required type="date" [ngModel]="xenditFrom()" name="xenditFrom" (ngModelChange)="xenditFrom.set($event)" /></label>
@@ -145,21 +257,78 @@
           <label>Ambang tier Platinum (poin)
             <input required type="number" min="1" step="1" [ngModel]="policyDraft().platinumTierPoints" name="platinumTierPoints" (ngModelChange)="updatePolicy('platinumTierPoints', $event)" />
           </label>
+          <label>Peringatan margin kotor minimum (%)
+            <input required type="number" min="0" max="100" step="0.01" [ngModel]="policyDraft().minimumMarginPercent" name="minimumMarginPercent" (ngModelChange)="updatePolicy('minimumMarginPercent', $event)" />
+          </label>
           <app-button buttonClass="admin-primary-button" type="submit" [disabled]="saving()">Simpan kebijakan</app-button>
         </form>
         @if (businessPolicy(); as policy) {
           <p>Terakhir diperbarui: {{ policy.updatedAt | date:'medium' }}</p>
         }
       </section>
+    } @else if (section() === 'loyalty-rewards') {
+      <section class="pos-panel">
+        <form class="pos-form" (ngSubmit)="createLoyaltyReward()">
+          <h2>Tambah reward loyalty</h2>
+          <label>Nama reward
+            <input required maxlength="120" [ngModel]="loyaltyRewardDraft().name" name="rewardName" (ngModelChange)="updateLoyaltyReward('name', $event)" />
+          </label>
+          <label>Deskripsi
+            <textarea maxlength="1000" [ngModel]="loyaltyRewardDraft().description" name="rewardDescription" (ngModelChange)="updateLoyaltyReward('description', $event)"></textarea>
+          </label>
+          <label>Biaya poin
+            <input required type="number" min="1" step="1" [ngModel]="loyaltyRewardDraft().pointsCost" name="rewardPoints" (ngModelChange)="updateLoyaltyReward('pointsCost', $event)" />
+          </label>
+          <label>Kuota
+            <input required type="number" min="1" step="1" [ngModel]="loyaltyRewardDraft().quota" name="rewardQuota" (ngModelChange)="updateLoyaltyReward('quota', $event)" />
+          </label>
+          <label>Mulai <input required type="date" [ngModel]="loyaltyRewardDraft().startsAt" name="rewardStart" (ngModelChange)="updateLoyaltyReward('startsAt', $event)" /></label>
+          <label>Berakhir (opsional) <input type="date" [ngModel]="loyaltyRewardDraft().expiresAt" name="rewardExpiry" (ngModelChange)="updateLoyaltyReward('expiresAt', $event)" /></label>
+          <app-button buttonClass="admin-primary-button" type="submit" [disabled]="saving()">Buat reward</app-button>
+        </form>
+        <h2>Katalog reward</h2>
+        <div class="pos-table-wrap"><table>
+          <thead><tr><th>REWARD</th><th>POIN</th><th>KUOTA</th><th>MASA BERLAKU</th><th>STATUS</th><th>AKSI</th></tr></thead>
+          <tbody>@for (reward of loyaltyRewards(); track reward.id) {
+            <tr>
+              <td>{{ reward.name }}<small>{{ reward.description || '—' }}</small></td>
+              <td>{{ reward.pointsCost }}</td>
+              <td>{{ reward.redemptionCount }} / {{ reward.quota }}</td>
+              <td>{{ reward.startsAt | date:'shortDate' }} – {{ reward.expiresAt ? (reward.expiresAt | date:'shortDate') : 'Tanpa batas akhir' }}</td>
+              <td>{{ reward.active ? 'Aktif' : 'Nonaktif' }}</td>
+              <td><app-button buttonClass="admin-secondary-button" [disabled]="saving()" (click)="toggleLoyaltyReward(reward)">{{ reward.active ? 'Nonaktifkan' : 'Aktifkan' }}</app-button></td>
+            </tr>
+          }</tbody>
+        </table></div>
+        <h2>Penukaran pelanggan</h2>
+        <div class="pos-table-wrap"><table>
+          <thead><tr><th>TANGGAL</th><th>PELANGGAN</th><th>REWARD</th><th>STATUS</th><th>AKSI</th></tr></thead>
+          <tbody>@for (redemption of loyaltyRedemptions(); track redemption.id) {
+            <tr>
+              <td>{{ redemption.createdAt | date:'short' }}</td>
+              <td>{{ redemption.customer?.name || redemption.customerId }}</td>
+              <td>{{ redemption.reward?.name || redemption.rewardId }}</td>
+              <td>{{ redemption.status === 'fulfilled' ? 'Selesai' : 'Menunggu pemenuhan' }}</td>
+              <td>@if (redemption.status === 'pending') { <app-button buttonClass="admin-primary-button" [disabled]="saving()" (click)="fulfillLoyaltyRedemption(redemption)">Tandai selesai</app-button> }</td>
+            </tr>
+          }</tbody>
+        </table></div>
+      </section>
     } @else if (section() === 'pricing') {
       <section class="pos-panel">
-        <div class="pos-note">Harga berlaku untuk kanal dan cabang terpilih pada tanggal efektif. Aturan cabang mengungguli aturan semua cabang; harga tetap divalidasi server saat checkout.</div>
+        <div class="pos-note">Harga berlaku untuk kanal, customer, dan cabang pada tanggal efektif. Harga kontrak customer mengungguli harga umum; aturan cabang lebih spesifik dalam cakupan yang sama. Jumlah minimum diperiksa server saat checkout.</div>
         <form class="pos-form" (ngSubmit)="createPriceRule()">
           <h2>Jadwalkan harga produk</h2>
           <label>Produk
             <select required [ngModel]="priceRuleDraft().productId" name="priceProduct" (ngModelChange)="updatePriceRule('productId', $event)">
               <option value="">Pilih produk</option>
               @for (product of products(); track product.id) { <option [value]="product.id">{{ product.sku }} · {{ product.name }}</option> }
+            </select>
+          </label>
+          <label>Customer/B2B (opsional)
+            <select [ngModel]="priceRuleDraft().customerId" name="priceCustomer" (ngModelChange)="updatePriceRule('customerId', $event)">
+              <option value="">Semua customer</option>
+              @for (customer of customers(); track customer.id) { <option [value]="customer.id">{{ customer.companyName || customer.name }} · {{ customer.customerCode || customer.id.slice(0, 8) }}</option> }
             </select>
           </label>
           <label>Kanal
@@ -175,26 +344,111 @@
             </select>
           </label>
           <label>Harga (Rp)
-            <input required type="number" min="0" step="0.01" [ngModel]="priceRuleDraft().unitPrice" name="priceAmount" (ngModelChange)="updatePriceRule('unitPrice', $event)" />
+            <input required type="number" min="0.01" step="0.01" [ngModel]="priceRuleDraft().unitPrice" name="priceAmount" (ngModelChange)="updatePriceRule('unitPrice', $event)" />
+          </label>
+          <label>Estimasi unit terjual per bulan
+            <input required type="number" min="0.01" step="0.01" [ngModel]="priceRuleDraft().expectedMonthlyUnits" name="priceExpectedMonthlyUnits" (ngModelChange)="updatePriceRule('expectedMonthlyUnits', $event)" />
+          </label>
+          <label>Elastisitas harga (asumsi -5 s.d. 0)
+            <input required type="number" min="-5" max="0" step="0.1" [ngModel]="priceRuleDraft().priceElasticity" name="priceElasticity" (ngModelChange)="updatePriceRule('priceElasticity', $event)" />
+          </label>
+          <app-button buttonClass="admin-secondary-button" type="button" [disabled]="priceSimulationLoading()" (click)="simulatePriceChange()">Simulasikan dampak</app-button>
+          @if (priceSimulationLoading()) { <p role="status">Menghitung simulasi harga...</p> }
+          @if (priceSimulation(); as simulation) {
+            <div class="pos-note" role="status">
+              <p>Harga saat ini {{ formatMoney(simulation.currentPrice) }} · margin {{ simulation.currentMarginPercent === null ? '—' : simulation.currentMarginPercent + '%' }}.</p>
+              <p>Usulan {{ formatMoney(simulation.proposedPrice) }} · modal {{ formatMoney(simulation.costPrice) }} · laba kotor {{ formatMoney(simulation.grossProfit) }} · margin {{ simulation.proposedMarginPercent }}%.</p>
+              @if (simulation.currentScenario && simulation.proposedScenario) {
+                <p>Dengan elastisitas {{ simulation.assumptions?.priceElasticity }}: volume {{ simulation.currentScenario.expectedMonthlyUnits }} → {{ simulation.proposedScenario.expectedMonthlyUnits }} unit/bulan; pendapatan {{ formatMoney(simulation.currentScenario.revenue) }} → {{ formatMoney(simulation.proposedScenario.revenue) }}; laba kotor {{ formatMoney(simulation.currentScenario.grossProfit) }} → {{ formatMoney(simulation.proposedScenario.grossProfit) }}.</p>
+                <small>Volume dan dampak merupakan estimasi berdasarkan asumsi elastisitas, bukan hasil forecast terukur.</small>
+              }
+              @if (simulation.belowMinimumMargin) {
+                <strong>Peringatan: margin di bawah batas minimum {{ simulation.minimumMarginPercent }}%. Simulasi tidak menyimpan atau memblokir harga.</strong>
+              } @else {
+                <span>Margin memenuhi batas minimum {{ simulation.minimumMarginPercent }}%. Simulasi tidak menyimpan perubahan harga.</span>
+              }
+            </div>
+          }
+          <label>Minimum pembelian
+            <input required type="number" min="1" step="1" [ngModel]="priceRuleDraft().minimumQuantity" name="priceMinimumQuantity" (ngModelChange)="updatePriceRule('minimumQuantity', $event)" />
           </label>
           <label>Berlaku mulai <input required type="date" [ngModel]="priceRuleDraft().effectiveFrom" name="priceFrom" (ngModelChange)="updatePriceRule('effectiveFrom', $event)" /></label>
           <label>Berlaku sampai (opsional) <input type="date" [ngModel]="priceRuleDraft().effectiveTo" name="priceTo" (ngModelChange)="updatePriceRule('effectiveTo', $event)" /></label>
           <app-button buttonClass="admin-primary-button" type="submit" [disabled]="saving()">Simpan jadwal</app-button>
         </form>
         <div class="pos-table-wrap">
-          <table><thead><tr><th>PRODUK</th><th>KANAL</th><th>CAWANGAN</th><th>HARGA</th><th>BERLAKU</th><th>STATUS</th><th>AKSI</th></tr></thead>
+          <table><thead><tr><th>PRODUK</th><th>CUSTOMER</th><th>KANAL</th><th>CAWANGAN</th><th>HARGA</th><th>MIN. QTY</th><th>BERLAKU</th><th>STATUS</th><th>AKSI</th></tr></thead>
             <tbody>@for (rule of priceRules(); track rule.id) {
-              <tr><td>{{ productName(rule.productId) }}</td><td>{{ rule.channel }}</td><td>{{ warehouseName(rule.warehouseId) }}</td>
-                <td>{{ formatMoney(rule.unitPrice) }}</td><td>{{ rule.effectiveFrom }} – {{ rule.effectiveTo || 'seterusnya' }}</td>
+              <tr><td>{{ productName(rule.productId) }}</td><td>{{ customerName(rule.customerId) }}</td><td>{{ rule.channel }}</td><td>{{ warehouseName(rule.warehouseId) }}</td>
+                <td>{{ formatMoney(rule.unitPrice) }}</td><td>{{ rule.minimumQuantity }}</td><td>{{ rule.effectiveFrom }} – {{ rule.effectiveTo || 'seterusnya' }}</td>
                 <td>{{ rule.active ? 'Aktif' : 'Diarsipkan' }}</td>
                 <td>@if (rule.active) { <app-button buttonClass="admin-secondary-button" [disabled]="saving()" (click)="archivePriceRule(rule)">Nonaktifkan</app-button> }</td></tr>
             }</tbody>
           </table>
         </div>
       </section>
+    } @else if (section() === 'risk-review') {
+      <section class="pos-panel">
+        <div class="pos-note">
+          Review deterministik yang dapat dijelaskan: semua refund dan pengajuan void ditampilkan;
+          diskon ditandai bila mencapai 10% subtotal. Persetujuan void mencatat refund penuh dan
+          mengembalikan seluruh item ke stok. Barang yang sudah mulai dipenuhi tidak dapat di-void.
+        </div>
+        <h2>Pengajuan void menunggu keputusan</h2>
+        @if (!saleVoidRequests().length) { <p>Tidak ada pengajuan void yang menunggu.</p> }
+        <div class="pos-table-wrap">
+          <table>
+            <thead><tr><th>TRANSAKSI</th><th>NILAI</th><th>PEMOHON</th><th>ALASAN</th><th>CATATAN KEPUTUSAN</th><th>AKSI</th></tr></thead>
+            <tbody>@for (request of saleVoidRequests(); track request.id) {
+              <tr>
+                <td>{{ request.saleId }}<small>{{ request.createdAt | date:'short' }}</small></td>
+                <td>{{ formatMoney(request.sale?.total || 0) }}</td>
+                <td>{{ request.requesterName || request.requestedBy || '—' }}</td>
+                <td>{{ request.reason }}</td>
+                <td><textarea rows="2" maxlength="500" [attr.aria-label]="'Catatan keputusan void ' + request.saleId" [name]="'void-note-' + request.id" [ngModel]="voidDecisionDrafts()[request.id] || ''" (ngModelChange)="updateVoidDecision(request.id, $event)"></textarea></td>
+                <td>
+                  @if (request.requestedBy === auth.user()?.id) {
+                    <span>Pemohon tidak dapat memutuskan pengajuannya.</span>
+                  } @else {
+                    <app-button buttonClass="admin-primary-button" [disabled]="saving()" (click)="decideVoidRequest(request, 'approved')">Setujui void</app-button>
+                    <app-button buttonClass="admin-secondary-button" [disabled]="saving()" (click)="decideVoidRequest(request, 'rejected')">Tolak</app-button>
+                  }
+                </td>
+              </tr>
+            }</tbody>
+          </table>
+        </div>
+
+        <div class="pos-tabs" aria-label="Filter review anomali">
+          <button type="button" [class.active]="anomalyReviewFilter() === 'open'" (click)="setAnomalyReviewFilter('open')">Belum ditinjau</button>
+          <button type="button" [class.active]="anomalyReviewFilter() === 'reviewed'" (click)="setAnomalyReviewFilter('reviewed')">Sudah ditinjau</button>
+          <button type="button" [class.active]="anomalyReviewFilter() === 'all'" (click)="setAnomalyReviewFilter('all')">Semua</button>
+        </div>
+        <h2>Tinjauan refund, void, dan diskon</h2>
+        @if (!transactionAnomalies().length) { <p>Tidak ada transaksi pada filter ini.</p> }
+        <div class="pos-table-wrap">
+          <table>
+            <thead><tr><th>JENIS / WAKTU</th><th>ID TRANSAKSI</th><th>NILAI</th><th>ALASAN / PENJELASAN SINYAL</th><th>REVIEW</th></tr></thead>
+            <tbody>@for (anomaly of transactionAnomalies(); track anomaly.eventType + anomaly.eventId) {
+              <tr>
+                <td>{{ anomaly.eventType | titlecase }}<small>{{ anomaly.occurredAt | date:'short' }} · {{ anomaly.status || '' }}</small></td>
+                <td>{{ anomaly.saleId }}</td>
+                <td>{{ anomaly.amount === null ? '—' : formatMoney(anomaly.amount) }}</td>
+                <td>{{ anomaly.explanation }}</td>
+                <td>
+                  <strong>{{ anomaly.reviewStatus === 'reviewed' ? 'Sudah ditinjau' : 'Belum ditinjau' }}</strong>
+                  @if (anomaly.reviewNote) { <small>{{ anomaly.reviewNote }}</small> }
+                  <textarea rows="2" maxlength="1000" [attr.aria-label]="'Catatan review ' + anomaly.eventType + ' ' + anomaly.saleId" [name]="'anomaly-note-' + anomaly.eventType + anomaly.eventId" [ngModel]="anomalyReviewDrafts()[anomaly.eventType + ':' + anomaly.eventId] || ''" (ngModelChange)="updateAnomalyReview(anomaly.eventType + ':' + anomaly.eventId, $event)"></textarea>
+                  <app-button buttonClass="admin-secondary-button" [disabled]="saving()" (click)="reviewAnomaly(anomaly)">{{ anomaly.reviewStatus === 'open' ? 'Tandai ditinjau' : 'Buka kembali' }}</app-button>
+                </td>
+              </tr>
+            }</tbody>
+          </table>
+        </div>
+      </section>
     } @else {
       <section class="pos-panel">
-        <div class="pos-note">Status readiness layanan aplikasi. Untuk alert dan riwayat insiden, hubungkan monitoring eksternal.</div>
+        <div class="pos-note">Status layanan aplikasi dan ringkasan error API terakhir. Detail stack trace tidak ditampilkan.</div>
         @if (readiness(); as status) {
           <div class="pos-metrics">
             @for (service of status.services | keyvalue; track service.key) {
@@ -207,6 +461,74 @@
             }
           </div>
           <p>Status keseluruhan: <strong>{{ status.status === 'ok' ? 'Siap menerima trafik' : 'Perlu diperiksa' }}</strong></p>
+        }
+        <h2>Antrean, integrasi, dan alert operasional</h2>
+        @if (operationsMonitoring(); as monitoring) {
+          <div class="pos-metrics">
+            @for (integration of monitoring.integrations | keyvalue; track integration.key) {
+              <article><small>{{ integration.key | titlecase }}</small><strong>{{ integration.value.status }}</strong></article>
+            }
+            <article><small>Antrean tertunda</small><strong>{{ monitoring.queueBacklog.total }} / {{ monitoring.queueBacklog.threshold }}</strong></article>
+            <article><small>Alert</small><strong>{{ monitoring.alerting.enabled ? monitoring.alerting.provider : 'Dinonaktifkan' }}</strong></article>
+          </div>
+          @if (!monitoring.alerting.enabled) {
+            <p class="pos-note">Alert eksternal dinonaktifkan. Atur provider dan tujuan di environment deployment; nilai boleh kosong sampai integrasi siap.</p>
+          }
+          <app-button buttonClass="admin-secondary-button" [disabled]="alertTestLoading()" [loading]="alertTestLoading()" (click)="sendOperationalAlertTest()">Kirim alert uji</app-button>
+        } @else {
+          <p>Memuat status monitoring...</p>
+        }
+        <h2>Error API terbaru</h2>
+        @if (recentErrorsLoading()) {
+          <p>Memuat log error...</p>
+        } @else if (recentErrorsError()) {
+          <p class="service-down">{{ recentErrorsError() }}</p>
+        } @else if (recentErrors().length === 0) {
+          <p>Belum ada error tercatat.</p>
+        } @else {
+          <div class="pos-table-wrap">
+            <table>
+              <thead><tr><th>WAKTU</th><th>STATUS</th><th>METODE</th><th>PATH</th><th>JENIS</th></tr></thead>
+              <tbody>@for (entry of recentErrors(); track $index) {
+                <tr>
+                  <td>{{ entry.timestamp | date:'medium' }}</td>
+                  <td>{{ entry.status }}</td>
+                  <td>{{ entry.method }}</td>
+                  <td>{{ entry.path }}</td>
+                  <td>{{ entry.name }}</td>
+                </tr>
+              }</tbody>
+            </table>
+          </div>
+        }
+        <h2>Ekspor audit aktivitas</h2>
+        <div class="pos-filters">
+          <label>Dari <input type="date" [ngModel]="auditExportFrom()" name="auditExportFrom" (ngModelChange)="auditExportFrom.set($event)" /></label>
+          <label>Sampai <input type="date" [ngModel]="auditExportTo()" name="auditExportTo" (ngModelChange)="auditExportTo.set($event)" /></label>
+          <app-button buttonClass="admin-secondary-button" [disabled]="auditExportLoading()" [loading]="auditExportLoading()" (click)="exportAuditLogs()">Unduh CSV</app-button>
+        </div>
+        <h2>Backup database</h2>
+        @if (backupStatus(); as backup) {
+          <p>Lokasi: <strong>{{ backup.directory }}</strong> · Retensi: {{ backup.retentionDays }} hari · Backup: {{ backup.backupCron }} · Uji restore: {{ backup.restoreTestCron }} ({{ backup.timezone }})</p>
+          <div class="pos-tabs">
+            <app-button buttonClass="admin-secondary-button" [disabled]="backupActionLoading()" (click)="createDatabaseBackup()">Backup sekarang</app-button>
+            <app-button buttonClass="admin-secondary-button" [disabled]="backupActionLoading() || backup.backups.length === 0" (click)="testDatabaseBackupRestore()">Uji restore terisolasi</app-button>
+          </div>
+          @if (restoreTestResult(); as result) {
+            <p>Uji restore terakhir berhasil pada {{ result.testedAt | date:'medium' }} dari {{ result.backupFileName }} ({{ result.restoredTableCount }} tabel).</p>
+          }
+          @if (backup.backups.length === 0) {
+            <p>Belum ada backup. Backup terjadwal pertama berjalan sesuai jadwal di atas.</p>
+          } @else {
+            <div class="pos-table-wrap">
+              <table>
+                <thead><tr><th>FILE</th><th>DIBUAT</th><th>UKURAN (BYTE)</th></tr></thead>
+                <tbody>@for (entry of backup.backups; track entry.fileName) {
+                  <tr><td>{{ entry.fileName }}</td><td>{{ entry.createdAt | date:'medium' }}</td><td>{{ entry.sizeBytes }}</td></tr>
+                }</tbody>
+              </table>
+            </div>
+          }
         }
       </section>
     }

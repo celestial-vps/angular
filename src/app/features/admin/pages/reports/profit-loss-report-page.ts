@@ -9,6 +9,8 @@ import { UiButton } from '../../../../shared/ui/button/ui-button';
 import { UiFormField } from '../../../../shared/ui/form-field/ui-form-field';
 import { apiErrorMessage } from '../../../../shared/utils/api-error-message';
 import { formatMoney } from '../../../../shared/utils/format-money';
+import { downloadCsv } from '../../../../shared/utils/csv-export';
+import { downloadXlsx } from '../../../../shared/utils/spreadsheet';
 
 function localDate(date = new Date()): string {
   date.setMinutes(date.getMinutes() - date.getTimezoneOffset());
@@ -58,6 +60,35 @@ export class ProfitLossReportPage implements OnInit {
         this.loading.set(false);
       },
     });
+  }
+
+  protected exportCsv(): void {
+    const report = this.report();
+    if (!report) return;
+    downloadCsv(`profit-loss-${report.from}-${report.to}.csv`, this.exportRows(report));
+  }
+
+  protected async exportXlsx(): Promise<void> {
+    const report = this.report();
+    if (!report) return;
+    try {
+      await downloadXlsx(`profit-loss-${report.from}-${report.to}.xlsx`, [{
+        name: 'Laba Rugi',
+        rows: this.exportRows(report),
+      }]);
+    } catch (error: unknown) {
+      this.errorMessage.set(apiErrorMessage(error, 'Ekspor Excel laporan laba rugi gagal.'));
+    }
+  }
+
+  private exportRows(report: ProfitLossReport): Record<string, unknown>[] {
+    return [
+      { Metrik: 'Pendapatan', Nilai: report.revenue },
+      { Metrik: 'HPP penjualan', Nilai: report.cogs },
+      { Metrik: 'Biaya write-off', Nilai: report.writeOffs },
+      { Metrik: 'Laba kotor', Nilai: report.grossProfit },
+      { Metrik: 'Laba bersih', Nilai: report.netProfit },
+    ];
   }
 
   protected logout(): void {

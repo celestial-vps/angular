@@ -22,6 +22,7 @@ export interface PosRepository {
       sortOrder?: 'asc' | 'desc';
     },
   ): Observable<PageResponse<Product>>;
+  previewProductImport(skus: string[]): Observable<{ existingSkus: Array<{ id: string; sku: string }> }>;
   createProduct(request: ProductRequest): Observable<Product>;
   updateProduct(id: string, request: Omit<ProductRequest, 'stock'>): Observable<Product>;
   changeProductStock(id: string, adjustment: number): Observable<Product>;
@@ -45,6 +46,10 @@ export interface PosRepository {
   uploadSalesmanImage(id: string, image: File): Observable<User>;
   removeSalesmanImage(id: string): Observable<User>;
   deactivateUser(id: string): Observable<void>;
+  resetUserAccess(
+    id: string,
+    request: { password: string; restoreAccount: boolean },
+  ): Observable<{ userId: string; active: boolean; sessionsRevoked: number }>;
   deactivateSalesman(id: string): Observable<void>;
   getUserRoles(): Observable<UserRole[]>;
   createUserRole(request: UserRoleCreateRequest): Observable<UserRole>;

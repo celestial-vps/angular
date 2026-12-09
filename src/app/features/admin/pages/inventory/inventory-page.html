@@ -147,6 +147,13 @@
           <app-form-field label="Kode" forId="warehouseCode" [required]="true"><input id="warehouseCode" name="warehouseCode" required maxlength="40" [ngModel]="warehouseDraft().code" (ngModelChange)="updateWarehouseDraft('code', $event)" /></app-form-field>
           <app-form-field label="Nama gudang" forId="warehouseName" [required]="true"><input id="warehouseName" name="warehouseName" required maxlength="160" [ngModel]="warehouseDraft().name" (ngModelChange)="updateWarehouseDraft('name', $event)" /></app-form-field>
           <app-form-field label="Lokasi pertama" forId="warehouseLocation"><input id="warehouseLocation" name="warehouseLocation" maxlength="160" [ngModel]="warehouseDraft().locationName" (ngModelChange)="updateWarehouseDraft('locationName', $event)" /></app-form-field>
+          <app-form-field label="Cabang" forId="warehouseBranch" [required]="true">
+            <select id="warehouseBranch" name="warehouseBranch" required [ngModel]="warehouseDraft().branchId" (ngModelChange)="updateWarehouseDraft('branchId', $event)">
+              @for (branch of branches(); track branch.id) {
+                <option [value]="branch.id">{{ branch.code }} · {{ branch.name }}</option>
+              }
+            </select>
+          </app-form-field>
           <app-button buttonClass="admin-primary-button" type="submit" [disabled]="saving()">Simpan gudang</app-button>
         </form>
 
@@ -165,7 +172,7 @@
         <div class="inventory-warehouse-list">
           @for (warehouse of warehouses(); track warehouse.id) {
             <article class="inventory-warehouse-card">
-              <div><strong>{{ warehouse.code }} · {{ warehouse.name }}</strong><span>{{ warehouse.locations.length }} lokasi aktif</span></div>
+              <div><strong>{{ warehouse.code }} · {{ warehouse.name }}</strong><span>{{ warehouse.branch?.name || 'Cabang belum ditentukan' }} · {{ warehouse.locations.length }} lokasi aktif</span></div>
               <button type="button" class="table-edit-button" [disabled]="warehouse.isPosDefault || saving()" (click)="makeDefault(warehouse.id)">
                 {{ warehouse.isPosDefault ? 'Gudang POS default' : 'Jadikan default POS' }}
               </button>
@@ -222,6 +229,11 @@
           }
           <app-button buttonClass="admin-primary-button" type="button" [disabled]="saving() || !receiptLines().length" (click)="receive()">Proses {{ receiptLines().length }} baris penerimaan</app-button>
         </form>
+        <app-spreadsheet-import
+          [columns]="openingStockImportColumns"
+          [busy]="importingStock()"
+          (importRows)="importOpeningStock($event)"
+        />
         <p class="inventory-note">Barang dengan mode batch wajib memiliki nomor batch dan tanggal kedaluwarsa. Barang serial memerlukan satu nomor unik per unit.</p>
       </section>
     } @else if (activeTab() === 'adjustment') {

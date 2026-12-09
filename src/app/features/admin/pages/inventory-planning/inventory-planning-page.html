@@ -51,14 +51,37 @@
           </app-form-field>
           <app-button buttonClass="admin-primary-button" type="submit">Hitung forecast</app-button>
         </form>
-        <p class="planning-note">Saran dihitung dari penjualan POS berstatus selesai. Hasil hanya rekomendasi; sistem tidak membuat PO otomatis.</p>
+        <p class="planning-note">Saran dihitung dari penjualan POS selesai, lead time, dan safety stock. Pilih barang, supplier, serta tanggal tiba untuk membuat draft PO; sistem tidak mengirim atau menyetujui pesanan otomatis.</p>
+        <form class="planning-form" (ngSubmit)="createForecastPurchaseOrder()">
+          <app-form-field label="Supplier draft PO" forId="forecastPoVendor" [required]="true">
+            <select id="forecastPoVendor" name="forecastPoVendor" required [ngModel]="forecastPoDraft().vendorId"
+              [disabled]="!vendorsLoaded()" (ngModelChange)="setForecastPoField('vendorId', $event)">
+              <option value="">Pilih supplier</option>
+              @for (vendor of vendors(); track vendor.id) { <option [value]="vendor.id">{{ vendor.name }}</option> }
+            </select>
+          </app-form-field>
+          <app-form-field label="Perkiraan tanggal tiba" forId="forecastPoExpectedDate">
+            <input id="forecastPoExpectedDate" name="forecastPoExpectedDate" type="date"
+              [ngModel]="forecastPoDraft().expectedDate" (ngModelChange)="setForecastPoField('expectedDate', $event)" />
+          </app-form-field>
+          <app-button buttonClass="admin-primary-button" type="submit"
+            [disabled]="saving() || !vendorsLoaded() || !forecasts().length">Buat draft PO dari pilihan</app-button>
+        </form>
         @if (forecasts().length) {
+          <div class="report-export-actions">
+            <app-button buttonClass="admin-secondary-button" (click)="exportReport('csv')">Ekspor CSV</app-button>
+            <app-button buttonClass="admin-secondary-button" (click)="exportReport('xlsx')">Ekspor Excel</app-button>
+          </div>
           <div class="planning-table-scroll">
             <table class="admin-table">
-              <thead><tr><th>SKU / BARANG</th><th>GUDANG</th><th>TERSEDIA</th><th>TERJUAL</th><th>RATA-RATA / HARI</th><th>TARGET</th><th>SARAN BELI</th></tr></thead>
+              <thead><tr><th>PILIH</th><th>SKU / BARANG</th><th>GUDANG</th><th>TERSEDIA</th><th>TERJUAL</th><th>RATA-RATA / HARI</th><th>TARGET</th><th>SARAN BELI</th><th>BIAYA / UNIT</th></tr></thead>
               <tbody>
                 @for (row of forecasts(); track row.itemId + row.warehouseId) {
                   <tr>
+                    <td><input type="checkbox" [attr.aria-label]="'Pilih ' + row.sku + ' untuk draft PO'"
+                      [disabled]="row.suggestedQuantity <= 0 || saving()"
+                      [ngModel]="selectedForecastItems()[forecastItemKey(row)] ?? false"
+                      (ngModelChange)="toggleForecastItem(row, $event)" /></td>
                     <td><strong>{{ row.sku }}</strong><small>{{ row.itemName }}</small></td>
                     <td>{{ row.warehouseName }}</td>
                     <td>{{ row.available | number: '1.0-3' }} {{ row.unit }}</td>
@@ -66,6 +89,7 @@
                     <td>{{ row.averageDailyDemand | number: '1.0-3' }}</td>
                     <td>{{ row.targetStock | number: '1.0-3' }}</td>
                     <td><strong>{{ row.suggestedQuantity | number: '1.0-3' }} {{ row.unit }}</strong></td>
+                    <td>{{ row.unitCost | currency: 'IDR':'symbol':'1.0-2' }}</td>
                   </tr>
                 }
               </tbody>
@@ -106,24 +130,25 @@
           </app-form-field>
           <app-button buttonClass="admin-primary-button" type="submit" [disabled]="saving()">Simpan reservasi</app-button>
         </form>
-        <p class="planning-note">Jika stok tersedia tidak cukup, permintaan masuk sebagai backorder tanpa mengunci stok. Alokasi dilakukan manual setelah penerimaan.</p>
+        <p class="planning-note">Reservasi dan backorder kedaluwarsa otomatis setelah masa berlaku. Backorder aktif dialokasikan otomatis secara FIFO saat stok tersedia.</p>
         @if (reservations().length) {
           <div class="planning-table-scroll">
             <table class="admin-table">
-              <thead><tr><th>WAKTU</th><th>BARANG</th><th>GUDANG / LOKASI</th><th>JUMLAH</th><th>STATUS</th><th>REFERENSI</th><th>AKSI</th></tr></thead>
+              <thead><tr><th>WAKTU</th><th>BARANG</th><th>GUDANG / LOKASI</th><th>JUMLAH</th><th>BERLAKU SAMPAI</th><th>STATUS</th><th>REFERENSI</th><th>AKSI</th></tr></thead>
               <tbody>
                 @for (row of reservations(); track row.id) {
                   <tr>
                     <td>{{ row.createdAt | date: 'short' }}</td>
                     <td>{{ row.product?.sku || row.rawMaterial?.sku }} · {{ row.product?.name || row.rawMaterial?.name }}</td>
                     <td>{{ row.location.warehouse?.name }} / {{ row.location.code }}</td>
-                    <td>{{ row.quantity }}</td><td><span class="status-chip">{{ row.status }}</span></td>
+                    <td>{{ row.quantity }}</td><td>{{ row.expiresAt ? (row.expiresAt | date: 'short') : '—' }}</td>
+                    <td><span class="status-chip">{{ row.status }}</span></td>
                     <td>{{ row.reference || '—' }}</td>
                     <td class="action-cell">
                       @if (row.status === 'backordered') {
                         <app-button buttonClass="admin-secondary-button" [disabled]="saving()" (click)="allocateReservation(row)">Alokasikan</app-button>
                       }
-                      @if (row.status !== 'released') {
+                      @if (row.status === 'reserved' || row.status === 'backordered') {
                         <app-button buttonClass="admin-secondary-button" [disabled]="saving()" (click)="releaseReservation(row)">Lepas</app-button>
                       }
                     </td>
@@ -212,9 +237,10 @@
         <h2>Daftar bin</h2>
         @if (bins().length) {
           <div class="planning-table-scroll"><table class="admin-table">
-            <thead><tr><th>GUDANG</th><th>KODE</th><th>NAMA</th><th>LOKASI INDUK</th></tr></thead>
+            <thead><tr><th>GUDANG</th><th>KODE</th><th>NAMA</th><th>LOKASI INDUK</th><th>AKSI</th></tr></thead>
             <tbody>@for (bin of bins(); track bin.id) {
-              <tr><td>{{ bin.warehouse.name }}</td><td>{{ bin.code }}</td><td>{{ bin.name }}</td><td>{{ bin.parentLocation?.name || '—' }}</td></tr>
+              <tr><td>{{ bin.warehouse.name }}</td><td>{{ bin.code }}</td><td>{{ bin.name }}</td><td>{{ bin.parentLocation?.name || '—' }}</td>
+                <td><app-button buttonClass="admin-secondary-button" (click)="printBinLabel(bin)">Cetak label</app-button></td></tr>
             }</tbody>
           </table></div>
         } @else { <div class="admin-empty">Belum ada bin untuk ditampilkan.</div> }
@@ -250,6 +276,10 @@
         </form>
         <p class="planning-note">Skor berbobot 40% pemenuhan jumlah, 40% ketepatan waktu, dan 20% tingkat retur. PO tanpa tanggal tiba terjadwal tidak masuk perhitungan ketepatan waktu.</p>
         @if (scorecards().length) {
+          <div class="report-export-actions">
+            <app-button buttonClass="admin-secondary-button" (click)="exportReport('csv')">Ekspor CSV</app-button>
+            <app-button buttonClass="admin-secondary-button" (click)="exportReport('xlsx')">Ekspor Excel</app-button>
+          </div>
           <div class="planning-table-scroll"><table class="admin-table">
             <thead><tr><th>SUPPLIER</th><th>PO</th><th>TERPENUHI</th><th>TEPAT WAKTU</th><th>RATA-RATA LEAD TIME</th><th>RETUR QTY</th><th>SKOR</th></tr></thead>
             <tbody>@for (row of scorecards(); track row.vendorId) {
@@ -293,6 +323,10 @@
             <div><small>Baris stocktake / write-off</small><strong>{{ report.summary.stocktakeLineCount }} / {{ report.summary.writeoffLineCount }}</strong></div>
           </div>
           @if (report.data.length) {
+            <div class="report-export-actions">
+              <app-button buttonClass="admin-secondary-button" (click)="exportReport('csv')">Ekspor CSV</app-button>
+              <app-button buttonClass="admin-secondary-button" (click)="exportReport('xlsx')">Ekspor Excel</app-button>
+            </div>
             <div class="planning-table-scroll"><table class="admin-table">
               <thead><tr><th>WAKTU</th><th>EVENT / REFERENSI</th><th>BARANG</th><th>GUDANG / LOKASI</th><th>QTY Δ</th><th>NILAI Δ (Rp)</th><th>OPERATOR</th></tr></thead>
               <tbody>@for (row of report.data; track row.eventId + row.itemName + row.locationCode) {

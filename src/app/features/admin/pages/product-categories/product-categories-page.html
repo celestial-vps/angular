@@ -13,6 +13,7 @@
       <div><h2 id="categories-heading">Kategori produk</h2><p>Satu kategori dapat digunakan oleh banyak produk.</p></div>
       <app-badge class="admin-count">{{ categories().length }} kategori</app-badge>
     </div>
+    <app-spreadsheet-import [columns]="importColumns" [busy]="importing()" (importRows)="importCategories($event)" />
     <div class="management-grid">
       <form class="admin-form-card" (ngSubmit)="save()">
         <div class="form-card-heading">

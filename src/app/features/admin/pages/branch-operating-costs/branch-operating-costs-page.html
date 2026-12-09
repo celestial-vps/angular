@@ -1,0 +1,133 @@
+<main class="branch-cost-page">
+  <header class="branch-cost-header">
+    <div><p class="branch-cost-eyebrow">OPERASIONAL KEUANGAN</p><h1>Biaya operasional cabang</h1></div>
+    <button type="button" class="branch-cost-button secondary" [disabled]="loading()" (click)="load()">
+      {{ loading() ? 'Memuat...' : 'Terapkan filter' }}
+    </button>
+  </header>
+  @if (errorMessage()) { <p class="branch-cost-message error" role="alert">{{ errorMessage() }}</p> }
+  @if (successMessage()) { <p class="branch-cost-message success" role="status">{{ successMessage() }}</p> }
+
+  <section class="branch-cost-panel">
+    <h2>Anggaran dan realisasi</h2>
+    <div class="branch-cost-filters">
+      <label>Bulan anggaran
+        <input type="month" [ngModel]="budgetMonth()" (ngModelChange)="budgetMonth.set($event)" name="budgetMonth" />
+      </label>
+      <button type="button" class="branch-cost-button secondary" (click)="loadBudgetReport()">Muat laporan</button>
+    </div>
+    <form class="branch-cost-form" (ngSubmit)="saveBudget()">
+      <label>Kategori
+        <select [ngModel]="budgetDraft().category" (ngModelChange)="updateBudgetDraft('category', $event)" name="budgetCategory">
+          <option value="rent">Sewa</option><option value="utilities">Utilitas</option>
+          <option value="maintenance">Pemeliharaan</option><option value="supplies">Perlengkapan</option>
+          <option value="logistics">Logistik</option><option value="marketing">Pemasaran</option><option value="other">Lainnya</option>
+        </select>
+      </label>
+      <label>Anggaran (Rp)
+        <input type="number" min="0" step="0.01" required
+          [ngModel]="budgetDraft().budgetAmount"
+          (ngModelChange)="updateBudgetDraft('budgetAmount', $event)" name="budgetAmount" />
+      </label>
+      <label>Catatan anggaran
+        <input maxlength="1000" [ngModel]="budgetDraft().notes"
+          (ngModelChange)="updateBudgetDraft('notes', $event)" name="budgetNotes" />
+      </label>
+      <button class="branch-cost-button" type="submit" [disabled]="saving() || !branchId()">
+        {{ saving() ? 'Menyimpan...' : 'Simpan anggaran' }}
+      </button>
+    </form>
+    @if (budgetRows().length) {
+      <div class="branch-cost-table-wrap"><table>
+        <thead><tr><th>Cabang</th><th>Kategori</th><th>Anggaran</th><th>Realisasi</th><th>Sisa</th><th>Pemakaian</th></tr></thead>
+        <tbody>
+          @for (row of budgetRows(); track row.branchId + row.category) {
+            <tr><td>{{ row.branchCode }} · {{ row.branchName }}</td><td>{{ categoryLabel(row.category) }}</td>
+              <td>{{ formatMoney(row.budgetAmount) }}</td><td>{{ formatMoney(row.actualAmount) }}</td>
+              <td>{{ formatMoney(row.varianceAmount) }}</td>
+              <td>{{ row.utilizationPercent === null ? 'Belum dianggarkan' : row.utilizationPercent + '%' }}</td></tr>
+          }
+        </tbody>
+      </table></div>
+    } @else { <p class="branch-cost-empty">Belum ada anggaran atau realisasi pada bulan ini.</p> }
+  </section>
+
+  <section class="branch-cost-panel">
+    <h2>Catat biaya</h2>
+    <form class="branch-cost-form" (ngSubmit)="createExpense()">
+      <label>Cabang
+        <select required [ngModel]="branchId()" (ngModelChange)="branchId.set($event)" name="branchId">
+          <option value="" disabled>Pilih cabang</option>
+          @for (branch of branches(); track branch.id) { <option [value]="branch.id">{{ branch.code }} · {{ branch.name }}</option> }
+        </select>
+      </label>
+      <label>Kategori
+        <select [ngModel]="draft().category" (ngModelChange)="updateDraft('category', $event)" name="category">
+          <option value="rent">Sewa</option><option value="utilities">Utilitas</option>
+          <option value="maintenance">Pemeliharaan</option><option value="supplies">Perlengkapan</option>
+          <option value="logistics">Logistik</option><option value="marketing">Pemasaran</option><option value="other">Lainnya</option>
+        </select>
+      </label>
+      <label>Tanggal
+        <input type="date" required [ngModel]="draft().expenseDate" (ngModelChange)="updateDraft('expenseDate', $event)" name="expenseDate" />
+      </label>
+      <label>Keterangan
+        <input required maxlength="300" [ngModel]="draft().description" (ngModelChange)="updateDraft('description', $event)" name="description" />
+      </label>
+      <label>Jumlah (Rp)
+        <input type="number" min="0.01" step="0.01" required [ngModel]="draft().amount" (ngModelChange)="updateDraft('amount', $event)" name="amount" />
+      </label>
+      <label>Referensi
+        <input maxlength="120" [ngModel]="draft().reference" (ngModelChange)="updateDraft('reference', $event)" name="reference" />
+      </label>
+      <label class="wide">Catatan
+        <textarea maxlength="1000" [ngModel]="draft().notes" (ngModelChange)="updateDraft('notes', $event)" name="notes"></textarea>
+      </label>
+      <button class="branch-cost-button" type="submit" [disabled]="saving() || !branches().length">
+        {{ saving() ? 'Menyimpan...' : 'Simpan biaya' }}
+      </button>
+    </form>
+  </section>
+
+  <section class="branch-cost-panel">
+    <h2>Tren bulanan per kategori</h2>
+    <div class="branch-cost-filters">
+      <label>Cabang
+        <select [ngModel]="branchId()" (ngModelChange)="branchId.set($event)" name="filterBranch">
+          <option value="">Semua cabang</option>
+          @for (branch of branches(); track branch.id) { <option [value]="branch.id">{{ branch.name }}</option> }
+        </select>
+      </label>
+      <label>Dari <input type="date" [ngModel]="from()" (ngModelChange)="from.set($event)" name="from" /></label>
+      <label>Sampai <input type="date" [ngModel]="to()" (ngModelChange)="to.set($event)" name="to" /></label>
+    </div>
+    @if (trends().length) {
+      <div class="branch-cost-table-wrap"><table>
+        <thead><tr><th>Bulan</th><th>Cabang</th><th>Kategori</th><th>Transaksi</th><th>Total</th></tr></thead>
+        <tbody>
+          @for (trend of trends(); track trend.branchId + trend.month + trend.category) {
+            <tr><td>{{ trend.month }}</td><td>{{ trend.branchCode }} · {{ trend.branchName }}</td>
+              <td>{{ categoryLabel(trend.category) }}</td><td>{{ trend.entryCount }}</td><td>{{ formatMoney(trend.total) }}</td></tr>
+          }
+        </tbody>
+      </table></div>
+    } @else { <p class="branch-cost-empty">Belum ada data biaya untuk periode ini.</p> }
+  </section>
+
+  <section class="branch-cost-panel">
+    <h2>Rincian biaya</h2>
+    @if (expenses().length) {
+      <div class="branch-cost-table-wrap"><table>
+        <thead><tr><th>Tanggal</th><th>Cabang</th><th>Kategori</th><th>Keterangan</th><th>Referensi</th><th>Jumlah</th></tr></thead>
+        <tbody>
+          @for (expense of expenses(); track expense.id) {
+            <tr><td>{{ expense.expenseDate | date: 'mediumDate' }}</td>
+              <td>{{ expense.branch?.code }} · {{ expense.branch?.name }}</td>
+              <td>{{ categoryLabel(expense.category) }}</td><td>{{ expense.description }}</td>
+              <td>{{ expense.reference || '—' }}</td><td>{{ formatMoney(expense.amount) }}</td></tr>
+          }
+        </tbody>
+      </table></div>
+    } @else { <p class="branch-cost-empty">{{ loading() ? 'Memuat biaya...' : 'Belum ada biaya untuk periode ini.' }}</p> }
+  </section>
+</main>

@@ -23,6 +23,7 @@
     }
 
     @if (section() === 'employees' && isAdmin()) {
+      <app-spreadsheet-import [columns]="employeeImportColumns" [busy]="importingEmployees()" (importRows)="importEmployees($event)" />
       <div class="hris-layout">
         <form class="hris-card hris-form" (ngSubmit)="createEmployee()">
           <h2>Tambah karyawan</h2>
@@ -123,6 +124,7 @@
           </div>
         </section>
       } @else {
+        <app-spreadsheet-import [columns]="attendanceImportColumns" [busy]="importingHrisData()" (importRows)="importAttendance($event)" />
         <form class="hris-card hris-form" (ngSubmit)="adjustAttendance()">
           <h2>Koreksi absensi</h2>
           <div class="hris-form-grid">
@@ -212,6 +214,7 @@
 
     @if (section() === 'leave') {
       @if (!isAdmin()) {
+        <app-spreadsheet-import [columns]="leaveRequestImportColumns" [busy]="importingHrisData()" (importRows)="importLeaveRequests($event)" />
         <form class="hris-card hris-form" (ngSubmit)="requestLeave()">
           <h2>Ajukan cuti</h2>
           <div class="hris-form-grid">
@@ -284,6 +287,7 @@
     }
 
     @if (section() === 'payroll' && isAdmin()) {
+      <app-spreadsheet-import [columns]="payrollComponentImportColumns" [busy]="importingHrisData()" (importRows)="importPayrollComponents($event)" />
       <section class="hris-card hris-form">
         <h2>Komponen payroll & rekening pembayaran</h2>
         <p class="hris-note">Komponen berlaku per tanggal efektif; potongan dan tunjangan yang taxable memengaruhi estimasi PPh 21. Komponen hanya masuk basis BPJS jika ditandai. Nomor rekening disimpan dengan AES-256-GCM; set environment secret sebelum mengelola rekening atau mengekspor.</p>
@@ -323,6 +327,12 @@
         <section class="hris-card">
           <h2>Ringkasan pajak & BPJS payroll</h2>
           <div class="hris-inline-form"><app-form-field label="Tahun" forId="taxReportYear"><input id="taxReportYear" name="taxReportYear" type="number" min="2000" max="2100" [ngModel]="leaveYear()" (ngModelChange)="leaveYear.set(+$event)" /></app-form-field><app-button buttonClass="admin-secondary-button" (click)="loadPayrollTaxReport()">Muat laporan</app-button></div>
+          @if (payrollTaxReport().length) {
+            <div class="report-export-actions">
+              <app-button buttonClass="admin-secondary-button" (click)="exportPayrollTaxCsv()">Ekspor CSV</app-button>
+              <app-button buttonClass="admin-secondary-button" (click)="exportPayrollTaxXlsx()">Ekspor Excel</app-button>
+            </div>
+          }
           @for (row of payrollTaxReport(); track row.payrollMonth) {
             <p class="hris-list-row"><strong>{{ row.payrollMonth | date: 'MMMM y' }} · {{ row.employeeCount }} karyawan</strong><span>PPh 21 {{ money(row.pph21) }} · BPJS pekerja {{ money(row.bpjsEmployee) }} · perusahaan {{ money(row.bpjsEmployer) }}</span></p>
           }
@@ -368,6 +378,12 @@
 
       <section class="hris-card">
         <h2>Riwayat payroll</h2>
+        @if (payrollRuns().length) {
+          <div class="report-export-actions">
+            <app-button buttonClass="admin-secondary-button" (click)="downloadPayrollSummaryCsv()">Ekspor ringkasan payroll CSV</app-button>
+            <app-button buttonClass="admin-secondary-button" (click)="downloadPayrollSummaryXlsx()">Ekspor ringkasan payroll Excel</app-button>
+          </div>
+        }
         <div class="hris-table-wrap">
           <table class="hris-table">
             <thead><tr><th>Periode</th><th>Karyawan</th><th>Bruto</th><th>Potongan</th><th>Netto</th><th>Status</th><th>Aksi</th></tr></thead>
@@ -463,8 +479,14 @@
           </article>
         }
         @if (!kpiReviews().length && !loading()) { <div class="admin-empty">Belum ada review KPI.</div> }
+      </section>
+      }
 
         @if (section() === 'recruitment' && isAdmin()) {
+          <div class="hris-layout">
+            <app-spreadsheet-import [columns]="jobOpeningImportColumns" [busy]="importingHrisData()" (importRows)="importJobOpenings($event)" />
+            <app-spreadsheet-import [columns]="candidateImportColumns" [busy]="importingHrisData()" (importRows)="importCandidates($event)" />
+          </div>
           <div class="hris-layout">
             <form class="hris-card hris-form" (ngSubmit)="createJobOpening()">
               <h2>Buat lowongan</h2>
@@ -520,6 +542,7 @@
         }
 
         @if (section() === 'lifecycle' && isAdmin()) {
+          <app-spreadsheet-import [columns]="lifecycleImportColumns" [busy]="importingHrisData()" (importRows)="importLifecycleTasks($event)" />
           <div class="hris-layout">
             <form class="hris-card hris-form" (ngSubmit)="createLifecycleTask()">
               <h2>Tambah tugas onboarding/offboarding</h2>
@@ -548,6 +571,17 @@
         }
 
         @if (section() === 'documents' && isAdmin()) {
+          <div class="hris-layout">
+            <app-spreadsheet-import [columns]="employeeDocumentImportColumns" [busy]="importingHrisData()" (importRows)="importEmployeeDocuments($event)" />
+            <section class="hris-card hris-form">
+              <h2>File untuk impor dokumen</h2>
+              <p class="hris-note">Pilih file PDF/JPEG/PNG/WebP (maks. 10 MB per file). Nama file harus sama dengan kolom Nama File di spreadsheet (pencocokan tidak membedakan kapital). Berkas tidak disimpan di browser.</p>
+              <app-form-field label="Pilih beberapa file" forId="documentImportFiles">
+                <input id="documentImportFiles" type="file" multiple accept="application/pdf,image/jpeg,image/png,image/webp" (change)="selectDocumentFiles($event)" />
+              </app-form-field>
+              @if (documentFiles().length) { <p class="hris-note">{{ documentFiles().length }} file dipilih.</p> }
+            </section>
+          </div>
           <section class="hris-card hris-form">
             <h2>Daftarkan dokumen karyawan</h2>
             <p class="hris-note">File disimpan pada volume privat server dan hanya dapat diunduh oleh administrator yang terautentikasi. PDF, JPEG, PNG, atau WebP hingga 10 MB.</p>
@@ -576,6 +610,10 @@
         }
 
         @if (section() === 'training' && isAdmin()) {
+          <div class="hris-layout">
+            <app-spreadsheet-import [columns]="trainingProgramImportColumns" [busy]="importingHrisData()" (importRows)="importTrainingPrograms($event)" />
+            <app-spreadsheet-import [columns]="trainingEnrollmentImportColumns" [busy]="importingHrisData()" (importRows)="importTrainingEnrollments($event)" />
+          </div>
           <div class="hris-layout">
             <form class="hris-card hris-form" (ngSubmit)="createTrainingProgram()">
               <h2>Buat program pelatihan</h2>
@@ -614,6 +652,10 @@
 
         @if (section() === 'reports' && isAdmin()) {
           @if (reports(); as report) {
+            <div class="report-export-actions">
+              <app-button buttonClass="admin-secondary-button" (click)="exportHrisReportsCsv()">Ekspor laporan CSV</app-button>
+              <app-button buttonClass="admin-secondary-button" (click)="exportHrisReportsXlsx()">Ekspor laporan Excel</app-button>
+            </div>
             <div class="hris-layout">
               <section class="hris-card"><h2>Karyawan</h2>@for (entry of reportCounts(report.employees); track entry[0]) { <p class="hris-list-row"><strong>{{ entry[0] }}</strong><span>{{ entry[1] }}</span></p> }</section>
               <section class="hris-card"><h2>Absensi 30 hari terakhir</h2>@for (entry of reportCounts(report.attendanceLast30Days); track entry[0]) { <p class="hris-list-row"><strong>{{ entry[0] }}</strong><span>{{ entry[1] }}</span></p> }</section>
@@ -777,7 +819,5 @@
             @if (!developmentPlans().length && !loading()) { <div class="admin-empty">Belum ada rencana pengembangan.</div> }
           </section>
         }
-      </section>
-    }
   </section>
 </app-admin-shell>

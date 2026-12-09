@@ -22,7 +22,45 @@ export interface PurchaseOrder {
   expectedDate: string | null;
   vendor?: { id: string; name: string };
   warehouse?: { id: string; code: string; name: string };
+  supplierResponse?: {
+    status: 'accepted' | 'rejected';
+    expectedArrivalDate: string | null;
+    asnNumber: string | null;
+    asnItems: Array<{ purchaseOrderLineId: string; quantity: string }>;
+    note: string | null;
+    respondedAt: string;
+  } | null;
   items: PurchaseOrderLine[];
+}
+
+export interface PurchasePriceVarianceReport {
+  from: string;
+  to: string;
+  summary: {
+    lineCount: number;
+    receivedQuantity: number;
+    purchaseOrderTotal: number;
+    invoiceTotal: number;
+    varianceTotal: number;
+  };
+  data: Array<{
+    receiptId: string;
+    purchaseOrderId: string;
+    receivedDate: string;
+    invoiceNumber: string | null;
+    vendorId: string;
+    vendorName: string;
+    receiptLineId: string;
+    purchaseOrderLineId: string;
+    sku: string;
+    itemName: string;
+    quantity: number;
+    purchaseOrderUnitCost: number;
+    invoiceUnitCost: number;
+    varianceAmount: number;
+    variancePercent: number | null;
+  }>;
+  pagination: { page: number; limit: number; total: number };
 }
 
 export interface SupplierReturn {
@@ -87,11 +125,25 @@ export interface FulfillmentOrder {
   pickupLocation: string | null;
   pickupWindowStart: string | null;
   pickupWindowEnd: string | null;
-  status: 'pending' | 'picking' | 'packed' | 'ready' | 'shipped' | 'delivered' | 'collected' | 'cancelled';
+  status: 'pending' | 'picking' | 'packed' | 'ready' | 'partially_shipped' | 'shipped' | 'delivered' | 'collected' | 'cancelled';
   recipientName: string | null;
   deliveryAddress: string | null;
   carrier: string | null;
   trackingNumber: string | null;
+  shipments?: Array<{
+    id: string;
+    carrier: string;
+    trackingNumber: string;
+    status: 'shipped' | 'delivered' | 'cancelled';
+    shippedAt: string;
+    deliveredAt: string | null;
+    items: Array<{
+      id: string;
+      saleItemId: string;
+      quantity: string;
+      saleItem?: { id: string; name: string; quantity: string | number };
+    }>;
+  }>;
   sale?: Sale & { customer?: { id: string; name: string } | null };
 }
 

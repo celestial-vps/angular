@@ -1,0 +1,75 @@
+<app-admin-shell
+  title="Manajemen Cabang"
+  description="Kelola cabang dan identitas cabang untuk mengelompokkan gudang serta akses pengguna."
+  eyebrow="PENGATURAN TOKO"
+  roleLabel="Administrator"
+  [errorMessage]="errorMessage()"
+  [successMessage]="successMessage()"
+  (logout)="logout()"
+>
+  <section class="admin-section branches-page">
+    <form class="admin-form-card branches-form" (ngSubmit)="save()">
+      <div class="form-card-heading">
+        <div>
+          <h2>{{ editingId() ? 'Ubah cabang' : 'Tambah cabang' }}</h2>
+          <p>Setiap gudang dan pengguna dapat ditautkan ke satu atau beberapa cabang.</p>
+        </div>
+        @if (editingId()) {
+          <button class="text-button" type="button" (click)="reset()">Batal ubah</button>
+        }
+      </div>
+      <div class="form-grid">
+        <app-form-field label="Kode cabang" forId="branchCode" [required]="true">
+          <input id="branchCode" name="branchCode" required maxlength="40" pattern="[A-Za-z0-9][A-Za-z0-9_-]{1,39}" [ngModel]="form().code" (ngModelChange)="updateField('code', $event)" />
+        </app-form-field>
+        <app-form-field label="Nama cabang" forId="branchName" [required]="true">
+          <input id="branchName" name="branchName" required maxlength="160" [ngModel]="form().name" (ngModelChange)="updateField('name', $event)" />
+        </app-form-field>
+        <app-form-field label="Alamat" forId="branchAddress">
+          <input id="branchAddress" name="branchAddress" maxlength="500" [ngModel]="form().address" (ngModelChange)="updateField('address', $event)" />
+        </app-form-field>
+        <app-form-field label="Telepon" forId="branchPhone">
+          <input id="branchPhone" name="branchPhone" type="tel" maxlength="30" [ngModel]="form().phone" (ngModelChange)="updateField('phone', $event)" />
+        </app-form-field>
+        <app-form-field label="Zona waktu" forId="branchTimezone">
+          <input id="branchTimezone" name="branchTimezone" required maxlength="80" placeholder="Asia/Jakarta" [ngModel]="form().timezone" (ngModelChange)="updateField('timezone', $event)" />
+        </app-form-field>
+      </div>
+      <app-button buttonClass="admin-primary-button" type="submit" [disabled]="saving()" [loading]="saving()">
+        {{ saving() ? 'Menyimpan...' : editingId() ? 'Simpan perubahan' : 'Tambah cabang' }}
+      </app-button>
+    </form>
+
+    <section class="admin-list-card" aria-labelledby="branches-heading">
+      <div class="form-card-heading">
+        <div><h2 id="branches-heading">Daftar cabang</h2><p>{{ branches().length }} cabang terdaftar.</p></div>
+        <app-button buttonClass="admin-secondary-button" [disabled]="loading()" (click)="load()">Muat ulang</app-button>
+      </div>
+      @if (loading()) {
+        <div class="admin-empty">Memuat cabang...</div>
+      } @else if (branches().length) {
+        <div class="admin-table-scroll">
+          <table class="admin-table">
+            <thead><tr><th>KODE / CABANG</th><th>GUDANG</th><th>ZONA WAKTU</th><th>STATUS</th><th>AKSI</th></tr></thead>
+            <tbody>
+              @for (branch of branches(); track branch.id) {
+                <tr>
+                  <td><strong>{{ branch.code }} · {{ branch.name }}</strong><small>{{ branch.address || 'Alamat belum diisi' }}</small></td>
+                  <td>{{ branch.warehouses.length }}</td>
+                  <td>{{ branch.timezone }}</td>
+                  <td>{{ branch.active ? 'Aktif' : 'Nonaktif' }}</td>
+                  <td><div class="product-actions">
+                    <button class="table-edit-button" type="button" (click)="edit(branch)">Ubah</button>
+                    <button class="table-deactivate-button" type="button" (click)="toggleActive(branch)">{{ branch.active ? 'Nonaktifkan' : 'Aktifkan' }}</button>
+                  </div></td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      } @else {
+        <div class="admin-empty">Belum ada cabang.</div>
+      }
+    </section>
+  </section>
+</app-admin-shell>

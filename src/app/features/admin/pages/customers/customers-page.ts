@@ -8,6 +8,7 @@ import {
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
+import { switchMap, throwError } from 'rxjs';
 import { AuthService } from '../../../../core/auth/auth.service';
 import { CUSTOMER_REPOSITORY } from '../../application/customer-repository.token';
 import { POS_REPOSITORY } from '../../../pos/application/pos-repository.token';
@@ -23,8 +24,11 @@ import { UiPagination } from '../../../../shared/ui/pagination/ui-pagination';
 import { UiSearchField } from '../../../../shared/ui/search-field/ui-search-field';
 import { UiSortHeader } from '../../../../shared/ui/sort-header/ui-sort-header';
 import { UiSpinner } from '../../../../shared/ui/spinner/ui-spinner';
+import { SpreadsheetImport, SpreadsheetImportColumn } from '../../../../shared/ui/spreadsheet-import/spreadsheet-import';
 import { apiErrorMessage } from '../../../../shared/utils/api-error-message';
 import { normalizePhoneNumber } from '../../../../shared/utils/normalize-phone-number';
+import { importSpreadsheetRows } from '../../../../shared/utils/spreadsheet-import';
+import { SpreadsheetRecord } from '../../../../shared/utils/spreadsheet';
 
 interface CustomerDraft {
   name: string;
@@ -35,6 +39,8 @@ interface CustomerDraft {
   customerCode: string;
   customerType: '' | 'individual' | 'business';
   companyName: string;
+  creditLimit: string;
+  creditTermDays: number;
   latitude: number | null;
   longitude: number | null;
   salesmanSearch: string;
@@ -51,12 +57,26 @@ const emptyDraft = (): CustomerDraft => ({
   customerCode: '',
   customerType: '',
   companyName: '',
+  creditLimit: '',
+  creditTermDays: 30,
   latitude: null,
   longitude: null,
   salesmanSearch: '',
   salesmanId: '',
   active: true,
 });
+
+const customerImportColumns: SpreadsheetImportColumn[] = [
+  { key: 'name', label: 'Nama', required: true },
+  { key: 'phone', label: 'Telepon', required: true },
+  { key: 'email', label: 'Email' },
+  { key: 'customerCode', label: 'Kode Customer' },
+  { key: 'customerType', label: 'Tipe Customer' },
+  { key: 'companyName', label: 'Nama Perusahaan' },
+  { key: 'address', label: 'Alamat' },
+  { key: 'notes', label: 'Catatan' },
+  { key: 'salesmanEmail', label: 'Email Salesman', required: true },
+];
 
 @Component({
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -71,6 +91,7 @@ const emptyDraft = (): CustomerDraft => ({
     UiPagination,
     UiSearchField,
     UiSortHeader,
+    SpreadsheetImport,
     UiSpinner,
   ],
   selector: 'app-customers-page',
@@ -101,6 +122,8 @@ export class CustomersPage implements OnDestroy, OnInit {
   protected readonly deactivatingId = signal<string | null>(null);
   protected readonly errorMessage = signal('');
   protected readonly successMessage = signal('');
+  protected readonly importing = signal(false);
+  protected readonly importColumns = customerImportColumns;
   private readonly selectedImageObjectUrl = signal<string | null>(null);
 
   ngOnInit(): void {
@@ -180,6 +203,8 @@ export class CustomersPage implements OnDestroy, OnInit {
       customerCode: form.customerCode.trim() || null,
       customerType: form.customerType || null,
       companyName: form.companyName.trim() || null,
+      creditLimit: form.creditLimit.trim() ? form.creditLimit.trim() : null,
+      creditTermDays: form.creditTermDays,
       latitude: form.latitude,
       longitude: form.longitude,
       salesmanId: form.salesmanId,
@@ -207,9 +232,63 @@ export class CustomersPage implements OnDestroy, OnInit {
           });
           return;
         }
+
         this.customerSaved(Boolean(id));
       },
       error: (error: unknown) => this.fail(error, 'Customer gagal disimpan.'),
+    });
+  }
+
+  protected importCustomers(rows: SpreadsheetRecord[]): void {
+    this.importing.set(true);
+    this.errorMessage.set('');
+    this.successMessage.set('');
+    importSpreadsheetRows(rows, (row) => {
+      const email = String(row['salesmanEmail'] ?? '').trim().toLocaleLowerCase();
+      const rawCustomerType = String(row['customerType'] ?? '').trim();
+      if (rawCustomerType && rawCustomerType !== 'individual' && rawCustomerType !== 'business') {
+        throw new Error('Tipe customer harus individual atau business.');
+      }
+      const customerType: Customer['customerType'] =
+        rawCustomerType === 'individual' || rawCustomerType === 'business' ? rawCustomerType : null;
+      const phone = normalizePhoneNumber(String(row['phone'] ?? ''));
+      if (!phone) throw new Error('Nomor telepon customer tidak valid.');
+      return this.pos.getSalesmen({ limit: 5, search: email }).pipe(
+        switchMap((result) => {
+          const salesman = result.data.find((user) =>
+            user.active && user.email.toLocaleLowerCase() === email,
+          );
+          if (!salesman) return throwError(() => new Error(`Salesman ${email} tidak ditemukan atau tidak aktif.`));
+          return this.customersRepository.createCustomer({
+            name: String(row['name'] ?? '').trim(),
+            phone,
+            email: optionalText(row['email']),
+            address: optionalText(row['address']),
+            notes: optionalText(row['notes']),
+            customerCode: optionalText(row['customerCode']),
+            customerType,
+            companyName: optionalText(row['companyName']),
+            latitude: null,
+            longitude: null,
+            salesmanId: String(salesman.id),
+            active: true,
+          });
+        }),
+      );
+    }).subscribe({
+      next: (result) => {
+        this.importing.set(false);
+        this.loadCustomers();
+        if (result.failed) {
+          this.errorMessage.set(importSummary('customer', result));
+        } else {
+          this.successMessage.set(`${result.created} customer berhasil diimpor.`);
+        }
+      },
+      error: (error: unknown) => {
+        this.importing.set(false);
+        this.fail(error, 'Impor customer gagal.');
+      },
     });
   }
 
@@ -227,6 +306,8 @@ export class CustomersPage implements OnDestroy, OnInit {
       customerCode: customer.customerCode ?? '',
       customerType: customer.customerType ?? '',
       companyName: customer.companyName ?? '',
+      creditLimit: customer.creditLimit == null ? '' : String(customer.creditLimit),
+      creditTermDays: customer.creditTermDays ?? 30,
       latitude: customer.latitude ?? null,
       longitude: customer.longitude ?? null,
       salesmanSearch: customer.salesmanName ?? '',
@@ -363,4 +444,14 @@ export class CustomersPage implements OnDestroy, OnInit {
   private restoreImagePreview(): void {
     this.customerImagePreview.set(this.currentImageUrl());
   }
+}
+
+function optionalText(value: unknown): string | null {
+  const text = String(value ?? '').trim();
+  return text || null;
+}
+
+function importSummary(entity: string, result: { created: number; failed: number; failures: string[] }): string {
+  const details = result.failures.slice(0, 3).join(' ');
+  return `Impor ${entity} selesai: ${result.created} berhasil, ${result.failed} gagal. ${details}`;
 }

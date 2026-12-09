@@ -3,9 +3,10 @@ import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, OnIni
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
-import { EMPTY, forkJoin, Observable, Subject, catchError, debounceTime, map, switchMap } from 'rxjs';
+import { EMPTY, defer, forkJoin, Observable, Subject, catchError, debounceTime, map, switchMap } from 'rxjs';
 import { AuthService } from '../../../../core/auth/auth.service';
 import { InventoryApiService } from '../../../../core/data-access/inventory-api.service';
+import { BranchApiService } from '../../../../core/data-access/branch-api.service';
 import { PosApiService } from '../../../../core/data-access/pos-api.service';
 import { RawMaterialApiService } from '../../../../core/data-access/raw-material-api.service';
 import {
@@ -19,12 +20,17 @@ import {
   InventoryStocktake,
   InventoryWarehouse,
 } from '../../domain/models/inventory.models';
+import { StoreBranch } from '../../../../shared/models/branch.models';
+import { RawMaterial } from '../../domain/models/raw-material.models';
 import { UiAdminShell } from '../../../../shared/ui/admin-shell/ui-admin-shell';
 import { UiButton } from '../../../../shared/ui/button/ui-button';
 import { UiFormField } from '../../../../shared/ui/form-field/ui-form-field';
 import { UiPagination } from '../../../../shared/ui/pagination/ui-pagination';
+import { SpreadsheetImport, SpreadsheetImportColumn } from '../../../../shared/ui/spreadsheet-import/spreadsheet-import';
 import { apiErrorMessage } from '../../../../shared/utils/api-error-message';
 import { formatMoney } from '../../../../shared/utils/format-money';
+import { SpreadsheetRecord } from '../../../../shared/utils/spreadsheet';
+import { Product } from '../../../../shared/models/product.models';
 
 type InventoryTab = 'stock' | 'reorder' | 'warehouses' | 'receipt' | 'adjustment' | 'transfer' | 'stocktake' | 'expiry' | 'movements';
 type ItemType = 'product' | 'raw-material';
@@ -40,6 +46,16 @@ type StocktakeDraftLine = {
   expiryDate?: string;
 };
 
+const openingStockImportColumns: SpreadsheetImportColumn[] = [
+  { key: 'itemType', label: 'Jenis Barang', required: true },
+  { key: 'sku', label: 'SKU', required: true },
+  { key: 'quantity', label: 'Jumlah', required: true, type: 'number' },
+  { key: 'unitCost', label: 'Biaya per Unit', type: 'number' },
+  { key: 'lotNumber', label: 'Nomor Batch' },
+  { key: 'expiryDate', label: 'Tanggal Kedaluwarsa', type: 'date' },
+  { key: 'serialNumbers', label: 'Nomor Seri' },
+];
+
 const today = (): string => {
   const date = new Date();
   date.setMinutes(date.getMinutes() - date.getTimezoneOffset());
@@ -48,13 +64,14 @@ const today = (): string => {
 
 @Component({
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [DatePipe, DecimalPipe, FormsModule, UiAdminShell, UiButton, UiFormField, UiPagination],
+  imports: [DatePipe, DecimalPipe, FormsModule, UiAdminShell, UiButton, UiFormField, UiPagination, SpreadsheetImport],
   selector: 'app-inventory-page',
   styleUrl: './inventory-page.scss',
   templateUrl: './inventory-page.html',
 })
 export class InventoryPage implements OnInit {
   private readonly inventory = inject(InventoryApiService);
+  private readonly branchApi = inject(BranchApiService);
   private readonly productsApi = inject(PosApiService);
   private readonly rawMaterialsApi = inject(RawMaterialApiService);
   private readonly destroyRef = inject(DestroyRef);
@@ -84,10 +101,13 @@ export class InventoryPage implements OnInit {
   protected readonly loadingItems = signal(false);
   protected readonly loadingReorder = signal(false);
   protected readonly saving = signal(false);
+  protected readonly importingStock = signal(false);
+  protected readonly openingStockImportColumns = openingStockImportColumns;
   protected readonly errorMessage = signal('');
   protected readonly successMessage = signal('');
   protected readonly search = signal('');
   protected readonly warehouses = signal<InventoryWarehouse[]>([]);
+  protected readonly branches = signal<StoreBranch[]>([]);
   protected readonly balances = signal<InventoryBalance[]>([]);
   protected readonly balancePage = signal(1);
   protected readonly balancePageSize = 20;
@@ -112,7 +132,7 @@ export class InventoryPage implements OnInit {
   protected readonly rawMaterialTotal = signal(0);
   protected readonly itemPageSize = 20;
   private readonly itemRequestIds: Record<ItemType, number> = { product: 0, 'raw-material': 0 };
-  protected readonly warehouseDraft = signal({ code: '', name: '', locationName: 'Lokasi Utama' });
+  protected readonly warehouseDraft = signal({ code: '', name: '', locationName: 'Lokasi Utama', branchId: '' });
   protected readonly locationDraft = signal({ warehouseId: '', code: '', name: '' });
   protected readonly receiptDraft = signal({
     locationId: '', itemType: 'product' as ItemType, itemId: '', quantity: '',
@@ -197,6 +217,7 @@ export class InventoryPage implements OnInit {
     const reorderWarehouseId = this.reorderWarehouseId();
     forkJoin({
       warehouses: this.inventory.getWarehouses(),
+      branches: this.branchApi.list(),
       reorderAlerts: this.inventory.getReorderAlerts({
         page: this.reorderPage(),
         limit: this.reorderPageSize,
@@ -210,6 +231,11 @@ export class InventoryPage implements OnInit {
     }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (result) => {
         this.warehouses.set(result.warehouses);
+        this.branches.set(result.branches.filter((branch) => branch.active));
+        const firstActiveBranch = result.branches.find((branch) => branch.active);
+        if (!this.warehouseDraft().branchId && firstActiveBranch) {
+          this.warehouseDraft.update((draft) => ({ ...draft, branchId: firstActiveBranch.id }));
+        }
         this.reorderAlerts.set(result.reorderAlerts.data);
         this.reorderTotal.set(result.reorderAlerts.pagination.total);
         this.movements.set(result.movements.data);
@@ -405,7 +431,7 @@ export class InventoryPage implements OnInit {
   protected saveWarehouse(): void {
     const draft = this.warehouseDraft();
     this.submit(this.inventory.createWarehouse(draft), 'Gudang berhasil dibuat.');
-    this.warehouseDraft.set({ code: '', name: '', locationName: 'Lokasi Utama' });
+    this.warehouseDraft.update((draft) => ({ ...draft, code: '', name: '', locationName: 'Lokasi Utama' }));
   }
 
   protected makeDefault(id: string): void {
@@ -458,6 +484,80 @@ export class InventoryPage implements OnInit {
       reference: draft.reference || undefined,
       lines: lines.map(({ itemName: _itemName, sku: _sku, ...line }) => line),
     }), 'Penerimaan stok berhasil dicatat.', () => this.receiptLines.set([]));
+  }
+
+  protected importOpeningStock(rows: SpreadsheetRecord[]): void {
+    const locationId = this.receiptDraft().locationId;
+    if (!locationId) {
+      this.errorMessage.set('Pilih lokasi tujuan sebelum mengimpor stok awal.');
+      return;
+    }
+
+    this.importingStock.set(true);
+    this.errorMessage.set('');
+    this.successMessage.set('');
+    const lookups = rows.map((row) => defer(() => {
+      const itemType = String(row['itemType'] ?? '').trim();
+      if (itemType !== 'product' && itemType !== 'raw-material') {
+        throw new Error('Jenis barang harus product atau raw-material.');
+      }
+      const sku = String(row['sku'] ?? '').trim();
+      const quantity = Number(row['quantity']);
+      if (!Number.isFinite(quantity) || quantity <= 0 ||
+        (itemType === 'product' && !Number.isSafeInteger(quantity))) {
+        throw new Error(`Jumlah stok untuk SKU ${sku} tidak valid.`);
+      }
+      const item$: Observable<Product | RawMaterial | undefined> = itemType === 'product'
+        ? this.productsApi.getProducts({ page: 1, limit: 100, search: sku })
+          .pipe(map((result) => result.data.find((candidate) =>
+            candidate.sku.toLocaleLowerCase() === sku.toLocaleLowerCase(),
+          )))
+        : this.rawMaterialsApi.getRawMaterials({ page: 1, limit: 100, search: sku })
+          .pipe(map((result) => result.data.find((candidate) =>
+            candidate.sku.toLocaleLowerCase() === sku.toLocaleLowerCase(),
+          )));
+      return item$.pipe(map((item) => {
+        if (!item) throw new Error(`SKU ${sku} (${itemType}) tidak ditemukan.`);
+        const unitCost = row['unitCost'] === null || row['unitCost'] === undefined
+          ? Number('unitCost' in item ? item.unitCost : item.costPrice ?? 0)
+          : Number(row['unitCost']);
+        if (!Number.isFinite(unitCost) || unitCost < 0) throw new Error(`Biaya per unit SKU ${sku} tidak valid.`);
+        const serialNumbers = String(row['serialNumbers'] ?? '')
+          .split(/[,;\n]/)
+          .map((serial) => serial.trim())
+          .filter(Boolean);
+        if (item.trackingMode === 'serial_number' && serialNumbers.length !== quantity) {
+          throw new Error(`SKU ${sku} memerlukan satu nomor seri untuk setiap unit.`);
+        }
+        return {
+          itemType,
+          itemId: item.id,
+          itemName: item.name,
+          sku: item.sku,
+          quantity: String(quantity),
+          unitCost: String(unitCost),
+          lotNumber: optionalText(row['lotNumber']) ?? undefined,
+          expiryDate: optionalText(row['expiryDate']) ?? undefined,
+          serialNumbers,
+        } satisfies InventoryDraftLine;
+      }));
+    }));
+
+    forkJoin(lookups).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (lines) => {
+        this.receiptLines.update((current) => [...current, ...lines]);
+        this.receiptDraft.update((draft) => ({
+          ...draft,
+          reference: draft.reference || `OPENING-${today()}`,
+        }));
+        this.importingStock.set(false);
+        this.successMessage.set(`${lines.length} baris stok awal ditambahkan ke penerimaan. Periksa baris lalu proses untuk menyimpan.`);
+      },
+      error: (error: unknown) => {
+        this.importingStock.set(false);
+        this.fail(error, 'Impor stok awal gagal divalidasi.');
+      },
+    });
   }
 
   protected adjust(): void {
@@ -758,4 +858,9 @@ export class InventoryPage implements OnInit {
     this.loadingItems.set(false);
     this.saving.set(false);
   }
+}
+
+function optionalText(value: unknown): string | null {
+  const text = String(value ?? '').trim();
+  return text || null;
 }

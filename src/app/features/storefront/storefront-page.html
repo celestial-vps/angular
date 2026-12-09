@@ -1,0 +1,123 @@
+<main class="store-page">
+  <header class="store-header">
+    <a class="store-brand" routerLink="/shop">KASIR<span>.</span></a>
+    <nav class="store-nav" aria-label="Navigasi toko">
+      @if (isCustomer()) {
+        <a routerLink="/shop/orders">Pesanan saya</a>
+        <span>{{ profile()?.name || auth.user()?.name }}</span>
+      } @else {
+        <a routerLink="/login">Masuk</a>
+        <a class="store-link" routerLink="/shop/register">Daftar</a>
+      }
+    </nav>
+  </header>
+
+  <section class="store-hero">
+    <p class="store-eyebrow">TOKO ONLINE</p>
+    <h1>Belanja kebutuhanmu, lebih mudah.</h1>
+    <p>Pilih produk, atur pengambilan atau pengiriman, lalu bayar melalui invoice online.</p>
+    <input class="store-search" type="search" aria-label="Cari produk" placeholder="Cari nama atau SKU produk"
+      [ngModel]="search()" (ngModelChange)="search.set($event)" />
+  </section>
+
+  @if (errorMessage()) { <p class="store-error" role="alert">{{ errorMessage() }}</p> }
+  @if (successMessage()) { <p class="store-success" role="status">{{ successMessage() }}</p> }
+
+  <div class="store-layout">
+    <section class="catalog" aria-label="Katalog produk">
+      @if (loading()) {
+        <p>Memuat katalog...</p>
+      } @else if (filteredProducts().length === 0) {
+        <p>Produk tidak ditemukan.</p>
+      } @else {
+        <div class="product-grid">
+          @for (product of filteredProducts(); track product.id) {
+            <article class="product-card">
+              @if (product.imageUrl) {
+                <img [src]="product.imageUrl" [alt]="product.name" />
+              } @else {
+                <div class="product-placeholder" aria-hidden="true">{{ product.name.slice(0, 1) }}</div>
+              }
+              <p class="store-eyebrow">{{ product.category }}</p>
+              <h2>{{ product.name }}</h2>
+              <p class="product-sku">{{ product.sku }}</p>
+              <strong>{{ formatMoney(product.salePrice) }}</strong>
+              <button type="button" class="store-button" (click)="addToCart(product)">Tambah</button>
+            </article>
+          }
+        </div>
+      }
+    </section>
+
+    <aside class="cart-panel">
+      <h2>Keranjang</h2>
+      @if (cart().length === 0) {
+        <p class="muted">Keranjang masih kosong.</p>
+      } @else {
+        @for (line of cart(); track line.product.id) {
+          <div class="cart-line">
+            <div><strong>{{ line.product.name }}</strong><small>{{ formatMoney(line.product.salePrice) }}</small></div>
+            <input type="number" min="0" [ngModel]="line.quantity"
+              [attr.aria-label]="'Jumlah ' + line.product.name"
+              (ngModelChange)="changeQuantity(line.product.id, +$event)" />
+          </div>
+        }
+        <div class="cart-total"><span>Subtotal estimasi</span><strong>{{ formatMoney(total()) }}</strong></div>
+        <p class="muted">Pajak dan promosi yang berlaku dihitung ulang oleh server; total final tampil setelah pesanan dibuat.</p>
+
+        @if (isCustomer()) {
+          <label>Gudang/cabang
+            <select [ngModel]="selectedWarehouseId()" (ngModelChange)="selectedWarehouseId.set($event)">
+              @for (warehouse of warehouses(); track warehouse.id) {
+                <option [value]="warehouse.id">{{ warehouse.name }}</option>
+              }
+            </select>
+          </label>
+          <label>Metode pembayaran
+            <select [ngModel]="paymentMethod()" (ngModelChange)="paymentMethod.set($event)">
+              <option value="bank_transfer">Transfer bank</option>
+              <option value="card">Kartu / e-wallet</option>
+            </select>
+          </label>
+          <label>Pesanan dipenuhi dengan
+            <select [ngModel]="fulfillmentType()" (ngModelChange)="fulfillmentType.set($event)">
+              <option value="pickup">Ambil di toko</option>
+              <option value="delivery">Pengiriman</option>
+            </select>
+          </label>
+          @if (fulfillmentType() === 'pickup') {
+            <label>Lokasi pengambilan
+              <input [ngModel]="pickupLocation()" (ngModelChange)="pickupLocation.set($event)" />
+            </label>
+          } @else {
+            <label>Nama penerima
+              <input [ngModel]="recipientName()" (ngModelChange)="recipientName.set($event)" required />
+            </label>
+            <label>Alamat pengiriman
+              <textarea rows="3" [ngModel]="deliveryAddress()" (ngModelChange)="deliveryAddress.set($event)" required></textarea>
+            </label>
+          }
+          <button type="button" class="store-button" [disabled]="submitting() || !warehouses().length" (click)="checkout()">
+            {{ submitting() ? 'Memproses...' : 'Buat pesanan & bayar' }}
+          </button>
+        } @else {
+          <a class="store-button" routerLink="/login">Masuk untuk checkout</a>
+          <a class="store-link centered-link" routerLink="/shop/register">Belum punya akun? Daftar</a>
+        }
+      }
+    </aside>
+  </div>
+
+  @if (currentSale(); as sale) {
+    <section class="payment-card" aria-live="polite">
+      <p class="store-eyebrow">PESANAN {{ sale.id.slice(0, 8) }}</p>
+      <h2>Status: {{ sale.status === 'done' ? 'Lunas' : sale.status === 'failed' ? 'Gagal' : 'Menunggu pembayaran' }}</h2>
+      <p>Total {{ formatMoney(sale.total) }} · {{ sale.fulfillmentType === 'delivery' ? 'Pengiriman' : 'Pickup' }}</p>
+      @if (sale.paymentUrl) {
+        <a class="store-button" [href]="sale.paymentUrl" target="_blank" rel="noopener noreferrer">Buka tautan pembayaran</a>
+      } @else if (sale.status === 'waiting') {
+        <p class="muted">Tautan invoice sedang disiapkan. Status diperbarui otomatis.</p>
+      }
+    </section>
+  }
+</main>

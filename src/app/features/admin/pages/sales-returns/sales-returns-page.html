@@ -10,6 +10,30 @@
 >
   <section class="admin-section returns-page">
     <section class="returns-card">
+      <h2>Impor retur dari Excel / CSV</h2>
+      <p>Satu baris per barang retur. Gunakan ID Baris Penjualan dari detail transaksi; semua transaksi akan divalidasi lebih dulu. Refund baru dikirim setelah konfirmasi.</p>
+      <app-spreadsheet-import [columns]="returnImportColumns" [busy]="preparingReturns() || importingReturns()" (importRows)="prepareReturnImport($event)" />
+      @if (preparedReturns().length) {
+        <div class="returns-import-review">
+          <strong>{{ preparedReturns().length }} transaksi siap diproses</strong>
+          <div class="admin-table-scroll">
+            <table class="admin-table">
+              <thead><tr><th>ID PENJUALAN</th><th>JUMLAH BARIS</th><th>ESTIMASI REFUND</th></tr></thead>
+              <tbody>@for (item of preparedReturns(); track item.saleId) {
+                <tr><td>{{ item.saleId }}</td><td>{{ item.request.items.length }}</td><td>{{ formatMoney(item.estimatedRefund) }}</td></tr>
+              }</tbody>
+            </table>
+          </div>
+          <p class="returns-note">Estimasi dihitung dari harga unit, belum termasuk aturan pajak atau pembulatan sisi server.</p>
+          <div class="returns-import-actions">
+            <app-button buttonClass="admin-secondary-button" [disabled]="importingReturns()" (click)="cancelPreparedReturns()">Batalkan draft</app-button>
+            <app-button buttonClass="admin-primary-button" [disabled]="importingReturns()" [loading]="importingReturns()" (click)="submitPreparedReturns()">Kirim refund</app-button>
+          </div>
+        </div>
+      }
+    </section>
+
+    <section class="returns-card">
       <h2>Cari transaksi</h2>
       <p>Gunakan ID transaksi pada struk atau detail penjualan.</p>
       <div class="returns-search">
@@ -28,10 +52,58 @@
       </div>
     </section>
 
+    <section class="returns-card">
+      <h2>Pengajuan retur pelanggan</h2>
+      @if (loadingRequests()) {
+        <div class="admin-empty">Memuat pengajuan retur...</div>
+      } @else if (returnRequests().length) {
+        <div class="admin-table-scroll">
+          <table class="admin-table">
+            <thead><tr><th>DIAJUKAN</th><th>ID PENJUALAN</th><th>ALASAN</th><th>BARANG</th><th>STATUS</th><th>TINDAKAN</th></tr></thead>
+            <tbody>
+              @for (request of returnRequests(); track request.id) {
+                <tr>
+                  <td>{{ request.createdAt | date: 'short' }}</td>
+                  <td><strong>{{ request.saleId }}</strong></td>
+                  <td>{{ request.requestData.reason }}</td>
+                  <td>{{ request.requestData.items.length }} baris</td>
+                  <td>{{ request.status }}</td>
+                  <td>
+                    @if (request.status === 'pending') {
+                      <div class="returns-import-actions">
+                        <app-button buttonClass="admin-secondary-button" [disabled]="reviewingRequestId() === request.id" (click)="reviewRequest(request, 'rejected')">Tolak</app-button>
+                        <app-button buttonClass="admin-primary-button" [disabled]="reviewingRequestId() === request.id" [loading]="reviewingRequestId() === request.id" (click)="reviewRequest(request, 'approved')">Setujui & proses</app-button>
+                      </div>
+                    } @else if (request.saleReturnId) {
+                      <span>Retur {{ request.saleReturnId.slice(0, 8) }}</span>
+                    } @else {
+                      {{ request.decisionNote || '—' }}
+                    }
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      } @else {
+        <div class="admin-empty">Belum ada pengajuan retur pelanggan.</div>
+      }
+    </section>
+
     @if (sale(); as selectedSale) {
       <section class="returns-card">
         <h2>Detail penjualan</h2>
         <p>Transaksi {{ selectedSale.id }} · {{ selectedSale.createdAt | date: 'medium' }} · Total {{ formatMoney(selectedSale.total) }}</p>
+        <label class="returns-exchange-toggle">
+          <input type="checkbox" [ngModel]="exchangeMode()" (ngModelChange)="setExchangeMode($event)" name="exchangeMode" />
+          Proses sebagai tukar barang
+        </label>
+        @if (+selectedSale.giftCardAmount > 0) {
+          <p class="returns-note">Tender gift card awal {{ formatMoney(selectedSale.giftCardAmount) }}. Bagian refund gift card dikreditkan kembali ke kartu asal secara proporsional; memilih metode refund lain mengalihkan seluruh nilai ke metode tersebut.</p>
+        }
+        @if (+(selectedSale.storeCreditAmount ?? '0') > 0) {
+          <p class="returns-note">Tender store credit awal {{ formatMoney(selectedSale.storeCreditAmount) }}. Refund dengan metode awal dikembalikan proporsional ke saldo pelanggan.</p>
+        }
         <form class="returns-form" (ngSubmit)="submitReturn()">
           <div class="admin-table-scroll">
             <table class="admin-table">
@@ -88,22 +160,86 @@
               </tbody>
             </table>
           </div>
+          @if (exchangeMode()) {
+            <section class="returns-exchange">
+              <h3>Barang pengganti</h3>
+              @if (!selectedSale.customerId) {
+                <p class="returns-note">Tukar barang hanya tersedia untuk transaksi yang terhubung ke akun pelanggan.</p>
+              }
+              <div class="returns-search">
+                <app-form-field label="Cari produk" forId="replacementSearch">
+                  <input id="replacementSearch" name="replacementSearch" [ngModel]="productSearch()" (ngModelChange)="updateProductSearch($event)" (keydown.enter)="$event.preventDefault(); searchReplacementProducts()" />
+                </app-form-field>
+                <app-button buttonClass="admin-secondary-button" type="button" [disabled]="loadingProducts()" [loading]="loadingProducts()" (click)="searchReplacementProducts()">Cari produk</app-button>
+              </div>
+              <div class="returns-search">
+                <app-form-field label="Produk pengganti" forId="replacementProduct">
+                  <select id="replacementProduct" name="replacementProduct" [ngModel]="replacementProductId()" (ngModelChange)="updateReplacementProduct($event)">
+                    <option value="">Pilih produk</option>
+                    @for (product of products(); track product.id) {
+                      <option [value]="product.id">{{ product.name }} · {{ product.sku }} · {{ formatMoney(product.salePrice) }}</option>
+                    }
+                  </select>
+                </app-form-field>
+                <app-button buttonClass="admin-secondary-button" type="button" (click)="addReplacementProduct()">Tambah produk</app-button>
+              </div>
+              @if (replacementItems().length) {
+                <div class="admin-table-scroll">
+                  <table class="admin-table">
+                    <thead><tr><th>PRODUK</th><th>HARGA SAAT INI</th><th>JUMLAH</th><th></th></tr></thead>
+                    <tbody>
+                      @for (line of replacementItems(); track line.product.id) {
+                        <tr>
+                          <td>{{ line.product.name }} · {{ line.product.sku }}</td>
+                          <td>{{ formatMoney(line.product.salePrice) }}</td>
+                          <td><input type="number" min="1" step="1" [name]="'replacement-' + line.product.id" [ngModel]="line.quantity" (ngModelChange)="updateReplacementQuantity(line.product.id, $event === null ? 0 : +$event)" /></td>
+                          <td><button type="button" class="returns-remove" (click)="removeReplacementProduct(line.product.id)">Hapus</button></td>
+                        </tr>
+                      }
+                    </tbody>
+                  </table>
+                </div>
+              } @else {
+                <div class="admin-empty">Belum ada produk pengganti dipilih.</div>
+              }
+              <div class="returns-form-fields">
+                <app-form-field label="Metode untuk selisih pembayaran" forId="replacementPaymentMethod">
+                  <select id="replacementPaymentMethod" name="replacementPaymentMethod" [ngModel]="replacementPaymentMethod()" (ngModelChange)="updateReplacementPaymentMethod($event)">
+                    <option value="cash">Tunai</option>
+                    <option value="bank_transfer">Transfer bank</option>
+                    <option value="card">Kartu</option>
+                    <option value="qris">QRIS</option>
+                    <option value="edc">EDC</option>
+                  </select>
+                </app-form-field>
+                <app-form-field label="Pembayaran selisih" forId="replacementAmountPaid">
+                  <input id="replacementAmountPaid" name="replacementAmountPaid" type="number" min="0" step="0.01" [ngModel]="replacementAmountPaid()" (ngModelChange)="updateReplacementAmountPaid($event)" />
+                </app-form-field>
+              </div>
+              <p class="returns-note">Refund retur dikonversi menjadi store credit pada transaksi yang sama. Sistem memakai kredit sebesar nilai replacement yang dapat ditutup; pelanggan membayar kekurangan di atas. Kelebihan tetap menjadi saldo kredit. Nilai akhir dihitung ulang server berdasarkan harga, diskon, dan pajak.</p>
+            </section>
+          }
           <div class="returns-form-fields">
             <app-form-field label="Alasan retur" forId="returnReason" [required]="true">
               <input id="returnReason" name="returnReason" required minlength="3" maxlength="500" [ngModel]="reason()" (ngModelChange)="updateReason($event)" />
             </app-form-field>
-            <app-form-field label="Metode refund" forId="refundMethod">
-              <select id="refundMethod" name="refundMethod" [ngModel]="refundMethod()" (ngModelChange)="updateRefundMethod($event)">
-                <option value="original">Metode pembayaran awal</option>
-                <option value="cash">Tunai</option>
-                <option value="bank_transfer">Transfer bank</option>
-                <option value="card">Kartu</option>
-              </select>
-            </app-form-field>
+            @if (!exchangeMode()) {
+              <app-form-field label="Metode refund" forId="refundMethod">
+                <select id="refundMethod" name="refundMethod" [ngModel]="refundMethod()" (ngModelChange)="updateRefundMethod($event)">
+                  <option value="original">Metode pembayaran awal</option>
+                  <option value="cash">Tunai</option>
+                  <option value="bank_transfer">Transfer bank</option>
+                  <option value="card">Kartu</option>
+                  <option value="qris">QRIS</option>
+                  <option value="edc">EDC</option>
+                  <option value="store_credit" [disabled]="!selectedSale.customerId">Store credit pelanggan</option>
+                </select>
+              </app-form-field>
+            }
           </div>
-          <p class="returns-note">Refund dan jurnal pembalik dicatat dalam satu transaksi. Barang hanya menambah stok jika opsi kembalikan ke stok dipilih.</p>
+          <p class="returns-note">{{ exchangeMode() ? 'Retur, saldo store credit, checkout barang pengganti, stok, dan jurnal diproses dalam satu transaksi.' : 'Refund dan jurnal pembalik dicatat dalam satu transaksi. Barang hanya menambah stok jika opsi kembalikan ke stok dipilih.' }}</p>
           <app-button buttonClass="admin-primary-button" type="submit" [disabled]="saving() || loadingSale()">
-            {{ saving() ? 'Memproses...' : 'Proses retur' }}
+            {{ saving() ? 'Memproses...' : exchangeMode() ? 'Proses tukar barang' : 'Proses retur' }}
           </app-button>
         </form>
       </section>
@@ -116,7 +252,7 @@
       } @else if (returns().length) {
         <div class="admin-table-scroll">
           <table class="admin-table">
-            <thead><tr><th>TANGGAL</th><th>ID PENJUALAN</th><th>BARANG</th><th>ALASAN</th><th>REFUND</th><th>DIBAYAR MELALUI</th></tr></thead>
+            <thead><tr><th>TANGGAL</th><th>ID PENJUALAN</th><th>BARANG</th><th>ALASAN</th><th>REFUND</th><th>KE GIFT CARD</th><th>KE STORE CREDIT</th><th>DIBAYAR MELALUI</th></tr></thead>
             <tbody>
               @for (saleReturn of returns(); track saleReturn.id) {
                 <tr>
@@ -125,6 +261,8 @@
                   <td>{{ lineSummary(saleReturn) }}</td>
                   <td>{{ saleReturn.reason }}</td>
                   <td>{{ formatMoney(saleReturn.refundAmount) }}</td>
+                  <td>{{ formatMoney(saleReturn.giftCardRefundAmount) }}</td>
+                  <td>{{ formatMoney(saleReturn.storeCreditRefundAmount ?? '0') }}</td>
                   <td>{{ saleReturn.refundPaymentMethod }}</td>
                 </tr>
               }

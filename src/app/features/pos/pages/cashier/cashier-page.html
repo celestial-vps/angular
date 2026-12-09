@@ -13,9 +13,6 @@
             apiConnected() ? 'Terhubung' : loadingProducts() ? 'Menghubungkan' : 'Tidak terhubung'
           }}
         </app-badge>
-        <button class="icon-button notification-button" type="button" aria-label="Notifikasi">
-          ♧<span class="notification-dot"></span>
-        </button>
         <span class="topbar-date">{{ todayLabel }}</span>
       </div>
     </header>
@@ -73,8 +70,18 @@
           <span class="success-symbol">✓</span>
           <span
             >Transaksi <strong>{{ sale.id }}</strong> berhasil dibuat dengan status
-            <strong>{{ sale.status }}</strong> · {{ formatMoney(sale.changeDue) }} kembalian.</span
+            <strong>{{ sale.status }}</strong> · {{ formatMoney(sale.changeDue ?? 0) }} kembalian.</span
           >
+          @if (sale.status === 'done' && !voidRequestSubmitted()) {
+            <form class="void-request-form" (ngSubmit)="requestSaleVoid(sale)">
+              <label>Ajukan void (alasan wajib)
+                <input required minlength="3" maxlength="500" name="saleVoidReason" [ngModel]="voidReasonDraft()" (ngModelChange)="voidReasonDraft.set($event)" />
+              </label>
+              <app-button buttonClass="button button-quiet" type="submit" [disabled]="voidRequestSaving()" [loading]="voidRequestSaving()">Ajukan ke admin</app-button>
+            </form>
+          } @else if (voidRequestSubmitted()) {
+            <small>{{ voidRequestMessage() }}</small>
+          }
           <button type="button" aria-label="Tutup pesan" (click)="successSale.set(null)">×</button>
         </app-alert>
       }
@@ -106,7 +113,7 @@
               <span>Saldo awal kas (Rp)</span>
               <input type="number" min="0" step="0.01" [ngModel]="openingFloat()" (ngModelChange)="openingFloat.set($event === null ? null : +$event)" />
             </label>
-            <button type="button" class="button button-primary" [disabled]="openingFloat() === null" (click)="openCashierShift()">Buka shift</button>
+            <button type="button" class="button button-primary" [disabled]="!validOpeningFloat()" (click)="openCashierShift()">Buka shift</button>
           }
           @if (shiftReconciliation(); as reconciliation) {
             <span class="summary-footnote">
@@ -250,7 +257,7 @@
                   aria-label="Pilih customer"
                   [disabled]="loadingCustomers() || !activeCustomers().length"
                   [ngModel]="selectedCustomerId()"
-                  (ngModelChange)="selectedCustomerId.set($event)"
+                  (ngModelChange)="setSelectedCustomer($event)"
                 >
                   <option value="">
                     {{
@@ -432,6 +439,9 @@
               <span>Kode kupon</span>
               <input maxlength="40" autocomplete="off" [ngModel]="couponCode()" (ngModelChange)="couponCode.set($event.toUpperCase())" />
             </label>
+            @if (selectedBundlePromotion(); as bundle) {
+              <p class="summary-footnote">Promo bundle {{ bundle.name }}: hemat {{ formatMoney(bundleDiscount()) }}.</p>
+            }
             @if (selectedCustomerId()) {
               <label class="payment-field">
                 <span>Gunakan poin (1 poin = {{ formatMoney(loyaltyPolicy()?.currencyPerPoint ?? 0) }})</span>
@@ -458,16 +468,55 @@
                 <select
                   aria-label="Metode pembayaran"
                   [ngModel]="paymentMethod()"
-                  (ngModelChange)="paymentMethod.set($event)"
+                  (ngModelChange)="setPaymentMethod($event)"
                 >
                   <option value="cash">Tunai</option>
                   <option value="bank_transfer">Transfer bank</option>
                   <option value="card">Kartu</option>
+                  <option value="qris">QRIS (manual)</option>
+                  <option value="edc">EDC</option>
+                  <option value="gift_card">Gift card</option>
+                  <option value="store_credit">Saldo store credit pelanggan</option>
+                  <option value="on_account" [disabled]="isOnline() || !selectedCustomer()?.creditLimit">Piutang / tempo</option>
                 </select>
               </label>
             </div>
+            @if (paymentMethod() === 'on_account') {
+              <p class="secure-note">Transaksi dicatat sebagai piutang. Plafon kredit dan tempo {{ selectedCustomer()?.creditTermDays ?? 30 }} hari akan divalidasi oleh server.</p>
+            } @else if (paymentMethod() === 'store_credit') {
+              <p class="secure-note">Saldo tersedia: {{ formatMoney(selectedCustomer()?.storeCreditBalance ?? 0) }} · Digunakan: {{ formatMoney(storeCreditTender()) }}</p>
+            } @else {
+            @if (selectedCustomerId() && !isOnline() && paymentMethod() !== 'gift_card') {
+              <label class="payment-field">
+                <span>Gunakan store credit (saldo {{ formatMoney(selectedCustomer()?.storeCreditBalance ?? 0) }})</span>
+                <span class="payment-input-wrap">
+                  <span>Rp</span>
+                  <input
+                    type="number"
+                    min="0"
+                    [max]="selectedCustomer()?.storeCreditBalance ?? 0"
+                    placeholder="0"
+                    aria-label="Nominal store credit"
+                    [ngModel]="storeCreditAmount()"
+                    (ngModelChange)="storeCreditAmount.set($event === null ? null : +$event)"
+                  />
+                </span>
+              </label>
+            }
             <label class="payment-field">
-              <span>Uang diterima</span>
+              <span>Kode gift card (opsional)</span>
+              <span class="payment-input-wrap">
+                <input aria-label="Kode gift card" maxlength="40" autocomplete="off" [ngModel]="giftCardCode()" (ngModelChange)="setGiftCardCode($event)" />
+                <button type="button" class="button button-quiet" [disabled]="giftCardLoading()" (click)="lookupGiftCard()">Periksa</button>
+              </span>
+            </label>
+            @if (giftCard(); as card) {
+              <p class="secure-note">Saldo •••• {{ card.lastFour }}: {{ formatMoney(card.balance) }} · Digunakan: {{ formatMoney(giftCardAmount()) }} · Sisa tagihan: {{ formatMoney(remainingPayment()) }}</p>
+            }
+            }
+            @if (paymentMethod() !== 'on_account' && paymentMethod() !== 'store_credit') {
+            <label class="payment-field">
+              <span>{{ paymentMethod() === 'gift_card' ? 'Pembayaran lain' : (giftCard() ? 'Pembayaran sisa' : (paymentMethod() === 'cash' ? 'Uang diterima' : 'Jumlah pembayaran')) }}</span>
               <span class="payment-input-wrap">
                 <span>Rp</span>
                 <input
@@ -477,15 +526,24 @@
                   aria-label="Jumlah uang yang diterima"
                   [ngModel]="paymentAmount()"
                   (ngModelChange)="paymentAmount.set($event === null ? null : +$event)"
+                  [disabled]="paymentMethod() === 'gift_card'"
                 />
               </span>
             </label>
+            @if (paymentMethod() === 'qris' || paymentMethod() === 'edc') {
+              <p class="secure-note">Pastikan pembayaran berhasil di aplikasi QRIS atau terminal EDC sebelum menyelesaikan transaksi.</p>
+              <label class="payment-field">
+                <input type="checkbox" [ngModel]="paymentConfirmed()" (ngModelChange)="paymentConfirmed.set($event)" />
+                <span>Saya sudah memverifikasi pembayaran berhasil</span>
+              </label>
+            }
             <div class="change-row">
               <span>Kembalian</span><strong>{{ formatMoney(change()) }}</strong>
             </div>
+            }
             <app-button
               buttonClass="button button-primary checkout-button"
-              [disabled]="submitting() || !cart().length || !warehousesLoaded() || !selectedWarehouseId() || (isOnline() && priceQuoteLoading())"
+              [disabled]="submitting() || giftCardLoading() || !cart().length || !warehousesLoaded() || !selectedWarehouseId() || (isOnline() && priceQuoteLoading()) || ((paymentMethod() === 'qris' || paymentMethod() === 'edc') && !paymentConfirmed())"
               [loading]="submitting()"
               (click)="checkout()"
             >

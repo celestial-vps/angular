@@ -1,0 +1,138 @@
+.branch-cost-page {
+  display: grid;
+  gap: 1rem;
+  margin: 0 auto;
+  max-width: 80rem;
+  padding: clamp(1rem, 3vw, 2rem);
+}
+
+.branch-cost-header,
+.branch-cost-filters {
+  align-items: end;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  justify-content: space-between;
+}
+
+.branch-cost-header h1,
+.branch-cost-panel h2 {
+  margin: 0;
+}
+
+.branch-cost-eyebrow {
+  color: #64748b;
+  font-size: .75rem;
+  font-weight: 700;
+  letter-spacing: .08em;
+  margin: 0 0 .35rem;
+}
+
+.branch-cost-panel {
+  background: #fff;
+  border: 1px solid #e2e8f0;
+  border-radius: .75rem;
+  display: grid;
+  gap: 1rem;
+  padding: 1rem;
+}
+
+.branch-cost-form {
+  display: grid;
+  gap: .75rem;
+  grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+}
+
+.branch-cost-form label,
+.branch-cost-filters label {
+  display: grid;
+  font-size: .875rem;
+  font-weight: 600;
+  gap: .35rem;
+}
+
+.branch-cost-form .wide {
+  grid-column: 1 / -1;
+}
+
+.branch-cost-form input,
+.branch-cost-form select,
+.branch-cost-form textarea,
+.branch-cost-filters input,
+.branch-cost-filters select {
+  border: 1px solid #cbd5e1;
+  border-radius: .4rem;
+  font: inherit;
+  min-width: 0;
+  padding: .6rem;
+}
+
+.branch-cost-form textarea {
+  min-height: 4rem;
+}
+
+.branch-cost-button {
+  background: #0f766e;
+  border: 0;
+  border-radius: .4rem;
+  color: #fff;
+  cursor: pointer;
+  font: inherit;
+  font-weight: 600;
+  justify-self: start;
+  padding: .65rem .9rem;
+}
+
+.branch-cost-button.secondary {
+  background: #f1f5f9;
+  color: #0f172a;
+}
+
+.branch-cost-button:disabled {
+  cursor: not-allowed;
+  opacity: .6;
+}
+
+.branch-cost-table-wrap {
+  overflow: auto;
+}
+
+.branch-cost-table-wrap table {
+  border-collapse: collapse;
+  min-width: 44rem;
+  width: 100%;
+}
+
+.branch-cost-table-wrap th,
+.branch-cost-table-wrap td {
+  border-bottom: 1px solid #e2e8f0;
+  padding: .7rem;
+  text-align: left;
+}
+
+.branch-cost-table-wrap th {
+  color: #475569;
+  font-size: .75rem;
+  text-transform: uppercase;
+}
+
+.branch-cost-empty {
+  color: #64748b;
+  margin: 0;
+}
+
+.branch-cost-message {
+  border-radius: .5rem;
+  margin: 0;
+  padding: .7rem;
+}
+
+.branch-cost-message.error {
+  background: #fef2f2;
+  color: #b91c1c;
+}
+
+.branch-cost-message.success {
+  background: #ecfdf5;
+  color: #047857;
+}

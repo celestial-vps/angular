@@ -67,11 +67,14 @@ export interface AccountingSettings {
   depreciationExpense: string;
   accumulatedDepreciation: string;
   retainedEarnings: string;
+  customerStoreCreditLiability?: string;
   taxRate: string;
   paymentMethods: {
     cash: string;
     bank_transfer: string;
     card: string;
+    qris: string;
+    edc: string;
   };
 }
 
@@ -79,8 +82,59 @@ export interface AccountingPeriod {
   id: string;
   startDate: string;
   endDate: string;
-  status: 'closed';
+  status: 'closed' | 'open';
   closedAt: string;
+  reopenedAt: string | null;
+  reopenReason: string | null;
+  events?: { id: string; eventType: 'closed' | 'reopened'; reason: string | null; actorId: string | null; occurredAt: string }[];
+}
+
+export interface AccountingCashFlowForecast {
+  asOf: string;
+  horizonDays: number;
+  openingBalance: string;
+  projectedEndingBalance: string;
+  assumptions: {
+    historicalWindowDays: number;
+    dailySalesBaseline: string;
+    dailyRefundBaseline: string;
+    dailyOperatingExpenseBaseline: string;
+    forecastMethod: string;
+  };
+  buckets: {
+    from: string;
+    to: string;
+    receivables: string;
+    payables: string;
+    estimatedSalesInflow: string;
+    estimatedRefundOutflow: string;
+    estimatedOperatingOutflow: string;
+    totalInflow: string;
+    totalOutflow: string;
+    openingBalance: string;
+    closingBalance: string;
+    itemCount: number;
+  }[];
+}
+
+export interface AccountingFinancialScenario {
+  asOf: string;
+  horizonDays: number;
+  parameters: {
+    salesChangePercent: number;
+    priceChangePercent: number;
+    expenseChangePercent: number;
+  };
+  baseline: { projectedEndingCash: string; projectedProfit: string };
+  scenario: { projectedEndingCash: string; projectedProfit: string };
+  impact: { endingCashChange: string; profitChange: string };
+  assumptions: {
+    historicalWindowDays: number;
+    salesChangeAffectsVolume: boolean;
+    priceChangeAffectsRevenueOnly: boolean;
+    expenseChangeAffectsAllHistoricalExpenses: boolean;
+    forecastMethod: string;
+  };
 }
 
 export interface AccountingJournalRequest {
@@ -101,6 +155,26 @@ export interface AccountingParty {
 
 export type AccountingOpenItemKind = 'receivable' | 'payable';
 
+export interface AccountingReceivableFollowUp {
+  id: string;
+  contactMethod: 'phone' | 'email' | 'whatsapp' | 'in_person' | 'other';
+  note: string;
+  contactedAt: string;
+  nextFollowUpAt: string | null;
+  reminderNotifiedAt: string | null;
+  createdBy: string | null;
+}
+
+export interface AccountingReceivableAging {
+  asOf: string;
+  totalOutstanding: number | string;
+  data: Array<{
+    bucket: 'current' | '1-30' | '31-60' | '61-90' | '90+';
+    count: number;
+    outstandingAmount: number | string;
+  }>;
+}
+
 export interface AccountingOpenItem {
   id: string;
   kind: AccountingOpenItemKind;
@@ -116,11 +190,14 @@ export interface AccountingOpenItem {
   settledAmount: number | string;
   outstandingAmount: number | string;
   status: 'open' | 'partial' | 'paid';
+  daysPastDue: number;
+  agingBucket: 'current' | '1-30' | '31-60' | '61-90' | '90+' | 'paid';
+  followUps: AccountingReceivableFollowUp[];
   payments: Array<{
     id: string;
     paidAt: string;
     amount: number | string;
-    paymentMethod: 'cash' | 'bank_transfer' | 'card';
+    paymentMethod: 'cash' | 'bank_transfer' | 'card' | 'qris' | 'edc';
   }>;
 }
 

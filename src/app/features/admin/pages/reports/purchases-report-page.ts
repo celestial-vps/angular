@@ -23,6 +23,8 @@ import { apiErrorMessage } from '../../../../shared/utils/api-error-message';
 import { formatMoney } from '../../../../shared/utils/format-money';
 import { SortDirection } from '../../../../shared/models/sort.models';
 import { sortRows } from '../../../../shared/utils/sort-rows';
+import { downloadCsv } from '../../../../shared/utils/csv-export';
+import { downloadXlsx } from '../../../../shared/utils/spreadsheet';
 
 function localDate(date = new Date()): string {
   date.setMinutes(date.getMinutes() - date.getTimezoneOffset());
@@ -110,6 +112,32 @@ export class PurchasesReportPage implements OnInit {
     this.sortOrder.set(this.sortBy() === field && this.sortOrder() === 'asc' ? 'desc' : 'asc');
     this.sortBy.set(field);
     this.page.set(1);
+  }
+
+  protected exportCsv(): void {
+    downloadCsv(`purchases-report-${this.fromDate()}-${this.toDate()}.csv`, this.exportRows());
+  }
+
+  protected async exportXlsx(): Promise<void> {
+    try {
+      await downloadXlsx(`purchases-report-${this.fromDate()}-${this.toDate()}.xlsx`, [{
+        name: 'Pembelian',
+        rows: this.exportRows(),
+      }]);
+    } catch (error: unknown) {
+      this.errorMessage.set(apiErrorMessage(error, 'Ekspor Excel laporan pembelian gagal.'));
+    }
+  }
+
+  private exportRows(): Record<string, unknown>[] {
+    return this.filteredRows().map((purchase) => ({
+      'ID Transaksi': purchase.id,
+      Vendor: purchase.vendorName,
+      Tanggal: purchase.purchaseDate,
+      Invoice: purchase.invoiceNumber ?? '',
+      'Jumlah Item': purchase.items.length,
+      Total: purchase.total,
+    }));
   }
 
   protected logout(): void {

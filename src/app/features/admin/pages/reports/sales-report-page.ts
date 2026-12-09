@@ -22,6 +22,8 @@ import { apiErrorMessage } from '../../../../shared/utils/api-error-message';
 import { formatMoney } from '../../../../shared/utils/format-money';
 import { SortDirection } from '../../../../shared/models/sort.models';
 import { sortRows } from '../../../../shared/utils/sort-rows';
+import { downloadCsv } from '../../../../shared/utils/csv-export';
+import { downloadXlsx } from '../../../../shared/utils/spreadsheet';
 
 function localDate(date = new Date()): string {
   date.setMinutes(date.getMinutes() - date.getTimezoneOffset());
@@ -109,6 +111,31 @@ export class SalesReportPage implements OnInit {
     this.sortOrder.set(this.sortBy() === field && this.sortOrder() === 'asc' ? 'desc' : 'asc');
     this.sortBy.set(field);
     this.page.set(1);
+  }
+
+  protected exportCsv(): void {
+    downloadCsv(`sales-report-${this.fromDate()}-${this.toDate()}.csv`, this.exportRows());
+  }
+
+  protected async exportXlsx(): Promise<void> {
+    try {
+      await downloadXlsx(`sales-report-${this.fromDate()}-${this.toDate()}.xlsx`, [{
+        name: 'Penjualan',
+        rows: this.exportRows(),
+      }]);
+    } catch (error: unknown) {
+      this.errorMessage.set(apiErrorMessage(error, 'Ekspor Excel laporan penjualan gagal.'));
+    }
+  }
+
+  private exportRows(): Record<string, unknown>[] {
+    return this.filteredRows().map((sale) => ({
+      'ID Transaksi': sale.id,
+      Tanggal: sale.date,
+      Status: sale.status,
+      Customer: sale.customerName || 'Customer umum',
+      Total: sale.total,
+    }));
   }
 
   protected logout(): void {

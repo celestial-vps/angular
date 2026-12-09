@@ -15,6 +15,9 @@ import { UiSearchField } from '../../../../shared/ui/search-field/ui-search-fiel
 import { UiSortHeader } from '../../../../shared/ui/sort-header/ui-sort-header';
 import { UiSpinner } from '../../../../shared/ui/spinner/ui-spinner';
 import { apiErrorMessage } from '../../../../shared/utils/api-error-message';
+import { SpreadsheetImport, SpreadsheetImportColumn } from '../../../../shared/ui/spreadsheet-import/spreadsheet-import';
+import { importSpreadsheetRows } from '../../../../shared/utils/spreadsheet-import';
+import { SpreadsheetRecord } from '../../../../shared/utils/spreadsheet';
 
 interface CategoryDraft {
   name: string;
@@ -23,6 +26,12 @@ interface CategoryDraft {
 }
 
 const emptyDraft = (): CategoryDraft => ({ name: '', description: '', active: true });
+
+const categoryImportColumns: SpreadsheetImportColumn[] = [
+  { key: 'name', label: 'Nama Kategori', required: true },
+  { key: 'description', label: 'Deskripsi' },
+  { key: 'active', label: 'Aktif', type: 'boolean' },
+];
 
 @Component({
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -38,6 +47,7 @@ const emptyDraft = (): CategoryDraft => ({ name: '', description: '', active: tr
     UiSearchField,
     UiSortHeader,
     UiSpinner,
+    SpreadsheetImport,
   ],
   selector: 'app-product-categories-page',
   templateUrl: './product-categories-page.html',
@@ -60,6 +70,8 @@ export class ProductCategoriesPage implements OnInit {
   protected readonly saving = signal(false);
   protected readonly errorMessage = signal('');
   protected readonly successMessage = signal('');
+  protected readonly importing = signal(false);
+  protected readonly importColumns = categoryImportColumns;
 
   ngOnInit(): void {
     this.load();
@@ -154,6 +166,36 @@ export class ProductCategoriesPage implements OnInit {
     });
   }
 
+  protected importCategories(rows: SpreadsheetRecord[]): void {
+    this.importing.set(true);
+    this.errorMessage.set('');
+    this.successMessage.set('');
+    importSpreadsheetRows(rows, (row) => {
+      const name = String(row['name'] ?? '').trim();
+      if (!name) throw new Error('Nama kategori wajib diisi.');
+      return this.repository.createProductCategory({
+        name,
+        description: optionalText(row['description']),
+        active: row['active'] === null ? true : row['active'] === true,
+      });
+    }).subscribe({
+      next: (result) => {
+        this.importing.set(false);
+        this.page.set(1);
+        this.load();
+        if (result.failed) {
+          this.errorMessage.set(importSummary(result));
+        } else {
+          this.successMessage.set(`${result.created} kategori berhasil diimpor.`);
+        }
+      },
+      error: (error: unknown) => {
+        this.importing.set(false);
+        this.fail(error, 'Impor kategori gagal.');
+      },
+    });
+  }
+
   protected deactivate(category: ProductCategory): void {
     if (!window.confirm(`Nonaktifkan kategori ${category.name}?`)) return;
     this.repository.deactivateProductCategory(category.id).subscribe({
@@ -185,4 +227,14 @@ export class ProductCategoriesPage implements OnInit {
     this.loading.set(false);
     this.saving.set(false);
   }
+}
+
+function optionalText(value: unknown): string | null {
+  const text = String(value ?? '').trim();
+  return text || null;
+}
+
+function importSummary(result: { created: number; failed: number; failures: string[] }): string {
+  const details = result.failures.length ? ` ${result.failures.join(' ')}` : '';
+  return `${result.created} kategori berhasil, ${result.failed} gagal.${details}`;
 }

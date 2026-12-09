@@ -24,6 +24,30 @@
       <div class="admin-empty">Memuat workflow inventory...</div>
     } @else if (section() === 'purchase-orders') {
       <section class="workflow-panel">
+        @if (pendingPurchaseReceipts().length) {
+          <section class="offline-stocktake-queue" aria-live="polite">
+            <div>
+              <h2>Antrean penerimaan offline ({{ pendingPurchaseReceipts().length }})</h2>
+              <p>PO yang menunggu sinkronisasi dikunci agar tidak diterima dua kali.</p>
+            </div>
+            <app-button
+              buttonClass="admin-secondary-button"
+              [disabled]="saving() || !online()"
+              (click)="syncPurchaseReceipts()"
+            >{{ saving() ? 'Menyinkronkan...' : 'Sinkronkan sekarang' }}</app-button>
+            @for (receipt of pendingPurchaseReceipts(); track receipt.id) {
+              <small class="queue-error">
+                {{ receipt.purchaseOrderId.slice(0, 8) }} · {{ receipt.createdAt | date: 'short' }}
+                @if (receipt.error) { · {{ receipt.error }} }
+              </small>
+            }
+          </section>
+        }
+        <app-spreadsheet-import
+          [columns]="purchaseOrderImportColumns"
+          [busy]="importingPurchaseOrders()"
+          (importRows)="importPurchaseOrders($event)"
+        />
         <form class="workflow-form" (ngSubmit)="createPurchaseOrder()">
           <h2>Buat purchase order</h2>
           <app-form-field label="Vendor" forId="poVendor" [required]="true">
@@ -68,7 +92,16 @@
                 @for (order of purchaseOrders(); track order.id) {
                   <tr>
                     <td>{{ order.orderDate | date: 'mediumDate' }}</td>
-                    <td>{{ order.vendor?.name }}</td>
+                    <td>
+                      {{ order.vendor?.name }}
+                      @if (order.supplierResponse; as response) {
+                        <small>
+                          Respons supplier: {{ response.status }}
+                          @if (response.expectedArrivalDate) { · Tiba {{ response.expectedArrivalDate | date: 'mediumDate' }} }
+                          @if (response.asnNumber) { · ASN {{ response.asnNumber }} }
+                        </small>
+                      }
+                    </td>
                     <td>{{ order.warehouse?.name }}</td>
                     <td>
                       @for (line of order.items; track line.id) {
@@ -120,6 +153,17 @@
                     <td class="workflow-actions">
                       @if (order.status === 'ordered' || order.status === 'partially_received') {
                         <label class="landed-cost-field">
+                          <span>Jatuh tempo tagihan</span>
+                          <input
+                            type="date"
+                            [attr.aria-label]="'Jatuh tempo tagihan PO ' + order.id"
+                            [ngModel]="receiptDueDates()[order.id] || ''"
+                            [name]="'receipt-due-date-' + order.id"
+                            (ngModelChange)="setReceiptDueDate(order.id, $event)"
+                          />
+                          <small>Kosongkan untuk jatuh tempo saat diterima.</small>
+                        </label>
+                        <label class="landed-cost-field">
                           <span>Biaya perolehan (Rp)</span>
                           <input
                             type="number"
@@ -133,7 +177,11 @@
                         </label>
                       }
                       @if (order.status === 'draft') { <app-button buttonClass="admin-secondary-button" [disabled]="saving()" (click)="orderPurchaseOrder(order)">Pesan</app-button> }
-                      @if (order.status === 'ordered' || order.status === 'partially_received') { <app-button buttonClass="admin-primary-button" [disabled]="saving()" (click)="receivePurchaseOrder(order)">Terima jumlah diisi</app-button> }
+                      @if (order.status === 'ordered' || order.status === 'partially_received') {
+                        <app-button buttonClass="admin-primary-button" [disabled]="saving() || hasPendingReceipt(order.id)" (click)="receivePurchaseOrder(order)">
+                          {{ hasPendingReceipt(order.id) ? 'Menunggu sinkronisasi' : 'Terima jumlah diisi' }}
+                        </app-button>
+                      }
                       @if (order.status === 'draft' || order.status === 'ordered') { <app-button buttonClass="admin-secondary-button" [disabled]="saving()" (click)="cancelPurchaseOrder(order)">Batalkan</app-button> }
                     </td>
                   </tr>
@@ -142,9 +190,55 @@
             </table>
           </div>
         } @else { <div class="admin-empty">Belum ada purchase order.</div> }
+
+        <form class="workflow-form" (ngSubmit)="loadPurchasePriceVariance()">
+          <h2>Analisis selisih harga pembelian</h2>
+          <p>Bandingkan harga PO dengan harga invoice saat penerimaan; biaya landed tidak dihitung sebagai selisih harga supplier.</p>
+          <app-form-field label="Dari tanggal" forId="varianceFrom" [required]="true">
+            <input id="varianceFrom" name="varianceFrom" type="date" required [ngModel]="varianceFrom()" (ngModelChange)="varianceFrom.set($event)" />
+          </app-form-field>
+          <app-form-field label="Sampai tanggal" forId="varianceTo" [required]="true">
+            <input id="varianceTo" name="varianceTo" type="date" required [ngModel]="varianceTo()" (ngModelChange)="varianceTo.set($event)" />
+          </app-form-field>
+          <app-button buttonClass="admin-secondary-button" type="submit" [disabled]="loadingPriceVariance()">
+            {{ loadingPriceVariance() ? 'Memuat laporan...' : 'Tampilkan selisih harga' }}
+          </app-button>
+        </form>
+        @if (priceVarianceReport(); as report) {
+          <div class="workflow-summary-grid">
+            <div><small>Nilai pada PO</small><strong>{{ formatMoney(report.summary.purchaseOrderTotal) }}</strong></div>
+            <div><small>Nilai invoice</small><strong>{{ formatMoney(report.summary.invoiceTotal) }}</strong></div>
+            <div><small>Selisih bersih</small><strong>{{ formatMoney(report.summary.varianceTotal) }}</strong></div>
+            <div><small>Baris penerimaan</small><strong>{{ report.summary.lineCount }}</strong></div>
+          </div>
+          @if (report.data.length) {
+            <div class="workflow-table-scroll">
+              <table class="admin-table">
+                <thead><tr><th>TANGGAL / VENDOR</th><th>ITEM / PO</th><th>QTY</th><th>HARGA PO</th><th>HARGA INVOICE</th><th>SELISIH</th></tr></thead>
+                <tbody>
+                  @for (line of report.data; track line.receiptLineId) {
+                    <tr>
+                      <td><strong>{{ line.vendorName }}</strong><small>{{ line.receivedDate | date: 'mediumDate' }} · {{ line.invoiceNumber || 'Tanpa nomor invoice' }}</small></td>
+                      <td><strong>{{ line.itemName }}</strong><small>{{ line.sku }} · PO {{ line.purchaseOrderId.slice(0, 8) }}</small></td>
+                      <td>{{ line.quantity | number: '1.0-3' }}</td>
+                      <td>{{ formatMoney(line.purchaseOrderUnitCost) }}</td>
+                      <td>{{ formatMoney(line.invoiceUnitCost) }}</td>
+                      <td>{{ formatMoney(line.varianceAmount) }}<small>{{ line.variancePercent === null ? '—' : line.variancePercent + '%' }}</small></td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          } @else { <div class="admin-empty">Tidak ada penerimaan pada periode ini.</div> }
+        }
       </section>
     } @else if (section() === 'supplier-returns') {
       <section class="workflow-panel">
+        <app-spreadsheet-import
+          [columns]="supplierReturnImportColumns"
+          [busy]="importingSupplierReturns()"
+          (importRows)="importSupplierReturns($event)"
+        />
         <form class="workflow-form" (ngSubmit)="createSupplierReturn()">
           <h2>Catat retur atau klaim supplier</h2>
           <app-form-field label="Vendor" forId="returnVendor" [required]="true">
@@ -205,6 +299,11 @@
       </section>
     } @else if (section() === 'cycle-count') {
       <section class="workflow-panel">
+        <app-spreadsheet-import
+          [columns]="cycleCountImportColumns"
+          [busy]="importingCycleCounts()"
+          (importRows)="importCycleCountSchedules($event)"
+        />
         <form class="workflow-form" (ngSubmit)="createSchedule()">
           <h2>Buat jadwal penghitungan berkala</h2>
           <app-form-field label="Lokasi" forId="cycleLocation" [required]="true">
@@ -406,6 +505,11 @@
       </section>
     } @else if (section() === 'transfer-orders') {
       <section class="workflow-panel">
+        <app-spreadsheet-import
+          [columns]="transferOrderImportColumns"
+          [busy]="importingTransferOrders()"
+          (importRows)="importTransferOrders($event)"
+        />
         <p class="workflow-note">Transfer harus disetujui oleh pengguna selain pemohon. Saat dispatch stok berpindah ke lokasi transit hingga gudang tujuan mengonfirmasi penerimaan.</p>
         <form class="workflow-form" (ngSubmit)="createTransferOrder()">
           <h2>Buat transfer antar-gudang</h2>
@@ -532,15 +636,44 @@
                   <tr>
                     <td>
                       {{ order.saleId.slice(0, 8) }}
-                      @for (item of order.sale?.items || []; track $index) { <small>{{ item.name }} × {{ item.quantity }}</small> }
+                      @for (item of order.sale?.items || []; track item.id) {
+                        <small>{{ item.name }} × {{ item.quantity }}</small>
+                        @if (item.id; as saleItemId) {
+                          @if (usesShipmentPackages(order) && remainingFulfillmentQuantity(order, saleItemId) > 0) {
+                            <input
+                              type="number"
+                              min="0"
+                              [max]="remainingFulfillmentQuantity(order, saleItemId)"
+                              step="0.001"
+                              [attr.aria-label]="'Jumlah paket ' + item.name"
+                              [name]="'shipment-quantity-' + order.id + '-' + saleItemId"
+                              [ngModel]="shipmentQuantities()[order.id]?.[saleItemId] || ''"
+                              (ngModelChange)="setShipmentQuantity(order.id, saleItemId, $event)"
+                            />
+                            <small>Sisa untuk dikirim: {{ remainingFulfillmentQuantity(order, saleItemId) | number: '1.0-3' }}</small>
+                          }
+                        }
+                      }
                     </td>
                     <td>{{ order.fulfillmentType }}</td>
                     <td>{{ order.recipientName || order.sale?.customer?.name || '—' }}</td>
                     <td>{{ order.fulfillmentType === 'pickup' ? order.pickupLocation : order.deliveryAddress }}</td>
                     <td>{{ order.status }}</td>
-                    <td>{{ order.carrier || '—' }} {{ order.trackingNumber || '' }}</td>
+                    <td>
+                      @if (order.shipments?.length) {
+                        @for (shipment of order.shipments; track shipment.id) {
+                          <small>{{ shipment.carrier }} · {{ shipment.trackingNumber }} · {{ shipment.status }}</small>
+                          @if (shipment.status === 'shipped') {
+                            <button class="table-edit-button" type="button" [disabled]="saving()" (click)="deliverShipment(shipment.id)">Tandai paket diterima</button>
+                          }
+                        }
+                      } @else { {{ order.carrier || '—' }} {{ order.trackingNumber || '' }} }
+                    </td>
                     <td class="workflow-actions">
-                      @if (order.status !== 'delivered' && order.status !== 'collected' && order.status !== 'cancelled') { <app-button buttonClass="admin-primary-button" [disabled]="saving()" (click)="transitionFulfillment(order)">{{ fulfillmentNextStatus(order) }}</app-button> }
+                      @if (usesShipmentPackages(order) && (order.status === 'packed' || order.status === 'partially_shipped')) {
+                        <app-button buttonClass="admin-primary-button" [disabled]="saving()" (click)="createShipment(order)">Kirim paket terpilih</app-button>
+                      }
+                      @if (!usesShipmentPackages(order) && order.status !== 'delivered' && order.status !== 'collected' && order.status !== 'cancelled') { <app-button buttonClass="admin-primary-button" [disabled]="saving()" (click)="transitionFulfillment(order)">{{ fulfillmentNextStatus(order) }}</app-button> }
                       @if (order.status === 'pending' || order.status === 'picking' || order.status === 'packed') { <app-button buttonClass="admin-secondary-button" [disabled]="saving()" (click)="cancelFulfillment(order)">Batalkan</app-button> }
                     </td>
                   </tr>

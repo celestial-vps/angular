@@ -20,15 +20,37 @@ export interface PosPromotion {
   id: string;
   name: string;
   code: string | null;
-  promotionType: 'percent' | 'amount' | 'fixed_price';
+  promotionType: 'percent' | 'amount' | 'fixed_price' | 'bundle_amount';
   value: number | string;
   productId: string | null;
+  bundleItems: Array<{ productId: string; quantity: number }> | null;
   minimumSubtotal: number | string;
+  stackable: boolean;
   startsAt: string;
   endsAt: string;
   maxRedemptions: number | null;
   redemptionCount: number;
   active: boolean;
+}
+
+export interface PosGiftCard {
+  id: string;
+  lastFour: string;
+  initialBalance: number | string;
+  balance: number | string;
+  customerId: string | null;
+  expiresAt: string | null;
+  status: 'active' | 'depleted' | 'void';
+  createdAt: string;
+  code?: string;
+  transactions?: Array<{
+    id: string;
+    transactionType: 'issue' | 'redeem';
+    amount: number | string;
+    balanceAfter: number | string;
+    saleId: string | null;
+    createdAt: string;
+  }>;
 }
 
 export interface OfflineSubmission {
@@ -69,6 +91,64 @@ export interface PaymentSettlementImport {
   rows: PaymentSettlementRow[];
 }
 
+export type PaymentDisputeStatus = 'open' | 'submitted' | 'won' | 'lost' | 'withdrawn';
+
+export interface PaymentDispute {
+  id: string;
+  saleId: string | null;
+  paymentReference: string;
+  providerReference: string | null;
+  paymentMethod: 'qris' | 'edc' | 'card' | 'bank_transfer' | 'other';
+  amount: number | string;
+  reason: string;
+  evidenceSummary: string;
+  responseDueAt: string;
+  status: PaymentDisputeStatus;
+  resolutionNote: string | null;
+  resolvedAt: string | null;
+  createdAt: string;
+  history: Array<{
+    id: string;
+    eventType: 'created' | 'status_changed';
+    previousStatus: PaymentDisputeStatus | null;
+    status: PaymentDisputeStatus;
+    note: string | null;
+    createdAt: string;
+  }>;
+}
+
+export interface SaleVoidRequest {
+  id: string;
+  saleId: string;
+  reason: string;
+  status: 'pending' | 'approved' | 'rejected';
+  requestedBy: string | null;
+  requesterName: string | null;
+  decisionBy: string | null;
+  deciderName: string | null;
+  decisionNote: string | null;
+  decisionAt: string | null;
+  saleReturnId: string | null;
+  sale: { id: string; status: string; total: number | string } | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PosTransactionAnomaly {
+  eventType: 'refund' | 'void' | 'discount';
+  eventId: string;
+  saleId: string;
+  amount: number | string | null;
+  reason: string | null;
+  status?: string;
+  occurredAt: string;
+  explanation: string;
+  reviewStatus: 'open' | 'reviewed';
+  reviewNote: string | null;
+  reviewedBy: string | null;
+  reviewedAt: string | null;
+}
+
 export interface PosAnalytics {
   transactions: number;
   grossSales: number;
@@ -88,16 +168,58 @@ export interface PosBusinessPolicy {
   silverTierPoints: number;
   goldTierPoints: number;
   platinumTierPoints: number;
+  minimumMarginPercent: string;
   updatedBy: string | null;
   updatedAt: string;
+}
+
+export interface PosPriceSimulation {
+  productId: string;
+  currentPrice: string;
+  proposedPrice: string;
+  costPrice: string;
+  grossProfit: string;
+  currentMarginPercent: number | null;
+  proposedMarginPercent: number;
+  minimumMarginPercent: number;
+  belowMinimumMargin: boolean;
+  assumptions?: { expectedMonthlyUnits: number; priceElasticity: number };
+  currentScenario?: { expectedMonthlyUnits: number; revenue: string; grossProfit: string };
+  proposedScenario?: { expectedMonthlyUnits: number; revenue: string; grossProfit: string };
+}
+
+export interface LoyaltyReward {
+  id: string;
+  name: string;
+  description: string | null;
+  pointsCost: number;
+  quota: number;
+  redemptionCount: number;
+  startsAt: string;
+  expiresAt: string | null;
+  active: boolean;
+}
+
+export interface LoyaltyRewardRedemption {
+  id: string;
+  rewardId: string;
+  customerId: string;
+  loyaltyTransactionId: string;
+  status: 'pending' | 'fulfilled';
+  fulfilledAt: string | null;
+  createdAt: string;
+  reward?: LoyaltyReward;
+  customer?: { id: string; name: string; email: string | null };
 }
 
 export interface PosPriceRule {
   id: string;
   productId: string;
+  customerId: string | null;
   warehouseId: string | null;
   channel: 'in_store' | 'online' | 'phone' | 'marketplace';
   unitPrice: string;
+  minimumQuantity: number;
   effectiveFrom: string;
   effectiveTo: string | null;
   active: boolean;
@@ -108,11 +230,55 @@ export interface PosPriceQuote {
   productId: string;
   priceRuleId: string;
   unitPrice: string;
+  minimumQuantity: number;
 }
 
 export interface ServiceReadiness {
   status: 'ok' | 'not_ready';
   services: Record<string, boolean>;
+}
+
+export interface ApiErrorLogEntry {
+  timestamp: string;
+  status: number;
+  method: string;
+  path: string;
+  name: string;
+}
+
+export interface DatabaseBackupFile {
+  fileName: string;
+  sizeBytes: number;
+  createdAt: string;
+}
+
+export interface DatabaseBackupStatus {
+  directory: string;
+  retentionDays: number;
+  backupCron: string;
+  restoreTestCron: string;
+  timezone: string;
+  backups: DatabaseBackupFile[];
+}
+
+export interface DatabaseRestoreTestResult {
+  backupFileName: string;
+  restoredTableCount: number;
+  testedAt: string;
+}
+
+export interface OperationsMonitoringStatus {
+  checkedAt: string;
+  integrations: Record<string, { status: string }>;
+  queueBacklog: {
+    paymentOutbox: number;
+    emailOutbox: number;
+    notificationOutbox: number;
+    total: number;
+    threshold: number;
+  };
+  failedJobs: ApiErrorLogEntry[];
+  alerting: { provider: string; enabled: boolean };
 }
 
 export interface OfflineCheckout {

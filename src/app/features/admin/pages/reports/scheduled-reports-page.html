@@ -1,0 +1,131 @@
+<app-admin-shell
+  title="Laporan Terjadwal"
+  description="Kirim laporan pilihan secara berkala ke email."
+  [errorMessage]="errorMessage()"
+  (logout)="logout()"
+  (dismissError)="dismissError()"
+>
+  <section class="admin-section" aria-labelledby="scheduled-reports-heading">
+    <div class="admin-section-heading">
+      <div class="section-icon product-section-icon">◷</div>
+      <div>
+        <h2 id="scheduled-reports-heading">Buat jadwal laporan</h2>
+        <p>Laporan CSV dikirim menggunakan zona waktu Asia/Jakarta.</p>
+      </div>
+    </div>
+    <form class="report-filter scheduled-report-form" (ngSubmit)="create()">
+      <app-form-field label="Nama jadwal" forId="scheduledReportName" [required]="true">
+        <input id="scheduledReportName" name="name" required maxlength="120" [(ngModel)]="name" />
+      </app-form-field>
+      <app-form-field label="Email penerima" forId="scheduledReportEmail" [required]="true">
+        <input
+          id="scheduledReportEmail"
+          name="recipientEmail"
+          type="email"
+          required
+          maxlength="254"
+          [(ngModel)]="recipientEmail"
+        />
+      </app-form-field>
+      <app-form-field label="Frekuensi" forId="scheduledReportFrequency" [required]="true">
+        <select id="scheduledReportFrequency" name="frequency" [(ngModel)]="frequency">
+          <option value="daily">Harian</option>
+          <option value="weekly">Mingguan</option>
+          <option value="monthly">Bulanan</option>
+        </select>
+      </app-form-field>
+      <app-form-field label="Waktu kirim" forId="scheduledReportTime" [required]="true">
+        <input id="scheduledReportTime" name="sendTime" type="time" required [(ngModel)]="sendTime" />
+      </app-form-field>
+      @if (frequency === 'weekly') {
+        <app-form-field label="Hari pengiriman" forId="scheduledReportWeekday" [required]="true">
+          <select id="scheduledReportWeekday" name="weekday" [(ngModel)]="weekday">
+            @for (day of weekdays; track day.value) {
+              <option [ngValue]="day.value">{{ day.label }}</option>
+            }
+          </select>
+        </app-form-field>
+      }
+      @if (frequency === 'monthly') {
+        <app-form-field label="Tanggal pengiriman" forId="scheduledReportDay" [required]="true">
+          <select id="scheduledReportDay" name="dayOfMonth" [(ngModel)]="dayOfMonth">
+            @for (day of daysOfMonth; track day) {
+              <option [ngValue]="day">{{ day }}</option>
+            }
+          </select>
+        </app-form-field>
+      }
+      <fieldset class="scheduled-report-types">
+        <legend>Jenis laporan</legend>
+        @for (option of reportOptions; track option.value) {
+          <label>
+            <input
+              type="checkbox"
+              [checked]="selectedTypes().includes(option.value)"
+              (change)="onReportTypeChange(option.value, $event)"
+            />
+            {{ option.label }}
+          </label>
+        }
+      </fieldset>
+      <app-button
+        buttonClass="admin-primary-button"
+        type="submit"
+        [disabled]="saving() || !name.trim() || !recipientEmail.trim()"
+        [loading]="saving()"
+        >Buat jadwal</app-button
+      >
+    </form>
+
+    <div class="admin-section-heading scheduled-list-heading">
+      <div>
+        <h2>Jadwal tersimpan</h2>
+        <p>Jadwal yang dinonaktifkan tetap tercatat dan tidak lagi mengirim email.</p>
+      </div>
+      <app-button buttonClass="admin-secondary-button" [disabled]="loading()" (click)="load()"
+        >Muat ulang</app-button
+      >
+    </div>
+    @if (loading()) {
+      <div class="admin-empty">Memuat jadwal laporan...</div>
+    } @else if (reports().length) {
+      <div class="admin-table-scroll">
+        <table class="admin-table">
+          <thead>
+            <tr>
+              <th>JADWAL</th>
+              <th>LAPORAN</th>
+              <th>PENERIMA</th>
+              <th>STATUS</th>
+              <th>KIRIM TERAKHIR</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (report of reports(); track report.id) {
+              <tr>
+                <td>
+                  <strong>{{ report.name }}</strong>
+                  <div>{{ frequencyLabel(report.frequency) }} · {{ scheduleDescription(report) }}</div>
+                </td>
+                <td>{{ formatReportTypes(report.reportTypes) }}</td>
+                <td>{{ report.recipientEmail }}</td>
+                <td>{{ report.active ? 'Aktif' : 'Nonaktif' }}</td>
+                <td>{{ report.lastRunAt ? (report.lastRunAt | date: 'medium') : 'Belum pernah' }}</td>
+                <td>
+                  @if (report.active) {
+                    <app-button buttonClass="admin-secondary-button" (click)="deactivate(report)"
+                      >Nonaktifkan</app-button
+                    >
+                  }
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    } @else {
+      <div class="admin-empty">Belum ada jadwal laporan.</div>
+    }
+  </section>
+</app-admin-shell>

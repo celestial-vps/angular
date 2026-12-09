@@ -58,6 +58,10 @@
         (valueChange)="searchRows($event)"
       />
       @if (filteredRows().length) {
+        <div class="report-export-actions">
+          <app-button buttonClass="admin-secondary-button" (click)="exportCsv()">Ekspor CSV</app-button>
+          <app-button buttonClass="admin-secondary-button" (click)="exportXlsx()">Ekspor Excel</app-button>
+        </div>
         <div class="admin-table-scroll">
           <table class="admin-table">
             <thead>

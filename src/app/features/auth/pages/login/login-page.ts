@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/cor
 import { HttpErrorResponse } from '@angular/common/http';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
+import { RouterLink } from '@angular/router';
 import { AuthService } from '../../../../core/auth/auth.service';
 import { UiAlert } from '../../../../shared/ui/alert/ui-alert';
 import { UiButton } from '../../../../shared/ui/button/ui-button';
@@ -13,7 +14,7 @@ import { apiErrorMessage } from '../../../../shared/utils/api-error-message';
 
 @Component({
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, UiAlert, UiButton, UiControl, UiFormField, UiSpinner],
+  imports: [FormsModule, RouterLink, UiAlert, UiButton, UiControl, UiFormField, UiSpinner],
   selector: 'app-login-page',
   templateUrl: './login-page.html',
 })
@@ -36,7 +37,7 @@ export class LoginPage {
       this.errorMessage.set('Pengaturan MFA berubah. Silakan masuk kembali.');
     }
     const user = this.auth.user();
-    if (user) void this.router.navigateByUrl(user.role === 'admin' ? '/admin' : '/');
+    if (user) void this.router.navigateByUrl(this.destinationForRole(user.role));
   }
 
   protected login(email: string, password: string): void {
@@ -94,6 +95,13 @@ export class LoginPage {
   }
 
   private navigateAfterLogin(session: SessionResponse): void {
-    void this.router.navigateByUrl(session.user.role === 'admin' ? '/admin' : '/');
+    void this.router.navigateByUrl(this.destinationForRole(session.user.role));
+  }
+
+  private destinationForRole(role: string): string {
+    if (role === 'admin') return '/admin';
+    if (role === 'customer') return '/shop';
+    if (role === 'supplier') return '/supplier/orders';
+    return '/';
   }
 }

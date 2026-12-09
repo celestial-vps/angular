@@ -25,9 +25,13 @@ import { UiFormField } from '../../../../shared/ui/form-field/ui-form-field';
 import { UiPagination } from '../../../../shared/ui/pagination/ui-pagination';
 import { UiSearchField } from '../../../../shared/ui/search-field/ui-search-field';
 import { UiSortHeader } from '../../../../shared/ui/sort-header/ui-sort-header';
+import { SpreadsheetImport, SpreadsheetImportColumn } from '../../../../shared/ui/spreadsheet-import/spreadsheet-import';
 import { UiSpinner } from '../../../../shared/ui/spinner/ui-spinner';
 import { apiErrorMessage } from '../../../../shared/utils/api-error-message';
 import { formatMoney } from '../../../../shared/utils/format-money';
+import { importSpreadsheetRows } from '../../../../shared/utils/spreadsheet-import';
+import { SpreadsheetRecord } from '../../../../shared/utils/spreadsheet';
+import { printBarcodeLabels } from '../../../../shared/utils/barcode-label-print';
 
 interface ProductForm {
   name: string;
@@ -35,11 +39,14 @@ interface ProductForm {
   category: string;
   categoryId: string;
   categorySearch: string;
+  parentProductId: string;
+  variantAttributesJson: string;
   vendorId: string;
   vendorSearch: string;
   barcode: string;
   brand: string;
   description: string;
+  warrantyDays: number;
   salePrice: number | null;
   costPrice: number | null;
   stock: number | null;
@@ -54,11 +61,14 @@ const emptyProduct = (): ProductForm => ({
   category: '',
   categoryId: '',
   categorySearch: '',
+  parentProductId: '',
+  variantAttributesJson: '{}',
   vendorId: '',
   vendorSearch: '',
   barcode: '',
   brand: '',
   description: '',
+  warrantyDays: 0,
   salePrice: null,
   costPrice: null,
   stock: 0,
@@ -66,6 +76,21 @@ const emptyProduct = (): ProductForm => ({
   unit: 'pcs',
   active: true,
 });
+
+const productImportColumns: SpreadsheetImportColumn[] = [
+  { key: 'name', label: 'Nama Produk', required: true },
+  { key: 'sku', label: 'SKU', required: true },
+  { key: 'category', label: 'Kategori', required: true },
+  { key: 'unit', label: 'Satuan', required: true },
+  { key: 'salePrice', label: 'Harga Jual', required: true, type: 'number' },
+  { key: 'costPrice', label: 'Harga Modal', required: true, type: 'number' },
+  { key: 'stock', label: 'Stok Awal', required: true, type: 'number' },
+  { key: 'minStock', label: 'Stok Minimum', required: true, type: 'number' },
+  { key: 'barcode', label: 'Barcode' },
+  { key: 'brand', label: 'Merek' },
+  { key: 'description', label: 'Deskripsi' },
+  { key: 'warrantyDays', label: 'Garansi (hari)', type: 'number' },
+];
 
 @Component({
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -80,6 +105,7 @@ const emptyProduct = (): ProductForm => ({
     UiPagination,
     UiSearchField,
     UiSortHeader,
+    SpreadsheetImport,
     UiSpinner,
   ],
   selector: 'app-product-management-page',
@@ -94,6 +120,8 @@ export class ProductManagementPage implements OnDestroy, OnInit {
   protected readonly formatMoney = formatMoney;
 
   protected readonly products = signal<Product[]>([]);
+  protected readonly parentProducts = signal<Product[]>([]);
+  protected readonly loadingParentProducts = signal(false);
   protected readonly categories = signal<ProductCategory[]>([]);
   protected readonly vendors = signal<Vendor[]>([]);
   protected readonly productForm = signal<ProductForm>(emptyProduct());
@@ -110,6 +138,9 @@ export class ProductManagementPage implements OnDestroy, OnInit {
   protected readonly loadingProducts = signal(false);
   protected readonly deactivatingProductId = signal<string | null>(null);
   protected readonly savingProduct = signal(false);
+  protected readonly importingProducts = signal(false);
+  protected readonly productImportColumns = productImportColumns;
+  protected readonly productImportUniqueKeys = ['sku'] as const;
   protected readonly errorMessage = signal('');
   protected readonly successMessage = signal('');
   ngOnInit(): void {
@@ -169,6 +200,19 @@ export class ProductManagementPage implements OnDestroy, OnInit {
     return Math.max(1, Math.ceil(this.productTotal() / this.productPageSize));
   }
 
+  protected printProductLabel(product: Product): void {
+    try {
+      const code = product.barcode?.trim() || product.sku;
+      printBarcodeLabels([{
+        title: product.name,
+        code,
+        detail: `${product.sku} · ${product.barcode ? `Barcode ${product.barcode}` : 'SKU'}`
+      }]);
+    } catch (error) {
+      this.setError(error, 'Label barcode produk gagal dicetak.');
+    }
+  }
+
   protected editProduct(product: Product): void {
     this.clearSelectedImage();
     this.editingProductId.set(product.id);
@@ -178,11 +222,14 @@ export class ProductManagementPage implements OnDestroy, OnInit {
       category: product.category ?? '',
       categoryId: product.categoryId ?? '',
       categorySearch: product.category ?? '',
+      parentProductId: product.parentProductId ?? '',
+      variantAttributesJson: JSON.stringify(product.variantAttributes ?? {}, null, 2),
       vendorId: product.vendorId ?? '',
       vendorSearch: product.vendorName ?? '',
       barcode: product.barcode ?? '',
       brand: product.brand ?? '',
       description: product.description ?? '',
+      warrantyDays: product.warrantyDays ?? 0,
       salePrice: product.salePrice,
       costPrice: product.costPrice ?? null,
       stock: product.stock,
@@ -223,6 +270,34 @@ export class ProductManagementPage implements OnDestroy, OnInit {
     this.updateProductField('categoryId', id);
     const category = this.categories().find((item) => item.id === id);
     if (category) this.updateProductField('category', category.name);
+  }
+
+  protected availableVariantParents(): Product[] {
+    const editingId = this.editingProductId();
+    return this.parentProducts().filter((product) =>
+      product.id !== editingId && !product.parentProductId,
+    );
+  }
+
+  protected variantSummary(product: Product): string {
+    return Object.entries(product.variantAttributes ?? {})
+      .map(([key, value]) => `${key}: ${value}`)
+      .join(' · ');
+  }
+
+  protected loadParentProducts(): void {
+    if (this.parentProducts().length || this.loadingParentProducts()) return;
+    this.loadingParentProducts.set(true);
+    this.api.getProducts({ page: 1, limit: 100, sortBy: 'name', sortOrder: 'asc' }).subscribe({
+      next: (result) => {
+        this.parentProducts.set(result.data);
+        this.loadingParentProducts.set(false);
+      },
+      error: (error: unknown) => {
+        this.loadingParentProducts.set(false);
+        this.fail(error, 'Daftar produk induk varian gagal dimuat.');
+      },
+    });
   }
 
   protected setVendorId(id: string): void {
@@ -311,11 +386,40 @@ export class ProductManagementPage implements OnDestroy, OnInit {
 
   protected saveProduct(): void {
     const form = this.productForm();
+    let variantAttributes: Record<string, string>;
+    try {
+      const parsed: unknown = JSON.parse(form.variantAttributesJson || '{}');
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        throw new Error('Atribut harus berupa objek JSON.');
+      }
+      const entries = Object.entries(parsed as Record<string, unknown>);
+      if (entries.length > 20) throw new Error('Maksimal 20 atribut varian dapat disimpan.');
+      variantAttributes = {};
+      for (const [key, value] of entries) {
+        if (!/^[a-zA-Z0-9_-]{1,30}$/.test(key) ||
+            typeof value !== 'string' ||
+            !value.trim() ||
+            value.trim().length > 80) {
+          throw new Error('Nama atribut harus valid dan nilai berupa teks hingga 80 karakter.');
+        }
+        variantAttributes[key] = value.trim();
+      }
+    } catch (error) {
+      this.errorMessage.set(error instanceof Error ? error.message : 'Format atribut varian harus berupa JSON yang valid.');
+      return;
+    }
+    if (!form.parentProductId && Object.keys(variantAttributes).length) {
+      this.errorMessage.set('Pilih produk induk sebelum mengisi atribut varian.');
+      return;
+    }
     if (
       form.salePrice === null ||
       form.costPrice === null ||
       form.stock === null ||
       form.minStock === null ||
+      !Number.isSafeInteger(form.warrantyDays) ||
+      form.warrantyDays < 0 ||
+      form.warrantyDays > 3650 ||
       !Number.isSafeInteger(form.salePrice) ||
       !Number.isSafeInteger(form.costPrice) ||
       !Number.isSafeInteger(form.stock) ||
@@ -335,6 +439,9 @@ export class ProductManagementPage implements OnDestroy, OnInit {
       barcode: form.barcode.trim() || null,
       brand: form.brand.trim() || null,
       description: form.description.trim() || null,
+      warrantyDays: form.warrantyDays,
+      parentProductId: form.parentProductId || null,
+      variantAttributes,
       unit: form.unit.trim(),
       salePrice: form.salePrice,
       costPrice: form.costPrice,
@@ -367,6 +474,10 @@ export class ProductManagementPage implements OnDestroy, OnInit {
 
     saveRequest.subscribe({
       next: (product) => {
+        this.parentProducts.update((current) => {
+          const withoutProduct = current.filter((candidate) => candidate.id !== product.id);
+          return product.parentProductId ? withoutProduct : [product, ...withoutProduct];
+        });
         const image = this.selectedImage();
         if (image) {
           this.api.uploadProductImage(product.id, image).subscribe({
@@ -388,6 +499,80 @@ export class ProductManagementPage implements OnDestroy, OnInit {
       error: (error: unknown) => {
         this.fail(error, 'Produk gagal disimpan.');
         if (id) this.loadProducts();
+      },
+    });
+  }
+
+  protected importProducts(rows: SpreadsheetRecord[]): void {
+    this.importingProducts.set(true);
+    this.errorMessage.set('');
+    this.successMessage.set('');
+    const skus = rows.map((row) => String(row['sku'] ?? '').trim());
+    this.api.previewProductImport(skus).subscribe({
+      next: (preview) => {
+        if (preview.existingSkus.length) {
+          this.importingProducts.set(false);
+          const names = preview.existingSkus.slice(0, 10).map((item) => item.sku).join(', ');
+          this.errorMessage.set(`Impor dibatalkan sebelum menyimpan: SKU sudah ada (${names}${preview.existingSkus.length > 10 ? ', …' : ''}).`);
+          return;
+        }
+        this.createProductsFromImport(rows);
+      },
+      error: (error: unknown) => {
+        this.importingProducts.set(false);
+        this.fail(error, 'Pemeriksaan duplikasi SKU gagal; tidak ada produk yang disimpan.');
+      },
+    });
+  }
+
+  private createProductsFromImport(rows: SpreadsheetRecord[]): void {
+    importSpreadsheetRows(rows, (row) => {
+      const salePrice = productInteger(row['salePrice'], 'Harga jual');
+      const costPrice = productInteger(row['costPrice'], 'Harga modal');
+      const stock = productInteger(row['stock'], 'Stok awal');
+      const minStock = productInteger(row['minStock'], 'Stok minimum');
+      const warrantyDays = row['warrantyDays'] == null || row['warrantyDays'] === ''
+        ? 0
+        : productInteger(row['warrantyDays'], 'Garansi (hari)');
+      if (salePrice < 0 || costPrice < 0 || stock < 0 || minStock < 0) {
+        throw new Error('Harga dan stok tidak boleh bernilai negatif.');
+      }
+      if (warrantyDays < 0 || warrantyDays > 3650) {
+        throw new Error('Garansi harus 0 sampai 3650 hari.');
+      }
+      return this.api.createProduct({
+        name: String(row['name'] ?? '').trim(),
+        sku: String(row['sku'] ?? '').trim(),
+        category: String(row['category'] ?? '').trim(),
+        categoryId: null,
+        vendorId: null,
+        barcode: optionalText(row['barcode']),
+        brand: optionalText(row['brand']),
+        description: optionalText(row['description']),
+        warrantyDays,
+        parentProductId: null,
+        variantAttributes: {},
+        unit: String(row['unit'] ?? '').trim(),
+        salePrice,
+        costPrice,
+        stock,
+        minStock,
+        active: true,
+      });
+    }).subscribe({
+      next: (result) => {
+        this.importingProducts.set(false);
+        this.productPage.set(1);
+        this.loadProducts();
+        if (result.failed) {
+          this.errorMessage.set(`Impor produk selesai: ${result.created} berhasil, ${result.failed} gagal. ${result.failures.slice(0, 3).join(' ')}`);
+        } else {
+          this.successMessage.set(`${result.created} produk berhasil diimpor.`);
+        }
+      },
+      error: (error: unknown) => {
+        this.importingProducts.set(false);
+        this.fail(error, 'Impor produk gagal.');
       },
     });
   }
@@ -441,4 +626,15 @@ export class ProductManagementPage implements OnDestroy, OnInit {
   private setError(error: unknown, fallback: string): void {
     this.errorMessage.set(apiErrorMessage(error, fallback));
   }
+}
+
+function optionalText(value: unknown): string | null {
+  const text = String(value ?? '').trim();
+  return text || null;
+}
+
+function productInteger(value: unknown, label: string): number {
+  const result = Number(value);
+  if (!Number.isSafeInteger(result)) throw new Error(`${label} harus bilangan bulat yang valid.`);
+  return result;
 }

@@ -4,7 +4,7 @@
   color-scheme: light;
   font-family: 'Segoe UI', Arial, sans-serif;
   color: #242637;
-  background: #f7f8fc;
+  background: #f6f7fb;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
@@ -12,13 +12,15 @@
   font-optical-sizing: auto;
   font-weight: 400;
   --ink: #242637;
-  --muted: #8b8d9e;
-  --line: #ececf2;
-  --purple: #6658d3;
-  --purple-dark: #5547c2;
-  --soft-purple: #f0efff;
-  --green: #2daf80;
+  --muted: #777a8e;
+  --line: #e6e8f0;
+  --purple: #6153c8;
+  --purple-dark: #5144b8;
+  --soft-purple: #f2f0ff;
+  --green: #278b68;
   --surface: #fff;
+  --canvas: #f6f7fb;
+  --shadow-card: 0 10px 28px rgba(36, 38, 55, 0.045);
   --font-display: 'Segoe UI', Arial, sans-serif;
 }
 
@@ -29,6 +31,8 @@ body {
   margin: 0;
   min-width: 360px;
   min-height: 100vh;
+  color: var(--ink);
+  background: var(--canvas);
 }
 button,
 input {
@@ -236,7 +240,7 @@ a {
   min-width: 0;
   gap: 6px;
   color: #5b5c6e;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
 }
 .admin-page app-form-field > label.form-field.form-field-wide {
@@ -252,24 +256,28 @@ a {
   font-weight: 400;
 }
 .admin-page app-form-field input,
-.admin-page app-form-field select {
+.admin-page app-form-field select,
+.admin-page app-form-field textarea {
   width: 100%;
   min-width: 0;
-  height: 36px;
-  padding: 0 10px;
-  border: 1px solid #e8e8ef;
-  border-radius: 6px;
+  min-height: 40px;
+  padding: 9px 11px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
   outline: 0;
-  color: #414253;
+  color: var(--ink);
   background: #fff;
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 400;
+  transition: border-color 0.18s ease, box-shadow 0.18s ease;
 }
 .admin-page app-form-field input:focus,
-.admin-page app-form-field select:focus {
-  border-color: #9c93ec;
-  box-shadow: 0 0 0 3px #6658d314;
+.admin-page app-form-field select:focus,
+.admin-page app-form-field textarea:focus {
+  border-color: #9389e2;
+  box-shadow: 0 0 0 3px rgba(97, 83, 200, 0.12);
 }
+.admin-page app-form-field textarea { resize: vertical; }
 .admin-page app-form-field input::placeholder {
   color: #b0b1bc;
 }
@@ -546,9 +554,38 @@ a {
   font-weight: 700;
   letter-spacing: 0.12em;
 }
+.nav-group-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: calc(100% - 9px);
+  margin: 30px 0 11px 9px;
+  padding: 0;
+  border: 0;
+  color: #a8a9b5;
+  background: transparent;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-align: left;
+  cursor: pointer;
+}
+.nav-group-toggle:hover {
+  color: #777987;
+}
+.nav-group-toggle:focus-visible {
+  outline: 2px solid var(--purple);
+  outline-offset: 2px;
+}
+.nav-group-compact {
+  display: none;
+}
 .side-nav {
   display: grid;
   gap: 5px;
+}
+.side-nav[hidden] {
+  display: none;
 }
 .nav-item {
   position: relative;
@@ -1578,6 +1615,27 @@ kbd {
     justify-content: center;
     width: 43px;
     padding: 0;
+  }
+  .nav-group-toggle {
+    gap: 2px;
+    justify-content: center;
+    width: 43px;
+    min-height: 41px;
+    margin: 0;
+    border-radius: 8px;
+  }
+  .nav-group-toggle > span:first-child {
+    display: none;
+  }
+  .nav-group-toggle > .nav-group-compact {
+    display: block;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0;
+  }
+  .nav-group-toggle > span:last-child {
+    font-size: 14px;
+    letter-spacing: 0;
   }
   .nav-item-active .nav-active-mark {
     top: 9px;

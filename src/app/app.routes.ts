@@ -1,12 +1,61 @@
 import { Routes } from '@angular/router';
 import { authGuard } from './core/auth/auth.guard';
 import { adminGuard } from './core/auth/admin.guard';
+import { cashierGuard } from './core/auth/cashier.guard';
+import { customerGuard } from './core/auth/customer.guard';
+import { supplierGuard } from './core/auth/supplier.guard';
 
 export const routes: Routes = [
   {
     path: 'login',
     loadComponent: () =>
       import('./features/auth/pages/login/login-page').then((module) => module.LoginPage),
+  },
+  {
+    path: 'supplier/orders',
+    canActivate: [authGuard, supplierGuard],
+    loadComponent: () =>
+      import('./features/supplier/supplier-portal-page').then(
+        (module) => module.SupplierPortalPage,
+      ),
+  },
+  {
+    path: 'shop/register',
+    loadComponent: () =>
+      import('./features/storefront/customer-register-page').then(
+        (module) => module.CustomerRegisterPage,
+      ),
+  },
+  {
+    path: 'shop/orders',
+    canActivate: [customerGuard],
+    loadComponent: () =>
+      import('./features/storefront/customer-orders-page').then(
+        (module) => module.CustomerOrdersPage,
+      ),
+  },
+  {
+      path: 'notifications',
+      canActivate: [authGuard],
+      loadComponent: () =>
+        import('./features/notifications/notification-center-page').then(
+          (module) => module.NotificationCenterPage,
+        ),
+  },
+  {
+    path: 'support',
+    canActivate: [authGuard],
+    loadComponent: () =>
+      import('./features/support/support-ticket-page').then(
+        (module) => module.SupportTicketPage,
+      ),
+  },
+  {
+    path: 'shop',
+    loadComponent: () =>
+      import('./features/storefront/storefront-page').then(
+        (module) => module.StorefrontPage,
+      ),
   },
   {
     path: 'account/security',
@@ -21,6 +70,20 @@ export const routes: Routes = [
     canActivate: [authGuard, adminGuard],
     children: [
       { path: '', pathMatch: 'full', redirectTo: 'products' },
+      {
+        path: 'data-quality',
+        loadComponent: () =>
+          import('./features/admin/pages/data-quality/data-quality-page').then(
+            (module) => module.DataQualityPage,
+          ),
+      },
+      {
+        path: 'import-history',
+        loadComponent: () =>
+          import('./features/admin/pages/import-history/import-history-page').then(
+            (module) => module.ImportHistoryPage,
+          ),
+      },
       { path: 'accounting', pathMatch: 'full', redirectTo: 'accounting/dashboard' },
       {
         path: 'accounting/:section',
@@ -52,6 +115,13 @@ export const routes: Routes = [
           ),
       },
       {
+        path: 'branches',
+        loadComponent: () =>
+          import('./features/admin/pages/branches/branches-page').then(
+            (module) => module.BranchesPage,
+          ),
+      },
+      {
         path: 'salesmen',
         data: { section: 'salesmen' },
         loadComponent: () =>
@@ -72,6 +142,13 @@ export const routes: Routes = [
         loadComponent: () =>
           import('./features/admin/pages/customers/customers-page').then(
             (module) => module.CustomersPage,
+          ),
+      },
+      {
+        path: 'customer-analytics',
+        loadComponent: () =>
+          import('./features/admin/pages/customer-analytics/customer-rfm-page').then(
+            (module) => module.CustomerRfmPage,
           ),
       },
       {
@@ -157,6 +234,13 @@ export const routes: Routes = [
           ),
       },
       {
+        path: 'warranty-claims',
+        loadComponent: () =>
+          import('./features/admin/pages/warranty-claims/warranty-claims-page').then(
+            (module) => module.WarrantyClaimsPage,
+          ),
+      },
+      {
         path: 'my-hr/:section',
         canActivate: [authGuard],
         loadComponent: () =>
@@ -167,6 +251,20 @@ export const routes: Routes = [
         loadComponent: () =>
           import('./features/admin/pages/equipment/equipment-page').then(
             (module) => module.EquipmentPage,
+          ),
+      },
+      {
+        path: 'store-operations',
+        loadComponent: () =>
+          import('./features/admin/pages/store-operations/store-operations-page').then(
+            (module) => module.StoreOperationsPage,
+          ),
+      },
+      {
+        path: 'branch-operating-costs',
+        loadComponent: () =>
+          import('./features/admin/pages/branch-operating-costs/branch-operating-costs-page').then(
+            (module) => module.BranchOperatingCostsPage,
           ),
       },
       {
@@ -214,13 +312,20 @@ export const routes: Routes = [
                 (module) => module.InventoryHistoryReportPage,
               ),
           },
+          {
+            path: 'scheduled',
+            loadComponent: () =>
+              import('./features/admin/pages/reports/scheduled-reports-page').then(
+                (module) => module.ScheduledReportsPage,
+              ),
+          },
         ],
       },
     ],
   },
   {
     path: '',
-    canActivate: [authGuard],
+    canActivate: [cashierGuard],
     loadComponent: () =>
       import('./features/pos/pages/cashier/cashier-page').then((module) => module.CashierPage),
   },

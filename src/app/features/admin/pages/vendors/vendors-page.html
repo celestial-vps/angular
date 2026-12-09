@@ -13,6 +13,7 @@
       <div><h2 id="vendors-heading">Vendor</h2><p>Data pemasok untuk transaksi pembelian.</p></div>
       <app-badge class="admin-count">{{ vendors().length }} vendor</app-badge>
     </div>
+    <app-spreadsheet-import [columns]="importColumns" [busy]="importing()" (importRows)="importVendors($event)" />
     <div class="management-grid">
       <form class="admin-form-card" (ngSubmit)="save()">
         <div class="form-card-heading">
@@ -57,6 +58,7 @@
               <thead><tr>
                 <th><app-sort-header label="VENDOR" field="name" [active]="sortBy() === 'name'" [direction]="sortOrder()" (sortChange)="sort($event)" /></th>
                 <th><app-sort-header label="KONTAK" field="phone" [active]="sortBy() === 'phone'" [direction]="sortOrder()" (sortChange)="sort($event)" /></th>
+                <th>AKUN PORTAL</th>
                 <th><app-sort-header label="STATUS" field="active" [active]="sortBy() === 'active'" [direction]="sortOrder()" (sortChange)="sort($event)" /></th>
                 <th></th>
               </tr></thead>
@@ -65,6 +67,24 @@
                   <tr>
                     <td><strong>{{ vendor.name }}</strong><small>{{ vendor.address || 'Alamat belum diisi' }}</small></td>
                     <td>{{ vendor.phone || vendor.email || '—' }}</td>
+                    <td>
+                      <div class="product-actions">
+                        <select
+                          [attr.aria-label]="'Akun portal supplier untuk ' + vendor.name"
+                          [ngModel]="portalSelections()[vendor.id] ?? vendor.portalUserId ?? ''"
+                          (ngModelChange)="updatePortalSelection(vendor.id, $event)"
+                          [name]="'supplier-account-' + vendor.id"
+                        >
+                          <option value="">Tidak ditautkan</option>
+                          @for (account of supplierAccounts(); track account.id) {
+                            <option [value]="account.id">{{ account.name }} · {{ account.email }}</option>
+                          }
+                        </select>
+                        <button class="table-edit-button" type="button" [disabled]="linkingVendorId() === vendor.id" (click)="linkSupplierAccount(vendor)">
+                          {{ linkingVendorId() === vendor.id ? 'Menyimpan…' : 'Simpan akses' }}
+                        </button>
+                      </div>
+                    </td>
                     <td><app-badge class="product-status" [class.product-status-inactive]="!vendor.active">{{ vendor.active ? 'Aktif' : 'Nonaktif' }}</app-badge></td>
                     <td><div class="product-actions">
                       <button class="table-edit-button" type="button" (click)="edit(vendor)">Ubah</button>
@@ -79,5 +99,84 @@
         <app-pagination [page]="page()" [pageCount]="pageCount()" [total]="total()" label="Paginasi vendor" (pageChange)="setPage($event)" />
       </div>
     </div>
+
+    <section class="admin-list-card" aria-labelledby="supplier-contracts-heading">
+      <div class="form-card-heading">
+        <div><h3 id="supplier-contracts-heading">Kontrak supplier</h3><p>Kelola harga barang, termin pembayaran, dan pengingat masa kontrak.</p></div>
+        <app-badge class="admin-count">{{ contracts().length }} kontrak</app-badge>
+      </div>
+      <form class="admin-form-card" (ngSubmit)="createContract()">
+        <div class="form-grid">
+          <app-form-field label="Supplier" forId="contractVendor" [required]="true">
+            <select id="contractVendor" name="contractVendor" required [ngModel]="contractDraft().vendorId" (ngModelChange)="updateContract('vendorId', $event)">
+              <option value="" disabled>Pilih supplier</option>
+              @for (vendor of contractVendors(); track vendor.id) { <option [value]="vendor.id">{{ vendor.name }}</option> }
+            </select>
+          </app-form-field>
+          <app-form-field label="Nomor kontrak" forId="contractNumber" [required]="true">
+            <input id="contractNumber" name="contractNumber" required maxlength="80" [ngModel]="contractDraft().contractNumber" (ngModelChange)="updateContract('contractNumber', $event)" />
+          </app-form-field>
+          <app-form-field label="Judul" forId="contractTitle" [required]="true">
+            <input id="contractTitle" name="contractTitle" required maxlength="160" [ngModel]="contractDraft().title" (ngModelChange)="updateContract('title', $event)" />
+          </app-form-field>
+          <app-form-field label="Mulai berlaku" forId="contractStart" [required]="true">
+            <input id="contractStart" name="contractStart" type="date" required [ngModel]="contractDraft().startDate" (ngModelChange)="updateContract('startDate', $event)" />
+          </app-form-field>
+          <app-form-field label="Berakhir" forId="contractEnd" [required]="true">
+            <input id="contractEnd" name="contractEnd" type="date" required [ngModel]="contractDraft().endDate" (ngModelChange)="updateContract('endDate', $event)" />
+          </app-form-field>
+          <app-form-field label="Termin pembayaran (hari)" forId="contractTerms" [required]="true">
+            <input id="contractTerms" name="contractTerms" type="number" min="0" max="365" required [ngModel]="contractDraft().paymentTermDays" (ngModelChange)="updateContract('paymentTermDays', +$event)" />
+          </app-form-field>
+          <app-form-field label="Catatan" forId="contractNotes" [wide]="true">
+            <input id="contractNotes" name="contractNotes" maxlength="1000" [ngModel]="contractDraft().notes" (ngModelChange)="updateContract('notes', $event)" />
+          </app-form-field>
+        </div>
+        <div class="workflow-subheading"><strong>Harga kontrak per barang</strong><button class="table-edit-button" type="button" (click)="addContractLine()">Tambah barang</button></div>
+        @for (line of contractLines(); track $index; let i = $index) {
+          <div class="contract-line">
+            <select [attr.aria-label]="'Jenis barang kontrak ' + (i + 1)" [ngModel]="line.itemType" [name]="'contract-item-type-' + i" (ngModelChange)="updateContractLine(i, { itemType: $event })">
+              <option value="product">Produk</option><option value="raw-material">Bahan baku</option>
+            </select>
+            <select [attr.aria-label]="'Barang kontrak ' + (i + 1)" [ngModel]="line.itemId" [name]="'contract-item-' + i" (ngModelChange)="updateContractLine(i, { itemId: $event })">
+              <option value="">Pilih barang</option>
+              @for (item of contractItems(line.itemType); track item.id) { <option [value]="item.id">{{ item.sku }} · {{ item.name }}</option> }
+            </select>
+            <input type="number" min="0" step="0.01" [attr.aria-label]="'Harga kontrak barang ' + (i + 1)" [ngModel]="line.unitCost" [name]="'contract-cost-' + i" (ngModelChange)="updateContractLine(i, { unitCost: $event === null ? null : +$event })" />
+            <button class="table-deactivate-button" type="button" [disabled]="contractLines().length <= 1" (click)="removeContractLine(i)" aria-label="Hapus barang kontrak">×</button>
+          </div>
+        }
+        <app-button buttonClass="admin-primary-button" type="submit" [disabled]="savingContract()" [loading]="savingContract()">
+          @if (savingContract()) { <app-spinner spinnerClass="admin-spinner" /> Menyimpan... }
+          @else { Simpan kontrak draft }
+        </app-button>
+      </form>
+
+      @if (contracts().length) {
+        <div class="admin-table-scroll">
+          <table class="admin-table">
+            <thead><tr><th>SUPPLIER / KONTRAK</th><th>PERIODE</th><th>TERMIN</th><th>HARGA</th><th>STATUS</th><th></th></tr></thead>
+            <tbody>
+              @for (contract of contracts(); track contract.id) {
+                <tr>
+                  <td><strong>{{ contract.vendor?.name }}</strong><small>{{ contract.contractNumber }} · {{ contract.title }}</small></td>
+                  <td>{{ contract.startDate | date: 'mediumDate' }} – {{ contract.endDate | date: 'mediumDate' }}</td>
+                  <td>{{ contract.paymentTermDays }} hari</td>
+                  <td>@for (item of contract.items; track item.id) { <small>{{ item.product?.name || item.rawMaterial?.name }} · {{ formatMoney(item.unitCost) }}</small> }</td>
+                  <td>
+                    <app-badge [class.product-status-inactive]="contract.status !== 'active'">{{ contract.status }}</app-badge>
+                    @if (contract.renewalDue) { <small class="contract-renewal-warning">Segera berakhir — tinjau perpanjangan</small> }
+                  </td>
+                  <td><div class="product-actions">
+                    @if (contract.status === 'draft') { <button class="table-edit-button" type="button" (click)="updateContractStatus(contract, 'active')">Aktifkan</button> }
+                    @if (contract.status === 'draft' || contract.status === 'active') { <button class="table-deactivate-button" type="button" (click)="updateContractStatus(contract, 'cancelled')">Batalkan</button> }
+                  </div></td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      } @else { <div class="admin-empty">Belum ada kontrak supplier.</div> }
+    </section>
   </section>
 </app-admin-shell>

@@ -7,6 +7,7 @@ import {
   Product,
   ProductRequest,
   Sale,
+  SaleReturnSummary,
   User,
   UserCreateRequest,
   UserRole,
@@ -14,6 +15,13 @@ import {
   UserRoleUpdateRequest,
   UserUpdateRequest,
 } from '../../shared/models/pos.models';
+import {
+  CustomerAccountProfile,
+  CustomerLoyaltyHistory,
+  CustomerOrderDraft,
+  CustomerOrderSchedule,
+  CustomerStoreCreditHistory,
+} from '../../shared/models/identity.models';
 import { PosRepository } from '../../features/pos/domain/pos-repository';
 
 type ApiProduct = Omit<Product, 'salePrice' | 'costPrice'> & {
@@ -35,6 +43,7 @@ function normalizeProduct(product: ApiProduct): Product {
   return {
     ...productData,
     salePrice: Number(product.salePrice),
+    stock: Number(product.stock ?? 0),
     ...(costPrice == null ? {} : { costPrice: Number(costPrice) }),
   };
 }
@@ -93,6 +102,13 @@ export class PosApiService implements PosRepository {
     return this.http
       .post<ApiProductResponse>(`${this.baseUrl}/products`, request)
       .pipe(map(normalizeProductResponse));
+  }
+
+  previewProductImport(skus: string[]): Observable<{ existingSkus: Array<{ id: string; sku: string }> }> {
+    return this.http.post<{ existingSkus: Array<{ id: string; sku: string }> }>(
+      `${this.baseUrl}/products/import-preview`,
+      { skus },
+    );
   }
 
   updateProduct(id: string, request: Omit<ProductRequest, 'stock'>): Observable<Product> {
@@ -211,6 +227,18 @@ export class PosApiService implements PosRepository {
     return this.http.delete<void>(`${this.baseUrl}/users/${id}`);
   }
 
+  resetUserAccess(
+    id: string,
+    request: { password: string; restoreAccount: boolean },
+  ): Observable<{ userId: string; active: boolean; sessionsRevoked: number }> {
+    return this.http
+      .post<{ data: { userId: string; active: boolean; sessionsRevoked: number } }>(
+        `${this.baseUrl}/users/${id}/reset-access`,
+        request,
+      )
+      .pipe(map((response) => response.data));
+  }
+
   deactivateSalesman(id: string): Observable<void> {
     return this.http.delete<void>(`${this.baseUrl}/salesmen/${id}`);
   }
@@ -231,6 +259,62 @@ export class PosApiService implements PosRepository {
     return this.http.post<Sale>(`${this.baseUrl}/sales`, request, {
       headers: { 'Idempotency-Key': idempotencyKey },
     });
+  }
+
+  getSale(id: string): Observable<Sale> {
+    return this.http.get<Sale>(`${this.baseUrl}/sales/${id}`);
+  }
+
+  getMySales(query: { page?: number; limit?: number; status?: Sale['status'] } = {}): Observable<PageResponse<Sale>> {
+    let params = new HttpParams()
+      .set('page', query.page ?? 1)
+      .set('limit', query.limit ?? 20);
+    if (query.status) params = params.set('status', query.status);
+    return this.http.get<PageResponse<Sale>>(`${this.baseUrl}/sales/mine`, { params });
+  }
+
+  getMyCustomerProfile(): Observable<CustomerAccountProfile> {
+    return this.http.get<CustomerAccountProfile>(`${this.baseUrl}/customers/me`);
+  }
+
+  getMyStoreCreditHistory(): Observable<CustomerStoreCreditHistory> {
+    return this.http.get<CustomerStoreCreditHistory>(`${this.baseUrl}/customers/me/store-credit`);
+  }
+
+  getMyLoyaltyHistory(): Observable<CustomerLoyaltyHistory> {
+    return this.http.get<CustomerLoyaltyHistory>(`${this.baseUrl}/customers/me/loyalty`);
+  }
+
+  getMyOrderSchedules(): Observable<CustomerOrderSchedule[]> {
+    return this.http.get<CustomerOrderSchedule[]>(`${this.baseUrl}/customers/me/order-schedules`);
+  }
+
+  getMyOrderDrafts(): Observable<CustomerOrderDraft[]> {
+    return this.http.get<CustomerOrderDraft[]>(`${this.baseUrl}/customers/me/order-drafts`);
+  }
+
+  reviewMyOrderDraft(id: string): Observable<CustomerOrderDraft> {
+    return this.http.patch<CustomerOrderDraft>(`${this.baseUrl}/customers/me/order-drafts/${id}/review`, {});
+  }
+
+  createMyOrderSchedule(request: {
+    saleId: string;
+    name: string;
+    frequency: CustomerOrderSchedule['frequency'];
+    intervalCount: number;
+  }): Observable<CustomerOrderSchedule> {
+    return this.http.post<CustomerOrderSchedule>(`${this.baseUrl}/customers/me/order-schedules`, request);
+  }
+
+  setMyOrderScheduleActive(id: string, active: boolean): Observable<CustomerOrderSchedule> {
+    return this.http.patch<CustomerOrderSchedule>(
+      `${this.baseUrl}/customers/me/order-schedules/${id}`,
+      { active },
+    );
+  }
+
+  getMySalesReturns(): Observable<PageResponse<SaleReturnSummary>> {
+    return this.http.get<PageResponse<SaleReturnSummary>>(`${this.baseUrl}/sales-returns/mine`);
   }
 
   getDailyReport(date: string): Observable<{ transactions: number; grossTotal: number }> {

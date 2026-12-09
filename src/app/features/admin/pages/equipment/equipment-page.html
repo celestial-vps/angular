@@ -13,6 +13,7 @@
       <div><h2 id="equipment-heading">Peralatan</h2><p>Catat aset dan status penggunaannya.</p></div>
       <app-badge class="admin-count">{{ equipment().length }} aset</app-badge>
     </div>
+    <app-spreadsheet-import [columns]="importColumns" [busy]="importing()" (importRows)="importEquipment($event)" />
     <div class="management-grid">
       <form class="admin-form-card" (ngSubmit)="save()">
         <div class="form-card-heading">

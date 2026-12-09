@@ -19,6 +19,7 @@ describe('ProductManagementPage', () => {
     name: 'Kopi Arabika',
     sku: 'KOPI-250',
     category: 'Minuman',
+    warrantyDays: 180,
     salePrice: 25000,
     costPrice: 15000,
     stock: 12,
@@ -72,6 +73,8 @@ describe('ProductManagementPage', () => {
     fixture.componentInstance.updateProductField('name', 'Kopi Arabika');
     fixture.componentInstance.updateProductField('sku', 'KOPI-250');
     fixture.componentInstance.updateProductField('category', 'Minuman');
+    fixture.componentInstance.updateProductField('parentProductId', '550e8400-e29b-41d4-a716-446655440099');
+    fixture.componentInstance.updateProductField('variantAttributesJson', '{"ukuran":"M","warna":"Hitam"}');
     fixture.componentInstance.updateProductField('salePrice', 25000);
     fixture.componentInstance.updateProductField('costPrice', 15000);
     fixture.componentInstance.updateProductField('stock', 12);
@@ -89,10 +92,13 @@ describe('ProductManagementPage', () => {
       sku: 'KOPI-250',
       category: 'Minuman',
       categoryId: null,
+      parentProductId: '550e8400-e29b-41d4-a716-446655440099',
+      variantAttributes: { ukuran: 'M', warna: 'Hitam' },
       vendorId: null,
       barcode: null,
       brand: null,
       description: null,
+      warrantyDays: 0,
       salePrice: 25000,
       costPrice: 15000,
       stock: 12,
@@ -199,10 +205,13 @@ describe('ProductManagementPage', () => {
       category: sampleProduct.category,
       minStock: sampleProduct.minStock,
       categoryId: null,
+      parentProductId: null,
+      variantAttributes: {},
       vendorId: null,
       barcode: null,
       brand: null,
       description: null,
+      warrantyDays: sampleProduct.warrantyDays,
       salePrice: sampleProduct.salePrice,
       costPrice: sampleProduct.costPrice,
       unit: sampleProduct.unit,

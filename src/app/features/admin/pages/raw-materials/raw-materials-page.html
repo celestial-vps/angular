@@ -13,6 +13,7 @@
       <div><h2 id="materials-heading">Bahan baku</h2><p>Stok berubah melalui pembelian dan kehilangan stok.</p></div>
       <app-badge class="admin-count">{{ materials().length }} bahan</app-badge>
     </div>
+    <app-spreadsheet-import [columns]="importColumns" [busy]="importing()" (importRows)="importMaterials($event)" />
     <div class="management-grid">
       <form class="admin-form-card" (ngSubmit)="save()">
         <div class="form-card-heading">
@@ -34,6 +35,11 @@
           <app-form-field label="Harga modal per unit (Rp)" forId="materialCost" [wide]="true" [required]="true">
             <input id="materialCost" name="materialCost" type="number" min="0" step="any" required [ngModel]="draft().unitCost" (ngModelChange)="update('unitCost', $event === null ? null : +$event)" />
           </app-form-field>
+          @if (editingId()) {
+            <app-form-field label="Alasan perubahan harga (wajib untuk perubahan 10% atau lebih)" forId="materialCostReason" [wide]="true">
+              <textarea id="materialCostReason" name="materialCostReason" rows="2" maxlength="1000" [ngModel]="draft().costChangeReason" (ngModelChange)="update('costChangeReason', $event)"></textarea>
+            </app-form-field>
+          }
           <app-form-field label="Lokasi penyimpanan" forId="materialLocation">
             <input id="materialLocation" name="materialLocation" maxlength="160" [ngModel]="draft().storageLocation" (ngModelChange)="update('storageLocation', $event)" />
           </app-form-field>
@@ -55,6 +61,34 @@
           @else { {{ editingId() ? 'Simpan perubahan' : 'Tambah bahan baku' }} }
         </app-button>
       </form>
+
+      <section class="admin-list-card" aria-labelledby="supplier-cost-approvals-heading">
+        <div class="form-card-heading">
+          <div><h3 id="supplier-cost-approvals-heading">Persetujuan perubahan harga supplier</h3><p>Perubahan modal minimal 10% memerlukan persetujuan admin lain.</p></div>
+          <app-badge class="admin-count">{{ pendingCostChanges().length }} menunggu</app-badge>
+        </div>
+        @if (pendingCostChanges().length) {
+          <div class="admin-table-scroll">
+            <table class="admin-table">
+              <thead><tr><th>BAHAN / SUPPLIER</th><th>HARGA LAMA</th><th>HARGA BARU</th><th>ALASAN</th><th></th></tr></thead>
+              <tbody>
+                @for (request of pendingCostChanges(); track request.id) {
+                  <tr>
+                    <td><strong>{{ request.rawMaterial?.name || 'Bahan baku' }}</strong><small>{{ request.rawMaterial?.sku }} · {{ request.vendor?.name }}</small></td>
+                    <td>{{ formatMoney(request.currentUnitCost) }}</td>
+                    <td>{{ formatMoney(request.proposedUnitCost) }}<small>{{ request.changePercent }}%</small></td>
+                    <td>{{ request.reason }}</td>
+                    <td><div class="product-actions">
+                      <button class="table-edit-button" type="button" (click)="reviewCostChange(request, 'approved')">Setujui</button>
+                      <button class="table-deactivate-button" type="button" (click)="reviewCostChange(request, 'rejected')">Tolak</button>
+                    </div></td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        } @else { <div class="admin-empty">Tidak ada pengajuan harga yang menunggu persetujuan.</div> }
+      </section>
 
       <div class="admin-list-card">
         <div class="form-card-heading">

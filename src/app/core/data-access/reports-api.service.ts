@@ -2,9 +2,12 @@ import { HttpClient, HttpParams } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import { map, Observable } from 'rxjs';
 import {
+  CreateScheduledCustomReport,
   InventoryValuationReport,
   ProfitLossReport,
   PurchasesReport,
+  ScheduledCustomReport,
+  ScheduledCustomReportPage,
   SalesReport,
 } from '../../features/admin/domain/models/reports.models';
 import { Equipment } from '../../features/admin/domain/models/equipment.models';
@@ -21,6 +24,11 @@ import {
 
 type Numeric = number | string;
 type ApiValuationReport<T> = { data: T[]; totalValue: Numeric };
+type ApiEnvelope<T> = T | { message: string; data: T };
+const unwrap = <T>(response: ApiEnvelope<T>): T =>
+  typeof response === 'object' && response !== null && 'message' in response && 'data' in response
+    ? response.data
+    : response as T;
 
 @Injectable({ providedIn: 'root' })
 export class ReportsApiService implements ReportsRepository {
@@ -87,6 +95,27 @@ export class ReportsApiService implements ReportsRepository {
           netProfit: Number(report.netProfit),
         })),
       );
+  }
+
+  listScheduledCustomReports(page = 1, limit = 50): Observable<ScheduledCustomReportPage> {
+    const params = new HttpParams().set('page', page).set('limit', limit);
+    return this.http
+      .get<ApiEnvelope<ScheduledCustomReportPage>>(`${this.baseUrl}/reports/schedules`, { params })
+      .pipe(map(unwrap));
+  }
+
+  createScheduledCustomReport(input: CreateScheduledCustomReport): Observable<ScheduledCustomReport> {
+    return this.http
+      .post<ApiEnvelope<ScheduledCustomReport>>(`${this.baseUrl}/reports/schedules`, input)
+      .pipe(map(unwrap));
+  }
+
+  deactivateScheduledCustomReport(id: string): Observable<ScheduledCustomReport> {
+    return this.http
+      .delete<ApiEnvelope<ScheduledCustomReport>>(
+        `${this.baseUrl}/reports/schedules/${encodeURIComponent(id)}`,
+      )
+      .pipe(map(unwrap));
   }
 
   private periodParams(from: string, to: string): HttpParams {

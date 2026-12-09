@@ -79,6 +79,93 @@ describe('PosApiService', () => {
     });
   });
 
+  it('preflights all import SKUs before the product importer starts saving rows', () => {
+    let response: unknown;
+    api.previewProductImport(['SKU-1', 'SKU-2']).subscribe((result) => (response = result));
+    const request = http.expectOne({
+      method: 'POST',
+      url: '/api/v1/products/import-preview',
+    });
+    expect(request.request.body).toEqual({ skus: ['SKU-1', 'SKU-2'] });
+    request.flush({ message: 'Success', data: { existingSkus: [{ id: 'existing-id', sku: 'SKU-2' }] } });
+    expect(response).toEqual({ existingSkus: [{ id: 'existing-id', sku: 'SKU-2' }] });
+  });
+
+  it('loads the signed-in customer loyalty balance and ledger', () => {
+    let response: unknown;
+    api.getMyLoyaltyHistory().subscribe((value) => (response = value));
+    const request = http.expectOne('/api/v1/customers/me/loyalty');
+    request.flush({
+      message: 'Success',
+      data: {
+        balance: 28,
+        membershipTier: 'silver',
+        transactions: [{
+          id: 'ledger-1',
+          transactionType: 'earn',
+          points: 28,
+          description: 'Earned from POS sale sale-1',
+          saleId: 'sale-1',
+          createdAt: '2026-01-01T00:00:00.000Z',
+        }],
+      },
+    });
+
+    expect(response).toEqual({
+      balance: 28,
+      membershipTier: 'silver',
+      transactions: [{
+        id: 'ledger-1',
+        transactionType: 'earn',
+        points: 28,
+        description: 'Earned from POS sale sale-1',
+        saleId: 'sale-1',
+        createdAt: '2026-01-01T00:00:00.000Z',
+      }],
+    });
+  });
+
+  it('creates a recurring-order reminder from a paid customer sale', () => {
+    let response: unknown;
+    api.createMyOrderSchedule({
+      saleId: 'sale-1',
+      name: 'Monthly order',
+      frequency: 'monthly',
+      intervalCount: 1,
+    }).subscribe((value) => (response = value));
+    const request = http.expectOne({
+      method: 'POST',
+      url: '/api/v1/customers/me/order-schedules',
+    });
+    expect(request.request.body).toEqual({
+      saleId: 'sale-1',
+      name: 'Monthly order',
+      frequency: 'monthly',
+      intervalCount: 1,
+    });
+    request.flush({
+      message: 'Success',
+      data: {
+        id: 'schedule-1',
+        name: 'Monthly order',
+        frequency: 'monthly',
+        intervalCount: 1,
+        items: [{ productId: 'product-1', quantity: 2 }],
+        active: true,
+        nextRunAt: '2026-12-31T12:00:00.000Z',
+      },
+    });
+    expect(response).toEqual({
+      id: 'schedule-1',
+      name: 'Monthly order',
+      frequency: 'monthly',
+      intervalCount: 1,
+      items: [{ productId: 'product-1', quantity: 2 }],
+      active: true,
+      nextRunAt: '2026-12-31T12:00:00.000Z',
+    });
+  });
+
   it('normalizes Nest product and user list response shapes', () => {
     let products: unknown;
     api.getProducts().subscribe((response) => (products = response));
@@ -380,5 +467,33 @@ describe('PosApiService', () => {
       imageUrl: null,
       active: true,
     });
+  });
+
+  it('loads customer-owned orders and return history from the portal endpoints', () => {
+    let orders: unknown;
+    api.getMySales({ page: 2, limit: 10, status: 'waiting' }).subscribe((response) => (orders = response));
+    const ordersRequest = http.expectOne(
+      (pending) =>
+        pending.url === '/api/v1/sales/mine' &&
+        pending.params.get('page') === '2' &&
+        pending.params.get('limit') === '10' &&
+        pending.params.get('status') === 'waiting',
+    );
+    ordersRequest.flush({
+      data: [{ id: 'sale-1', status: 'waiting', items: [] }],
+      pagination: { page: 2, limit: 10, total: 1 },
+    });
+    expect(orders).toEqual({
+      data: [{ id: 'sale-1', status: 'waiting', items: [] }],
+      pagination: { page: 2, limit: 10, total: 1 },
+    });
+
+    let returns: unknown;
+    api.getMySalesReturns().subscribe((response) => (returns = response));
+    http.expectOne({ method: 'GET', url: '/api/v1/sales-returns/mine' }).flush({
+      message: 'Success',
+      data: { data: [], pagination: { page: 1, limit: 20, total: 0 } },
+    });
+    expect(returns).toEqual({ data: [], pagination: { page: 1, limit: 20, total: 0 } });
   });
 });

@@ -11,6 +11,7 @@ import {
   InventoryReorderAlert,
   InventoryReorderSetting,
   InventoryStocktake,
+  InventoryStocktakeSubmission,
   InventoryWarehouse,
   InventoryLocation,
   InventoryScanResult,
@@ -70,7 +71,7 @@ export class InventoryApiService {
     return this.http.get<ApiEnvelope<InventoryWarehouse[]>>(`${this.baseUrl}/warehouses`).pipe(map(unwrap));
   }
 
-  createWarehouse(input: { code: string; name: string; locationName?: string }): Observable<InventoryWarehouse> {
+  createWarehouse(input: { code: string; name: string; locationName?: string; branchId?: string }): Observable<InventoryWarehouse> {
     return this.http.post<ApiEnvelope<InventoryWarehouse>>(`${this.baseUrl}/warehouses`, input).pipe(map(unwrap));
   }
 
@@ -263,13 +264,7 @@ export class InventoryApiService {
     }).pipe(map(unwrap));
   }
 
-  createStocktake(input: {
-    locationId: string; cycleCountTaskId?: string; countDate: string; notes?: string;
-    lines: Array<{
-      itemType: 'product' | 'raw-material'; itemId: string; countedQuantity: number;
-      serialNumbers?: string[]; lotNumber?: string; expiryDate?: string;
-    }>;
-  }): Observable<InventoryStocktake> {
+  createStocktake(input: InventoryStocktakeSubmission): Observable<InventoryStocktake> {
     return this.http.post<ApiEnvelope<InventoryStocktake>>(`${this.baseUrl}/stocktakes`, input).pipe(map(unwrap));
   }
 

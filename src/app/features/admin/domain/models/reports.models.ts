@@ -45,3 +45,41 @@ export interface ProfitLossReport {
   grossProfit: number;
   netProfit: number;
 }
+
+export type CustomReportType = 'sales' | 'purchases' | 'profit_loss' | 'raw_materials' | 'equipment';
+export type CustomReportFrequency = 'daily' | 'weekly' | 'monthly';
+
+export interface ScheduledCustomReport {
+  id: string;
+  name: string;
+  createdBy: string;
+  recipientEmail: string;
+  reportTypes: CustomReportType[];
+  frequency: CustomReportFrequency;
+  sendHour: number;
+  sendMinute: number;
+  weekday: number | null;
+  dayOfMonth: number | null;
+  timezone: string;
+  active: boolean;
+  lastRunPeriod: string | null;
+  lastRunAt: string | null;
+  createdAt: string;
+}
+
+export interface ScheduledCustomReportPage {
+  data: ScheduledCustomReport[];
+  pagination: { page: number; limit: number; total: number };
+}
+
+export interface CreateScheduledCustomReport {
+  name: string;
+  recipientEmail: string;
+  reportTypes: CustomReportType[];
+  frequency: CustomReportFrequency;
+  sendHour: number;
+  sendMinute: number;
+  weekday?: number;
+  dayOfMonth?: number;
+  timezone: string;
+}

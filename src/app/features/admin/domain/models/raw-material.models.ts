@@ -14,3 +14,17 @@ export interface RawMaterial {
   preferredVendorName?: string | null;
   active: boolean;
 }
+
+export interface SupplierCostChangeRequest {
+  id: string;
+  rawMaterialId: string;
+  vendorId: string;
+  currentUnitCost: number;
+  proposedUnitCost: number;
+  changePercent: number;
+  reason: string;
+  status: 'pending' | 'approved' | 'rejected';
+  rawMaterial?: Pick<RawMaterial, 'id' | 'sku' | 'name' | 'unitCost'>;
+  vendor?: { id: string; name: string };
+  requester?: { id: string; name: string };
+}

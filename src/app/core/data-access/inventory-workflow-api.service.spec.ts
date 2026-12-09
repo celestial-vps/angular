@@ -45,6 +45,36 @@ describe('InventoryWorkflowApiService', () => {
     expect(response).toEqual({ id: 'po-1', status: 'draft' });
   });
 
+  it('loads the purchase price variance report for the requested period', () => {
+    let response: unknown;
+    api.getPurchasePriceVariance({ from: '2026-12-01', to: '2026-12-31', page: 1, limit: 100 })
+      .subscribe((result) => (response = result));
+
+    const request = http.expectOne(
+      '/api/v1/inventory/purchase-orders/price-variance?from=2026-12-01&to=2026-12-31&page=1&limit=100',
+    );
+    expect(request.request.method).toBe('GET');
+    request.flush({ message: 'Success', data: { summary: { varianceTotal: 20 }, data: [] } });
+    expect(response).toEqual({ summary: { varianceTotal: 20 }, data: [] });
+  });
+
+  it('creates a shipment with item-level quantities for partial fulfillment', () => {
+    api.createFulfillmentShipment('fulfillment-1', {
+      carrier: 'Courier',
+      trackingNumber: 'TRACK-1',
+      items: [{ saleItemId: 'sale-item-1', quantity: '2' }],
+    }).subscribe();
+    const request = http.expectOne('/api/v1/inventory/fulfillment/orders/fulfillment-1/shipments');
+    expect(request.request.method).toBe('POST');
+    expect(request.request.body.items).toEqual([{ saleItemId: 'sale-item-1', quantity: '2' }]);
+    request.flush({ message: 'Success', data: { id: 'fulfillment-1', status: 'partially_shipped' } });
+
+    api.deliverFulfillmentShipment('shipment-1').subscribe();
+    const delivery = http.expectOne('/api/v1/inventory/fulfillment/shipments/shipment-1/deliver');
+    expect(delivery.request.method).toBe('POST');
+    delivery.flush({ message: 'Success', data: { id: 'shipment-1', status: 'delivered' } });
+  });
+
   it('sends recall hold actions to the selected target endpoint', () => {
     let response: unknown;
     api.setRecallHold({

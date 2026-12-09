@@ -16,6 +16,7 @@
       </div>
       <app-badge class="admin-count">{{ customers().length }} customer</app-badge>
     </div>
+    <app-spreadsheet-import [columns]="importColumns" [busy]="importing()" (importRows)="importCustomers($event)" />
     <div class="management-grid">
       <form class="admin-form-card" (ngSubmit)="save()">
         <div class="form-card-heading">
@@ -59,6 +60,12 @@
           </app-form-field>
           <app-form-field label="Nama perusahaan" forId="customerCompany" [wide]="true">
             <input id="customerCompany" name="customerCompany" maxlength="160" [ngModel]="draft().companyName" (ngModelChange)="update('companyName', $event)" />
+          </app-form-field>
+          <app-form-field label="Plafon kredit (kosong = tidak dikonfigurasi)" forId="customerCreditLimit">
+            <input id="customerCreditLimit" name="customerCreditLimit" type="number" min="0" step="0.01" [ngModel]="draft().creditLimit" (ngModelChange)="update('creditLimit', $event === null ? '' : $event.toString())" />
+          </app-form-field>
+          <app-form-field label="Tempo pembayaran (hari)" forId="customerCreditTermDays">
+            <input id="customerCreditTermDays" name="customerCreditTermDays" type="number" min="0" max="365" step="1" [ngModel]="draft().creditTermDays" (ngModelChange)="update('creditTermDays', $event === null ? 30 : +$event)" />
           </app-form-field>
           <app-form-field label="Alamat" forId="customerAddress" [wide]="true">
             <input id="customerAddress" name="customerAddress" maxlength="300" [ngModel]="draft().address" (ngModelChange)="update('address', $event)" />

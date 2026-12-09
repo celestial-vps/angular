@@ -1,0 +1,384 @@
+<app-admin-shell
+  title="Operasional Toko"
+  description="Checklist penutupan, tugas cabang, insiden, pemeliharaan aset, dan pencatatan limbah."
+  [errorMessage]="errorMessage()"
+  [successMessage]="successMessage()"
+  (logout)="logout()"
+  (dismissError)="dismissError()"
+  (dismissSuccess)="dismissSuccess()"
+>
+  <section class="admin-section" aria-labelledby="store-operations-heading">
+    <div class="admin-section-heading">
+      <div class="section-icon product-section-icon">◉</div>
+      <div>
+        <h2 id="store-operations-heading">Pusat operasional</h2>
+        <p>Kelola aktivitas cabang dan pastikan rekonsiliasi selesai sebelum tutup buku.</p>
+      </div>
+      <label class="operation-branch-picker">
+        <span>Cabang</span>
+        <select
+          aria-label="Pilih cabang"
+          [ngModel]="selectedWarehouseId()"
+          (ngModelChange)="selectWarehouse($event)"
+        >
+          @for (warehouse of warehouses(); track warehouse.id) {
+            <option [value]="warehouse.id">{{ warehouse.name }} · {{ warehouse.code }}</option>
+          }
+        </select>
+      </label>
+    </div>
+
+    <nav class="operation-tabs" aria-label="Menu operasional">
+      @for (tab of tabs; track tab.id) {
+        <button
+          type="button"
+          [class.operation-tab-active]="activeTab() === tab.id"
+          [attr.aria-current]="activeTab() === tab.id ? 'page' : null"
+          (click)="selectTab(tab.id)"
+        >
+          {{ tab.label }}
+        </button>
+      }
+    </nav>
+
+    @if (loading()) {
+      <div class="admin-empty"><app-spinner spinnerClass="admin-spinner" /> Memuat data operasional...</div>
+    } @else if (!warehouses().length) {
+      <div class="admin-empty">Belum ada cabang aktif. Tambahkan gudang terlebih dahulu di Inventory Multi-Gudang.</div>
+    } @else if (activeTab() === 'checklist') {
+      <section class="admin-section operation-panel" aria-labelledby="close-checklist-heading">
+        <div class="admin-section-heading">
+          <div>
+            <h2 id="close-checklist-heading">Checklist tutup hari/bulan</h2>
+            <p>Shift, kas, persediaan, pembelian, dan jurnal diperiksa sebelum periode dikunci.</p>
+          </div>
+          @if (checklist()?.status === 'completed') {
+            <app-badge class="admin-count">Selesai</app-badge>
+          } @else {
+            <app-badge class="admin-count">Draf</app-badge>
+          }
+        </div>
+
+        <div class="operation-filter-row">
+          <label>
+            <span>Jenis checklist</span>
+            <select [ngModel]="checklistPeriodType()" (ngModelChange)="setChecklistType($event)">
+              <option value="day">Tutup hari</option>
+              <option value="month">Tutup bulan</option>
+            </select>
+          </label>
+          <label>
+            <span>{{ checklistPeriodType() === 'day' ? 'Tanggal' : 'Pilih bulan' }}</span>
+            <input
+              type="date"
+              [ngModel]="checklistDate()"
+              (ngModelChange)="setChecklistDate($event)"
+            />
+          </label>
+          <p>Periode: {{ checklistStart() }} — {{ checklistEnd() }}</p>
+        </div>
+
+        @if (checklistMetrics(); as metrics) {
+          <div class="operation-metrics">
+            <article><strong>{{ metrics.openShifts }}</strong><span>Shift masih terbuka</span></article>
+            <article><strong>{{ metrics.unreconciledShifts }}</strong><span>Selisih kas</span></article>
+            <article><strong>{{ metrics.pendingApprovals }}</strong><span>Persetujuan stok</span></article>
+            <article><strong>{{ metrics.openPurchaseOrders }}</strong><span>PO belum selesai</span></article>
+            <article><strong>{{ metrics.unbalancedJournals }}</strong><span>Jurnal tak seimbang</span></article>
+          </div>
+        }
+
+        @if (checklistBlocked().length) {
+          <div class="operation-warning" role="status">
+            <strong>Masih ada pengecualian yang perlu dibereskan</strong>
+            <ul>@for (item of checklistBlocked(); track item) { <li>{{ item }}</li> }</ul>
+          </div>
+        }
+
+        <div class="operation-review-list">
+          <label>
+            <input
+              type="checkbox"
+              [disabled]="checklist()?.status === 'completed'"
+              [ngModel]="checklistChecks().cashReviewed"
+              (ngModelChange)="setChecklistCheck('cashReviewed', $event)"
+            />
+            <span><strong>Rekonsiliasi kas ditinjau</strong><small>Jika ada selisih, jelaskan verifikasi dan tindak lanjut di catatan.</small></span>
+          </label>
+          <label>
+            <input
+              type="checkbox"
+              [disabled]="checklist()?.status === 'completed'"
+              [ngModel]="checklistChecks().stockReviewed"
+              (ngModelChange)="setChecklistCheck('stockReviewed', $event)"
+            />
+            <span><strong>Persediaan ditinjau</strong><small>Pastikan hasil stok opname dan saldo persediaan sudah diperiksa.</small></span>
+          </label>
+          <label>
+            <input
+              type="checkbox"
+              [disabled]="checklist()?.status === 'completed'"
+              [ngModel]="checklistChecks().purchasesReviewed"
+              (ngModelChange)="setChecklistCheck('purchasesReviewed', $event)"
+            />
+            <span><strong>Pembelian ditinjau</strong><small>Pastikan penerimaan barang dan PO yang belum selesai sudah ditindaklanjuti.</small></span>
+          </label>
+          <label>
+            <input
+              type="checkbox"
+              [disabled]="checklist()?.status === 'completed'"
+              [ngModel]="checklistChecks().journalsReviewed"
+              (ngModelChange)="setChecklistCheck('journalsReviewed', $event)"
+            />
+            <span><strong>Jurnal ditinjau</strong><small>Sistem menghitung keseimbangan jurnal pada periode terpilih.</small></span>
+          </label>
+        </div>
+        <app-form-field label="Catatan penutupan" forId="checklistNotes">
+          <textarea
+            id="checklistNotes"
+            name="checklistNotes"
+            rows="3"
+            maxlength="4000"
+            [disabled]="checklist()?.status === 'completed'"
+            [ngModel]="checklistNotes()"
+            (ngModelChange)="checklistNotes.set($event)"
+          ></textarea>
+        </app-form-field>
+        @if (checklistMetrics()?.unreconciledShifts || checklistMetrics()?.openPurchaseOrders) {
+          <p class="operation-hint">Catatan wajib diisi untuk mengakui selisih kas atau PO terbuka yang sudah ditinjau.</p>
+        }
+        @if (checklist()?.status !== 'completed') {
+          <div class="operation-actions">
+            <app-button buttonClass="admin-secondary-button" type="button" [disabled]="saving()" (click)="saveChecklist()">
+              Simpan draf
+            </app-button>
+            <app-button buttonClass="admin-primary-button" type="button" [disabled]="saving()" [loading]="saving()" (click)="saveChecklist(true)">
+              @if (saving()) { <app-spinner spinnerClass="admin-spinner" /> Memeriksa... }
+              @else { Selesaikan checklist }
+            </app-button>
+          </div>
+        } @else if (checklistPeriodType() === 'month') {
+          <p class="operation-hint">Checklist bulanan cabang ini selesai. Semua cabang aktif wajib menyelesaikan checklist bulan yang sama sebelum tutup buku.</p>
+        }
+      </section>
+    } @else if (activeTab() === 'tasks') {
+      <div class="management-grid operation-panel">
+        <form class="admin-form-card" (ngSubmit)="createTask()">
+          <div class="form-card-heading"><div><h3>Buat tugas cabang</h3><p>Tetapkan PIC dan tenggat untuk pembukaan, penutupan, kebersihan, promosi, atau perawatan.</p></div></div>
+          <div class="form-grid">
+            <app-form-field label="Judul tugas" forId="taskTitle" [wide]="true" [required]="true">
+              <input id="taskTitle" name="taskTitle" required maxlength="160" [ngModel]="taskDraft().title" (ngModelChange)="updateTaskDraft('title', $event)" />
+            </app-form-field>
+            <app-form-field label="PIC" forId="taskAssignee">
+              <select id="taskAssignee" name="taskAssignee" [ngModel]="taskDraft().assignedTo" (ngModelChange)="updateTaskDraft('assignedTo', $event)">
+                <option value="">Pilih PIC</option>
+                @for (user of users(); track user.id) { <option [value]="user.id">{{ user.name }}</option> }
+              </select>
+            </app-form-field>
+            <app-form-field label="Tenggat" forId="taskDueDate">
+              <input id="taskDueDate" name="taskDueDate" type="date" [ngModel]="taskDraft().dueDate" (ngModelChange)="updateTaskDraft('dueDate', $event)" />
+            </app-form-field>
+            <app-form-field label="Instruksi" forId="taskDescription" [wide]="true">
+              <textarea id="taskDescription" name="taskDescription" rows="3" maxlength="4000" [ngModel]="taskDraft().description" (ngModelChange)="updateTaskDraft('description', $event)"></textarea>
+            </app-form-field>
+          </div>
+          <app-button buttonClass="admin-primary-button" type="submit" [disabled]="saving()" [loading]="saving()">Buat tugas</app-button>
+        </form>
+
+        <div class="admin-list-card">
+          <div class="form-card-heading"><div><h3>Tugas cabang</h3><p>{{ tasks().length }} tugas terbaru</p></div></div>
+          @if (tasks().length) {
+            <div class="operation-record-list">
+              @for (task of tasks(); track task.id) {
+                <article class="operation-record">
+                  <div class="operation-record-heading">
+                    <strong>{{ task.title }}</strong>
+                    <app-badge>{{ task.status === 'completed' ? 'Selesai' : task.status === 'in_progress' ? 'Dikerjakan' : 'Terbuka' }}</app-badge>
+                  </div>
+                  <p>{{ task.description || 'Tidak ada instruksi tambahan.' }}</p>
+                  <small>PIC: {{ task.assignee?.name || userName(task.assignedTo) }} · Tenggat: {{ task.dueAt ? (task.dueAt | date:'mediumDate') : 'Tidak ditentukan' }}</small>
+                  @if (task.completionNote) { <small>Bukti: {{ task.completionNote }}</small> }
+                  @if (task.evidenceUrl) { <a class="operation-evidence-link" [href]="task.evidenceUrl" target="_blank" rel="noopener noreferrer">Buka bukti tugas</a> }
+                  @if (task.status !== 'completed') {
+                    @if (taskCompletionId() === task.id) {
+                      <div class="operation-inline-action">
+                        <textarea aria-label="Bukti penyelesaian tugas" rows="2" placeholder="Catatan bukti penyelesaian" [ngModel]="taskCompletionNote()" (ngModelChange)="taskCompletionNote.set($event)"></textarea>
+                        <input aria-label="Tautan bukti tugas" type="url" placeholder="Tautan foto/dokumen (opsional)" [ngModel]="taskCompletionEvidenceUrl()" (ngModelChange)="taskCompletionEvidenceUrl.set($event)" />
+                        <button type="button" class="table-edit-button" [disabled]="busyId() === task.id" (click)="completeTask(task)">Simpan & selesaikan</button>
+                        <button type="button" class="text-button" (click)="cancelTaskCompletion()">Batal</button>
+                      </div>
+                    } @else {
+                      <div class="product-actions">
+                        @if (task.status === 'open') { <button type="button" class="table-edit-button" [disabled]="busyId() === task.id" (click)="beginTask(task)">Mulai</button> }
+                        <button type="button" class="table-edit-button" [disabled]="busyId() === task.id" (click)="startTaskCompletion(task.id)">Selesaikan</button>
+                      </div>
+                    }
+                  }
+                </article>
+              }
+            </div>
+          } @else { <div class="admin-empty">Belum ada tugas untuk cabang ini.</div> }
+        </div>
+      </div>
+    } @else if (activeTab() === 'incidents') {
+      <div class="management-grid operation-panel">
+        <form class="admin-form-card" (ngSubmit)="createIncident()">
+          <div class="form-card-heading"><div><h3>Catat insiden</h3><p>Catat kehilangan, kerusakan, keluhan pelanggan, keselamatan, atau gangguan operasional.</p></div></div>
+          <div class="form-grid">
+            <app-form-field label="Kategori" forId="incidentCategory" [required]="true">
+              <select id="incidentCategory" name="incidentCategory" [ngModel]="incidentDraft().category" (ngModelChange)="updateIncidentDraft('category', $event)">
+                <option value="loss">Kehilangan</option><option value="damage">Kerusakan</option><option value="customer">Pelanggan</option><option value="safety">Keselamatan</option><option value="equipment">Peralatan</option><option value="security">Keamanan</option><option value="other">Lainnya</option>
+              </select>
+            </app-form-field>
+            <app-form-field label="Tingkat" forId="incidentSeverity" [required]="true">
+              <select id="incidentSeverity" name="incidentSeverity" [ngModel]="incidentDraft().severity" (ngModelChange)="updateIncidentDraft('severity', $event)">
+                <option value="low">Rendah</option><option value="medium">Sedang</option><option value="high">Tinggi</option><option value="critical">Kritis</option>
+              </select>
+            </app-form-field>
+            <app-form-field label="Judul" forId="incidentTitle" [wide]="true" [required]="true">
+              <input id="incidentTitle" name="incidentTitle" required maxlength="160" [ngModel]="incidentDraft().title" (ngModelChange)="updateIncidentDraft('title', $event)" />
+            </app-form-field>
+            <app-form-field label="Waktu kejadian" forId="incidentDate" [required]="true">
+              <input id="incidentDate" name="incidentDate" type="date" required [ngModel]="incidentDraft().occurredAt" (ngModelChange)="updateIncidentDraft('occurredAt', $event)" />
+            </app-form-field>
+            <app-form-field label="PIC tindak lanjut" forId="incidentAssignee">
+              <select id="incidentAssignee" name="incidentAssignee" [ngModel]="incidentDraft().assignedTo" (ngModelChange)="updateIncidentDraft('assignedTo', $event)">
+                <option value="">Pilih PIC</option>
+                @for (user of users(); track user.id) { <option [value]="user.id">{{ user.name }}</option> }
+              </select>
+            </app-form-field>
+            <app-form-field label="Uraian" forId="incidentDescription" [wide]="true" [required]="true">
+              <textarea id="incidentDescription" name="incidentDescription" required rows="3" maxlength="4000" [ngModel]="incidentDraft().description" (ngModelChange)="updateIncidentDraft('description', $event)"></textarea>
+            </app-form-field>
+            <app-form-field label="Tautan bukti (opsional)" forId="incidentEvidence" [wide]="true">
+              <input id="incidentEvidence" name="incidentEvidence" type="url" maxlength="1000" [ngModel]="incidentDraft().evidenceUrl" (ngModelChange)="updateIncidentDraft('evidenceUrl', $event)" />
+            </app-form-field>
+          </div>
+          <app-button buttonClass="admin-primary-button" type="submit" [disabled]="saving()" [loading]="saving()">Simpan insiden</app-button>
+        </form>
+        <div class="admin-list-card">
+          <div class="form-card-heading"><div><h3>Daftar insiden</h3><p>{{ incidents().length }} catatan terbaru</p></div></div>
+          @if (incidents().length) {
+            <div class="operation-record-list">
+              @for (incident of incidents(); track incident.id) {
+                <article class="operation-record">
+                  <div class="operation-record-heading"><strong>{{ incident.title }}</strong><app-badge>{{ incident.status === 'resolved' ? 'Selesai' : incident.severity }}</app-badge></div>
+                  <p>{{ incident.description }}</p>
+                  <small>{{ incident.category }} · {{ incident.occurredAt | date:'medium' }} · PIC: {{ incident.assignee?.name || userName(incident.assignedTo) }}</small>
+                  @if (incident.resolutionNote) { <small>Penyelesaian: {{ incident.resolutionNote }}</small> }
+                  @if (incident.evidenceUrl) { <a class="operation-evidence-link" [href]="incident.evidenceUrl" target="_blank" rel="noopener noreferrer">Buka bukti insiden</a> }
+                  @if (incident.status === 'open') {
+                    @if (incidentResolutionId() === incident.id) {
+                      <div class="operation-inline-action">
+                        <textarea aria-label="Catatan penyelesaian insiden" rows="2" placeholder="Catatan tindak lanjut" [ngModel]="incidentResolutionNote()" (ngModelChange)="incidentResolutionNote.set($event)"></textarea>
+                        <button type="button" class="table-edit-button" [disabled]="busyId() === incident.id" (click)="resolveIncident(incident)">Tandai selesai</button>
+                        <button type="button" class="text-button" (click)="incidentResolutionId.set('')">Batal</button>
+                      </div>
+                    } @else { <button type="button" class="table-edit-button" (click)="incidentResolutionId.set(incident.id); incidentResolutionNote.set('')">Tindak lanjuti</button> }
+                  }
+                </article>
+              }
+            </div>
+          } @else { <div class="admin-empty">Belum ada insiden untuk cabang ini.</div> }
+        </div>
+      </div>
+    } @else if (activeTab() === 'maintenance') {
+      <div class="management-grid operation-panel">
+        <form class="admin-form-card" (ngSubmit)="createMaintenance()">
+          <div class="form-card-heading"><div><h3>Catat pemeliharaan</h3><p>Setiap riwayat servis memperbarui tanggal pemeliharaan pada data aset.</p></div></div>
+          <div class="form-grid">
+            <app-form-field label="Peralatan" forId="maintenanceEquipment" [wide]="true" [required]="true">
+              <select id="maintenanceEquipment" name="maintenanceEquipment" required [ngModel]="maintenanceDraft().equipmentId" (ngModelChange)="updateMaintenanceDraft('equipmentId', $event)">
+                <option value="">Pilih aset</option>
+                @for (item of equipment(); track item.id) { <option [value]="item.id">{{ item.name }} · {{ item.assetTag || item.category }}</option> }
+              </select>
+            </app-form-field>
+            <app-form-field label="Jenis servis" forId="maintenanceType" [required]="true">
+              <select id="maintenanceType" name="maintenanceType" [ngModel]="maintenanceDraft().maintenanceType" (ngModelChange)="updateMaintenanceDraft('maintenanceType', $event)">
+                <option value="scheduled">Terjadwal</option><option value="repair">Perbaikan</option><option value="inspection">Inspeksi</option>
+              </select>
+            </app-form-field>
+            <app-form-field label="Tanggal servis" forId="maintenanceDate" [required]="true">
+              <input id="maintenanceDate" name="maintenanceDate" type="date" required [ngModel]="maintenanceDraft().serviceDate" (ngModelChange)="updateMaintenanceDraft('serviceDate', $event)" />
+            </app-form-field>
+            <app-form-field label="Servis berikutnya" forId="maintenanceNextDate">
+              <input id="maintenanceNextDate" name="maintenanceNextDate" type="date" [ngModel]="maintenanceDraft().nextServiceDate" (ngModelChange)="updateMaintenanceDraft('nextServiceDate', $event)" />
+            </app-form-field>
+            <app-form-field label="Penyedia jasa" forId="maintenanceProvider">
+              <input id="maintenanceProvider" name="maintenanceProvider" maxlength="160" [ngModel]="maintenanceDraft().serviceProvider" (ngModelChange)="updateMaintenanceDraft('serviceProvider', $event)" />
+            </app-form-field>
+            <app-form-field label="Biaya (Rp)" forId="maintenanceCost">
+              <input id="maintenanceCost" name="maintenanceCost" type="number" min="0" step="0.01" [ngModel]="maintenanceDraft().cost" (ngModelChange)="updateMaintenanceDraft('cost', $event)" />
+            </app-form-field>
+            <app-form-field label="Catatan servis" forId="maintenanceNotes" [wide]="true">
+              <textarea id="maintenanceNotes" name="maintenanceNotes" rows="3" maxlength="4000" [ngModel]="maintenanceDraft().notes" (ngModelChange)="updateMaintenanceDraft('notes', $event)"></textarea>
+            </app-form-field>
+          </div>
+          <app-button buttonClass="admin-primary-button" type="submit" [disabled]="saving() || !equipment().length" [loading]="saving()">Simpan riwayat servis</app-button>
+        </form>
+        <div class="admin-list-card">
+          <div class="form-card-heading"><div><h3>Riwayat pemeliharaan</h3><p>{{ maintenance().length }} servis terbaru</p></div></div>
+          @if (maintenance().length) {
+            <div class="operation-record-list">
+              @for (record of maintenance(); track record.id) {
+                <article class="operation-record">
+                  <div class="operation-record-heading"><strong>{{ record.equipment?.name || equipmentName(record.equipmentId) }}</strong><app-badge>{{ record.maintenanceType }}</app-badge></div>
+                  <small>{{ record.serviceDate | date:'mediumDate' }} · Berikutnya: {{ record.nextServiceDate ? (record.nextServiceDate | date:'mediumDate') : 'Belum dijadwalkan' }}</small>
+                  <small>{{ record.serviceProvider || 'Penyedia tidak dicatat' }} · {{ formatMoney(record.cost) }}</small>
+                  @if (record.notes) { <p>{{ record.notes }}</p> }
+                </article>
+              }
+            </div>
+          } @else { <div class="admin-empty">Belum ada riwayat servis pada cabang ini.</div> }
+        </div>
+      </div>
+    } @else {
+      <div class="management-grid operation-panel">
+        <form class="admin-form-card" (ngSubmit)="createWasteEntry()">
+          <div class="form-card-heading"><div><h3>Catat limbah & kemasan</h3><p>Log operasional untuk analisis biaya dan efisiensi.</p></div></div>
+          <div class="operation-warning" role="note">Pencatatan ini tidak mengubah stok. Untuk barang rusak/kedaluwarsa yang perlu mengurangi stok, gunakan menu Barang Rusak / Kedaluwarsa.</div>
+          <div class="form-grid">
+            <app-form-field label="Kategori" forId="wasteCategory" [required]="true">
+              <select id="wasteCategory" name="wasteCategory" [ngModel]="wasteDraft().category" (ngModelChange)="updateWasteDraft('category', $event)">
+                <option value="packaging">Kemasan</option><option value="damaged">Rusak</option><option value="expired">Kedaluwarsa</option><option value="other">Lainnya</option>
+              </select>
+            </app-form-field>
+            <app-form-field label="Tanggal" forId="wasteDate" [required]="true">
+              <input id="wasteDate" name="wasteDate" type="date" required [ngModel]="wasteDraft().occurredAt" (ngModelChange)="updateWasteDraft('occurredAt', $event)" />
+            </app-form-field>
+            <app-form-field label="Nama barang / kemasan" forId="wasteItem" [wide]="true" [required]="true">
+              <input id="wasteItem" name="wasteItem" required maxlength="160" [ngModel]="wasteDraft().itemName" (ngModelChange)="updateWasteDraft('itemName', $event)" />
+            </app-form-field>
+            <app-form-field label="Jumlah" forId="wasteQuantity" [required]="true">
+              <input id="wasteQuantity" name="wasteQuantity" type="number" min="0.001" step="0.001" required [ngModel]="wasteDraft().quantity" (ngModelChange)="updateWasteDraft('quantity', $event)" />
+            </app-form-field>
+            <app-form-field label="Satuan" forId="wasteUnit" [required]="true">
+              <input id="wasteUnit" name="wasteUnit" required maxlength="30" placeholder="pcs, kg, lembar" [ngModel]="wasteDraft().unit" (ngModelChange)="updateWasteDraft('unit', $event)" />
+            </app-form-field>
+            <app-form-field label="Estimasi biaya (Rp)" forId="wasteCost">
+              <input id="wasteCost" name="wasteCost" type="number" min="0" step="0.01" [ngModel]="wasteDraft().estimatedCost" (ngModelChange)="updateWasteDraft('estimatedCost', $event)" />
+            </app-form-field>
+            <app-form-field label="Catatan" forId="wasteNotes" [wide]="true">
+              <textarea id="wasteNotes" name="wasteNotes" rows="3" maxlength="4000" [ngModel]="wasteDraft().notes" (ngModelChange)="updateWasteDraft('notes', $event)"></textarea>
+            </app-form-field>
+          </div>
+          <app-button buttonClass="admin-primary-button" type="submit" [disabled]="saving()" [loading]="saving()">Simpan catatan</app-button>
+        </form>
+        <div class="admin-list-card">
+          <div class="form-card-heading"><div><h3>Riwayat limbah & kemasan</h3><p>{{ wasteEntries().length }} catatan terbaru</p></div></div>
+          @if (wasteEntries().length) {
+            <div class="operation-record-list">
+              @for (entry of wasteEntries(); track entry.id) {
+                <article class="operation-record">
+                  <div class="operation-record-heading"><strong>{{ entry.itemName }}</strong><app-badge>{{ entry.category }}</app-badge></div>
+                  <small>{{ entry.occurredAt | date:'mediumDate' }} · {{ entry.quantity }} {{ entry.unit }} · {{ formatMoney(entry.estimatedCost) }}</small>
+                  @if (entry.notes) { <p>{{ entry.notes }}</p> }
+                </article>
+              }
+            </div>
+          } @else { <div class="admin-empty">Belum ada catatan limbah atau kemasan.</div> }
+        </div>
+      </div>
+    }
+  </section>
+</app-admin-shell>

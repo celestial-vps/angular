@@ -1,0 +1,44 @@
+<main class="store-page">
+  <header class="store-header">
+    <a class="store-brand" routerLink="/shop">KASIR<span>.</span></a>
+    <a class="store-link" routerLink="/login">Masuk</a>
+  </header>
+
+  <section class="account-card">
+    @if (registered()) {
+      <p class="store-eyebrow">AKUN BERHASIL DIBUAT</p>
+      <h1>Selamat datang!</h1>
+      <p>Silakan masuk untuk melihat katalog dan mulai berbelanja.</p>
+      <a class="store-button" routerLink="/login">Masuk ke akun</a>
+    } @else {
+      <p class="store-eyebrow">AKUN PELANGGAN</p>
+      <h1>Buat akun belanja</h1>
+      <p>Gunakan akun ini untuk membayar pesanan dan memantau poin loyalty.</p>
+
+      @if (errorMessage()) {
+        <p class="store-error" role="alert">{{ errorMessage() }}</p>
+      }
+
+      <form class="store-form" #form="ngForm" (ngSubmit)="register(form.value)">
+        <label>Nama lengkap
+          <input name="name" ngModel required maxlength="160" autocomplete="name" />
+        </label>
+        <label>Email
+          <input name="email" ngModel required type="email" maxlength="254" autocomplete="email" />
+        </label>
+        <label>Kata sandi
+          <input name="password" ngModel required type="password" minlength="12" maxlength="200" autocomplete="new-password" />
+        </label>
+        <label>Nomor telepon <small>(opsional, format +628...)</small>
+          <input name="phone" ngModel type="tel" autocomplete="tel" />
+        </label>
+        <label>Alamat <small>(opsional)</small>
+          <textarea name="address" ngModel rows="3" maxlength="500" autocomplete="street-address"></textarea>
+        </label>
+        <button class="store-button" type="submit" [disabled]="form.invalid || submitting()">
+          {{ submitting() ? 'Membuat akun...' : 'Buat akun' }}
+        </button>
+      </form>
+    }
+  </section>
+</main>

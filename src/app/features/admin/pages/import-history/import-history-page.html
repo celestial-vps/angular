@@ -1,0 +1,37 @@
+<app-admin-shell
+  title="Riwayat Impor"
+  description="Tinjau hasil impor yang dicatat pada browser dan temukan baris yang perlu diperiksa ulang."
+  eyebrow="DATA GOVERNANCE"
+  roleLabel="Administrator"
+  [errorMessage]="errorMessage()"
+  (logout)="logout()"
+>
+  <section class="admin-section import-history-page">
+    <div class="history-notice">
+      Riwayat ini tersimpan lokal di browser dan hanya memuat waktu, halaman sumber, jumlah hasil, serta nomor baris gagal. File dan isi baris tidak disimpan. Periksa hasil di menu terkait sebelum mencoba ulang—khusus retur/refund dan transaksi keuangan, jangan mengulang tanpa memastikan transaksi sebelumnya belum tersimpan. Pembatalan transaksi tersimpan memerlukan dukungan backend dan tidak tersedia di halaman ini.
+    </div>
+    <div class="history-toolbar">
+      <span>{{ entries().length }} impor terakhir</span>
+      <app-button buttonClass="admin-secondary-button" (click)="refresh()">Muat ulang</app-button>
+    </div>
+    @if (entries().length) {
+      <div class="admin-table-scroll history-table-wrap">
+        <table class="admin-table">
+          <thead><tr><th>WAKTU</th><th>SUMBER</th><th>STATUS</th><th>BERHASIL</th><th>GAGAL</th><th>BARIS GAGAL</th></tr></thead>
+          <tbody>@for (entry of entries(); track entry.id) {
+            <tr>
+              <td>{{ entry.createdAt | date: 'medium' }}</td>
+              <td>{{ entry.source }}</td>
+              <td>{{ entry.status === 'completed' ? 'Selesai' : entry.status === 'partial' ? 'Sebagian gagal' : 'Belum terkonfirmasi' }}</td>
+              <td>{{ entry.created }} / {{ entry.total }}</td>
+              <td>{{ entry.failed }}</td>
+              <td>{{ entry.failedRows.join(', ') || '—' }}</td>
+            </tr>
+          }</tbody>
+        </table>
+      </div>
+    } @else {
+      <div class="admin-empty">Belum ada riwayat impor pada browser ini.</div>
+    }
+  </section>
+</app-admin-shell>

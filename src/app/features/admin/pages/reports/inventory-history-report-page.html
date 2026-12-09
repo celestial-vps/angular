@@ -66,6 +66,10 @@
       </div>
 
       @if (result.data.length) {
+        <div class="report-export-actions">
+          <app-button buttonClass="admin-secondary-button" [disabled]="exporting()" [loading]="exporting()" (click)="exportCsv()">Ekspor seluruhnya CSV</app-button>
+          <app-button buttonClass="admin-secondary-button" [disabled]="exporting()" [loading]="exporting()" (click)="exportXlsx()">Ekspor seluruhnya Excel</app-button>
+        </div>
         <div class="admin-table-scroll">
           <table class="admin-table">
             <thead>

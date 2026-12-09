@@ -29,6 +29,10 @@ export class VendorApiService implements VendorRepository {
     return this.http.patch<Vendor>(`${this.baseUrl}/vendors/${id}`, request);
   }
 
+  linkPortalAccount(id: string, userId: string | null): Observable<Vendor> {
+    return this.http.patch<Vendor>(`${this.baseUrl}/vendors/${id}/portal-access`, { userId });
+  }
+
   deactivateVendor(id: string): Observable<void> {
     return this.http.delete<void>(`${this.baseUrl}/vendors/${id}`);
   }

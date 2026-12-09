@@ -12,7 +12,9 @@ import { Customer } from '../../../admin/domain/models/customer.models';
 import { CustomerApiService } from '../../../../core/data-access/customer-api.service';
 import { AccountingApiService } from '../../../../core/data-access/accounting-api.service';
 import { InventoryApiService } from '../../../../core/data-access/inventory-api.service';
+import { OfflineCheckoutStore } from '../../../../core/data-access/offline-checkout-store.service';
 import { PosApiService } from '../../../../core/data-access/pos-api.service';
+import { PosOperationsApiService } from '../../../../core/data-access/pos-operations-api.service';
 import { CUSTOMER_REPOSITORY } from '../../../admin/application/customer-repository.token';
 import { POS_REPOSITORY } from '../../application/pos-repository.token';
 import { CashierPage } from './cashier-page';
@@ -46,6 +48,8 @@ describe('CashierPage navigation', () => {
     }) => Observable<PageResponse<Product>> = () =>
       of({ data: [], pagination: { page: 1, limit: 30, total: 0 } }),
     onFixture?: (fixture: ComponentFixture<CashierPage>) => void,
+    posOperationsApi: Record<string, unknown> = {},
+    inventoryApi: Record<string, unknown> = {},
   ): Promise<HTMLElement> {
     await TestBed.configureTestingModule({
       imports: [CashierPage],
@@ -82,6 +86,17 @@ describe('CashierPage navigation', () => {
         },
         { provide: AccountingApiService, useValue: { getPosSettings: () => of({ taxRate: '0' }) } },
         {
+          provide: PosOperationsApiService,
+          useValue: {
+            getCurrentShift: () => of(null),
+            getActivePromotions: () => of([]),
+            getBusinessPolicy: () => of({ currencyPerPoint: '1' }),
+            quoteCurrentPrices: () => of([]),
+            ...posOperationsApi,
+          },
+        },
+        { provide: OfflineCheckoutStore, useValue: { list: () => Promise.resolve([]), update: vi.fn() } },
+        {
           provide: InventoryApiService,
           useValue: {
             getPosWarehouses: () => of([{
@@ -93,6 +108,7 @@ describe('CashierPage navigation', () => {
               locations: [],
             }]),
             getMyPosReservations: () => of([]),
+            ...inventoryApi,
           },
         },
         { provide: POS_REPOSITORY, useExisting: PosApiService },
@@ -177,13 +193,51 @@ describe('CashierPage navigation', () => {
     expect(warehouseSelect?.selectedOptions[0]?.textContent).toContain('Gudang Utama');
   });
 
+  it('offers gift cards alongside cash, QRIS and EDC payment methods at checkout', async () => {
+    const element = await render('cashier');
+    const methodSelect = element.querySelector<HTMLSelectElement>('[aria-label="Metode pembayaran"]');
+
+    expect(Array.from(methodSelect?.options ?? []).map((option) => option.value)).toEqual([
+      'cash',
+      'bank_transfer',
+      'card',
+      'qris',
+      'edc',
+      'gift_card',
+      'store_credit',
+      'on_account',
+    ]);
+  });
+
+  it('looks up gift-card balance before allowing its use at checkout', async () => {
+    const lookupGiftCard = vi.fn(() => of({
+      id: 'gift-card-1',
+      lastFour: '1234',
+      balance: '25000.00',
+      initialBalance: '25000.00',
+      customerId: null,
+      expiresAt: null,
+      status: 'active' as const,
+      createdAt: '2026-12-08T00:00:00.000Z',
+    }));
+    const element = await render('cashier', defaultDailyReport, undefined, undefined, { lookupGiftCard });
+    const codeInput = element.querySelector<HTMLInputElement>('[aria-label="Kode gift card"]');
+    expect(codeInput).not.toBeNull();
+    codeInput!.value = 'A'.repeat(40);
+    codeInput!.dispatchEvent(new Event('input', { bubbles: true }));
+    Array.from(element.querySelectorAll('button')).find((button) => button.textContent?.includes('Periksa'))?.click();
+
+    expect(lookupGiftCard).toHaveBeenCalledWith('A'.repeat(40));
+    expect(element.textContent).toContain('1234');
+  });
+
   it('shows only Sales navigation to cashiers', async () => {
     const element = await render('cashier');
     const items = Array.from(
       element.querySelectorAll('[aria-label="Navigasi utama"] .nav-item > span:nth-child(2)'),
     ).map((item) => item.textContent?.trim());
 
-    expect(items).toEqual(['Sales', 'HR Saya']);
+    expect(items).toEqual(['Sales', 'Notifikasi', 'HR Saya']);
   });
 
   it('gives customer accounts the same Sales-only navigation as cashiers', async () => {
@@ -192,7 +246,7 @@ describe('CashierPage navigation', () => {
       element.querySelectorAll('[aria-label="Navigasi utama"] .nav-item > span:nth-child(2)'),
     ).map((item) => item.textContent?.trim());
 
-    expect(items).toEqual(['Sales']);
+    expect(items).toEqual(['Sales', 'Notifikasi']);
     expect(element.querySelector('.profile-info small')?.textContent?.trim()).toBe('Customer');
     expect(element.textContent).toContain('Mode katalog');
     expect(element.textContent).toContain(
@@ -201,24 +255,46 @@ describe('CashierPage navigation', () => {
     expect(element.querySelector('.checkout-button')).toBeNull();
   });
 
-  it('shows sales and separate admin navigation items to administrators', async () => {
-    const element = await render('admin');
+  it('shows sales, separate HRIS and payroll items, and a collapsible accounting menu to administrators', async () => {
+    let fixture: ComponentFixture<CashierPage> | undefined;
+    const element = await render('admin', defaultDailyReport, undefined, (value) => {
+      fixture = value;
+    });
     const items = Array.from(
       element.querySelectorAll('[aria-label="Navigasi utama"] .nav-item > span:nth-child(2)'),
     ).map((item) => item.textContent?.trim());
 
     expect(items).toEqual([
       'Sales',
+      'Notifikasi',
       'Customer',
       'Salesman',
       'Produk',
       'Kategori Produk',
       'Pengguna',
+      'Cabang',
       'Role',
-      'HRIS & Payroll',
       'Vendor',
       'Bahan Baku',
       'Peralatan',
+      'Data Karyawan',
+      'Absensi',
+      'Shift Kerja',
+      'Cuti',
+      'Lembur',
+      'Payroll',
+      'KPI',
+      'Rekrutmen',
+      'Onboarding/Offboarding',
+      'Dokumen',
+      'Pelatihan',
+      'Laporan HR',
+      'Persetujuan',
+      'Audit HR',
+      'Organisasi',
+      'Reimbursement',
+      'Saldo Cuti',
+      'Pengembangan',
       'Pembelian Bahan Baku',
       'Inventory Multi-Gudang',
       'Scanner Barcode',
@@ -234,7 +310,10 @@ describe('CashierPage navigation', () => {
       'Lot / Serial & Recall',
       'Picking / Pengiriman',
       'Retur Penjualan',
+      'Garansi & Servis',
       'Barang Rusak / Kedaluwarsa',
+      'Pusat Operasional',
+      'Biaya Operasional Cabang',
       'Analitik Operasional POS',
       'Promosi & Kupon',
       'Rekonsiliasi Pembayaran',
@@ -251,6 +330,7 @@ describe('CashierPage navigation', () => {
       'Scorecard Supplier',
       'Audit Inventory',
       'Laba Rugi',
+      'Laporan Terjadwal',
       'Dashboard Akuntansi',
       'Daftar Akun',
       'Jurnal Umum',
@@ -272,7 +352,93 @@ describe('CashierPage navigation', () => {
       'Saldo Awal',
       'Tutup Buku',
       'Pengaturan Akuntansi',
+      'Pusat Kualitas Data',
+      'Riwayat Impor',
     ]);
+    const accountingNavigation = element.querySelector<HTMLElement>('[aria-label="ACCOUNTING"]');
+    expect(accountingNavigation?.hidden).toBe(true);
+    const accountingToggle = element.querySelector<HTMLButtonElement>('[aria-label="Toggle ACCOUNTING"]');
+    expect(accountingToggle?.getAttribute('aria-expanded')).toBe('false');
+    accountingToggle?.click();
+    fixture?.detectChanges();
+    expect(accountingToggle?.getAttribute('aria-expanded')).toBe('true');
+    expect(accountingNavigation?.hidden).toBe(false);
+    expect(accountingNavigation?.querySelector('a[title="Dashboard Akuntansi"]')).not.toBeNull();
+    expect(element.querySelector('[aria-label="ACCOUNTING"] a[title="Pengaturan Akuntansi"]')).not.toBeNull();
+    expect(element.querySelector('a[title="Harga per Kanal/Cabang"]')?.getAttribute('href')).toBe('/admin/pos/pricing');
+    expect(element.querySelector('a[title="Kesiapan Layanan"]')?.getAttribute('href')).toBe('/admin/pos/readiness');
+    expect(element.querySelector('a[title="Scorecard Supplier"]')?.getAttribute('href')).toBe('/admin/inventory-planning/suppliers');
+    expect(element.querySelector('a[title="Data Karyawan"]')?.getAttribute('href')).toBe('/admin/hris/employees');
+    expect(element.querySelector('a[title="Rekrutmen"]')?.getAttribute('href')).toBe('/admin/hris/recruitment');
+    expect(element.querySelector('a[title="Pusat Kualitas Data"]')?.getAttribute('href')).toBe('/admin/data-quality');
+    expect(element.querySelector('a[title="Riwayat Impor"]')?.getAttribute('href')).toBe('/admin/import-history');
+    expect(element.querySelector('a[title="Onboarding/Offboarding"]')?.getAttribute('href')).toBe('/admin/hris/lifecycle');
+    expect(element.querySelector('a[title="Dokumen"]')?.getAttribute('href')).toBe('/admin/hris/documents');
+    expect(element.querySelector('a[title="Pelatihan"]')?.getAttribute('href')).toBe('/admin/hris/training');
+    expect(element.querySelector('a[title="Laporan HR"]')?.getAttribute('href')).toBe('/admin/hris/reports');
+    expect(element.querySelector('a[title="Persetujuan"]')?.getAttribute('href')).toBe('/admin/hris/approvals');
+    expect(element.querySelector('a[title="Audit HR"]')?.getAttribute('href')).toBe('/admin/hris/audit');
+    expect(element.querySelector('a[title="Organisasi"]')?.getAttribute('href')).toBe('/admin/hris/organization');
+    expect(element.querySelector('a[title="Reimbursement"]')?.getAttribute('href')).toBe('/admin/hris/claims');
+    expect(element.querySelector('a[title="Saldo Cuti"]')?.getAttribute('href')).toBe('/admin/hris/balances');
+    expect(element.querySelector('a[title="Pengembangan"]')?.getAttribute('href')).toBe('/admin/hris/development');
+    expect(element.querySelector('a[title="Payroll"]')?.getAttribute('href')).toBe('/admin/hris/payroll');
+    expect(element.querySelectorAll('.nav-group-toggle')).toHaveLength(8);
+    expect(element.querySelector('.nav-group-toggle')?.classList.contains('nav-label')).toBe(false);
+    expect(element.querySelector('[aria-label="Toggle HRIS & PAYROLL"]')?.getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('loads the cashier shift even when the warehouse list cannot be loaded', async () => {
+    const getCurrentShift = vi.fn(() => of(null));
+    await render(
+      'cashier',
+      defaultDailyReport,
+      undefined,
+      undefined,
+      { getCurrentShift },
+      {
+        getPosWarehouses: () =>
+          throwError(() => new HttpErrorResponse({ status: 503 })),
+      },
+    );
+
+    expect(getCurrentShift).toHaveBeenCalledOnce();
+  });
+
+  it('does not request a cashier shift for customer accounts', async () => {
+    const getCurrentShift = vi.fn(() => of(null));
+    const getActivePromotions = vi.fn(() => of([]));
+    await render('customer', defaultDailyReport, undefined, undefined, {
+      getCurrentShift,
+      getActivePromotions,
+    });
+
+    expect(getCurrentShift).not.toHaveBeenCalled();
+    expect(getActivePromotions).not.toHaveBeenCalled();
+  });
+
+  it('sends a valid opening float and warehouse when starting a cashier shift', async () => {
+    const openShift = vi.fn(() => of({
+      id: '550e8400-e29b-41d4-a716-446655440088',
+      openedAt: '2026-12-06T00:00:00.000Z',
+      status: 'open',
+    }));
+    let fixture: ComponentFixture<CashierPage> | undefined;
+    const element = await render('cashier', defaultDailyReport, undefined, (value) => {
+      fixture = value;
+    }, { openShift });
+    const amountInput = element.querySelector<HTMLInputElement>('.cashier-shift-panel input');
+    expect(amountInput).not.toBeNull();
+    amountInput!.value = '25000';
+    amountInput!.dispatchEvent(new Event('input'));
+    fixture?.detectChanges();
+    const openButton = element.querySelector<HTMLButtonElement>('.cashier-shift-panel button');
+    expect(openButton?.disabled).toBe(false);
+    openButton?.click();
+    expect(openShift).toHaveBeenCalledWith({
+      warehouseId: '550e8400-e29b-41d4-a716-446655440099',
+      openingFloat: '25000',
+    });
   });
 
   it('lets salesmen select an assigned customer without exposing admin menus', async () => {
@@ -281,7 +447,7 @@ describe('CashierPage navigation', () => {
       element.querySelectorAll('[aria-label="Navigasi utama"] .nav-item > span:nth-child(2)'),
     ).map((item) => item.textContent?.trim());
 
-    expect(items).toEqual(['Sales', 'HR Saya']);
+    expect(items).toEqual(['Sales', 'Notifikasi', 'HR Saya']);
     expect(element.querySelector('.checkout-button')).not.toBeNull();
     const customerSelect = element.querySelector<HTMLSelectElement>('.cart-customer-select select');
     expect(customerSelect).not.toBeNull();

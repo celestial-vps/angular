@@ -1,0 +1,331 @@
+<main class="store-page">
+  <header class="store-header">
+    <a class="store-brand" routerLink="/shop">KASIR<span>.</span></a>
+    <nav class="store-nav" aria-label="Navigasi toko">
+      <a routerLink="/shop">Lanjut belanja</a>
+      <a routerLink="/notifications">Notifikasi</a>
+      <span>{{ profile()?.name }}</span>
+    </nav>
+  </header>
+
+  <section class="store-hero">
+    <p class="store-eyebrow">PORTAL PELANGGAN</p>
+    <h1>Pesanan dan loyalty</h1>
+    @if (profile(); as customer) {
+      <p>{{ customer.email }} · {{ customer.loyaltyPoints }} poin · Member {{ customer.membershipTier }} · Store credit {{ formatMoney(customer.storeCreditBalance ?? 0) }}</p>
+    }
+  </section>
+
+  @if (errorMessage()) { <p class="store-error" role="alert">{{ errorMessage() }}</p> }
+
+  <section class="account-card">
+    <h2>Saldo dan riwayat store credit</h2>
+    <p>Saldo tersedia: <strong>{{ formatMoney(storeCreditHistory()?.balance ?? profile()?.storeCreditBalance ?? 0) }}</strong></p>
+    @if (storeCreditHistory()?.transactions?.length) {
+      <ul class="order-items">
+        @for (transaction of storeCreditHistory()!.transactions; track transaction.id) {
+          <li>
+            <span>{{ storeCreditTransactionLabel(transaction.transactionType) }} · {{ transaction.createdAt | date: 'mediumDate' }}</span>
+            <span>{{ formatMoney(transaction.amount) }} · Saldo {{ formatMoney(transaction.balanceAfter) }}</span>
+          </li>
+        }
+      </ul>
+    } @else {
+      <p>Belum ada aktivitas store credit.</p>
+    }
+  </section>
+
+  <section class="account-card">
+    <h2>Riwayat loyalty</h2>
+    <p>Saldo: <strong>{{ loyaltyHistory()?.balance ?? profile()?.loyaltyPoints ?? 0 }} poin</strong> · Tier {{ loyaltyHistory()?.membershipTier ?? profile()?.membershipTier }}</p>
+    @if (loyaltyHistory()?.transactions?.length) {
+      <ul class="order-items">
+        @for (transaction of loyaltyHistory()!.transactions; track transaction.id) {
+          <li>
+            <span>{{ loyaltyTransactionLabel(transaction.transactionType) }} · {{ transaction.createdAt | date: 'mediumDate' }}</span>
+            <span>{{ transaction.points > 0 ? '+' : '' }}{{ transaction.points }} poin · {{ transaction.description }}</span>
+          </li>
+        }
+      </ul>
+    } @else {
+      <p>Belum ada aktivitas loyalty.</p>
+    }
+  </section>
+
+  <section class="account-card">
+    <h2>Katalog reward</h2>
+    <p>Penukaran mengurangi poin secara langsung. Tim toko akan memproses reward yang ditukar.</p>
+    @if (loyaltyRewards().length) {
+      <ul class="order-items">
+        @for (reward of loyaltyRewards(); track reward.id) {
+          <li>
+            <span>
+              <strong>{{ reward.name }}</strong>
+              · {{ reward.description || 'Reward loyalty' }}
+              · {{ reward.pointsCost }} poin
+              · sisa kuota {{ reward.quota - reward.redemptionCount }}
+              @if (reward.expiresAt) { · berakhir {{ reward.expiresAt | date:'mediumDate' }} }
+            </span>
+            <button
+              type="button"
+              class="store-button button-secondary"
+              [disabled]="redeemingRewardId() !== null || (profile()?.loyaltyPoints ?? 0) < reward.pointsCost"
+              (click)="redeemReward(reward)"
+            >
+              {{ redeemingRewardId() === reward.id ? 'Memproses...' : 'Tukar poin' }}
+            </button>
+          </li>
+        }
+      </ul>
+    } @else {
+      <p>Belum ada reward yang tersedia.</p>
+    }
+  </section>
+
+  <section class="account-card">
+    <h2>Penukaran reward saya</h2>
+    @if (rewardRedemptions().length) {
+      <ul class="order-items">
+        @for (redemption of rewardRedemptions(); track redemption.id) {
+          <li>
+            <span>{{ redemption.reward?.name || 'Reward' }} · {{ redemption.createdAt | date:'mediumDate' }}</span>
+            <span>{{ redemption.status === 'fulfilled' ? 'Selesai' : 'Menunggu pemenuhan' }}</span>
+          </li>
+        }
+      </ul>
+    } @else {
+      <p>Belum ada reward yang ditukar.</p>
+    }
+  </section>
+
+  <section class="account-card">
+    <h2>Draft pesanan berulang</h2>
+    <p>Draft dibuat saat jadwal tiba. Harga dan stok diperiksa lagi saat checkout; draft tidak menahan stok atau menagih otomatis.</p>
+    @if (orderDrafts().length) {
+      <ul class="order-items">
+        @for (draft of orderDrafts(); track draft.id) {
+          <li>
+            <span>
+              {{ draft.items.length }} jenis produk · jadwal {{ draft.scheduledFor | date:'mediumDate' }}
+              · {{ draft.status === 'reviewed' ? 'Pernah ditinjau' : 'Belum ditinjau' }}
+            </span>
+            <button type="button" class="store-button button-secondary" (click)="reviewOrderDraft(draft)">Tinjau dan checkout</button>
+          </li>
+        }
+      </ul>
+    } @else {
+      <p>Belum ada draft. Draft muncul setelah jadwal pesanan tiba.</p>
+    }
+  </section>
+
+  <section class="account-card">
+    <h2>Jadwal pesanan rutin</h2>
+    <p>Pengingat membuat pesanan tidak otomatis. Tinjau harga dan stok, lalu lanjutkan checkout saat pengingat tiba.</p>
+    @if (orderSchedules().length) {
+      <ul class="order-items">
+        @for (schedule of orderSchedules(); track schedule.id) {
+          <li>
+            <span>
+              <strong>{{ schedule.name }}</strong>
+              · setiap {{ schedule.intervalCount }} {{ schedule.frequency === 'weekly' ? 'minggu' : 'bulan' }}
+              · berikutnya {{ schedule.nextRunAt | date: 'mediumDate' }}
+              · {{ schedule.active ? 'Aktif' : 'Dijeda' }}
+            </span>
+            <span class="order-actions">
+              <button type="button" class="store-button button-secondary" (click)="repeatScheduledOrder(schedule)">Pesan sekarang</button>
+              <button type="button" class="store-button button-secondary" (click)="toggleOrderSchedule(schedule)">
+                {{ schedule.active ? 'Jeda' : 'Aktifkan' }}
+              </button>
+            </span>
+          </li>
+        }
+      </ul>
+    } @else {
+      <p>Belum ada jadwal pesanan.</p>
+    }
+  </section>
+
+  <section class="orders-heading">
+    <h2>Riwayat transaksi</h2>
+    <button class="store-button refresh-button" type="button" [disabled]="loading()" (click)="refreshOrders()">
+      {{ loading() ? 'Memuat...' : 'Segarkan' }}
+    </button>
+  </section>
+
+  @if (loading()) {
+    <p>Memuat pesanan...</p>
+  } @else if (orders().length === 0) {
+    <section class="account-card"><p>Belum ada transaksi. Produk yang Anda pesan akan tampil di sini.</p><a class="store-button" routerLink="/shop">Lihat katalog</a></section>
+  } @else {
+    <div class="order-list">
+      @for (sale of orders(); track sale.id) {
+        <article class="order-card">
+          <div class="order-title">
+            <div><p class="store-eyebrow">PESANAN {{ sale.id.slice(0, 8) }}</p><h2>{{ sale.createdAt | date: 'medium' }}</h2></div>
+            <strong class="order-status" [class.status-success]="sale.status === 'done'" [class.status-error]="sale.status === 'failed'">
+              {{ statusLabel(sale.status) }}
+            </strong>
+          </div>
+          <ul class="order-items">
+            @for (item of sale.items; track $index) {
+              <li>
+                <span>{{ item.quantity }} × {{ item.name }}</span>
+                <span>
+                  {{ formatMoney(item.lineTotal) }}
+                  @if (warrantyAvailable(sale, item.warrantyDays ?? 0)) {
+                    <button type="button" class="store-button button-secondary" (click)="startWarrantyClaim(sale, item.id, item.quantity)">Ajukan garansi</button>
+                  }
+                </span>
+              </li>
+              @if (warrantyTarget()?.saleItemId === item.id && warrantyTarget()?.saleId === sale.id) {
+                <li>
+                  <form class="return-summary" (ngSubmit)="submitWarrantyClaim()">
+                    <h3>Ajukan garansi · {{ item.name }}</h3>
+                    <label>
+                      Jumlah unit
+                      <input type="number" min="1" [max]="warrantyTarget()?.maxQuantity ?? item.quantity" step="1" required [ngModel]="warrantyQuantity()" (ngModelChange)="warrantyQuantity.set($event === null ? 1 : +$event)" name="warrantyQuantity" />
+                    </label>
+                    <label for="warrantyIssue">Jelaskan kendala</label>
+                    <textarea id="warrantyIssue" name="warrantyIssue" required minlength="3" maxlength="2000" [ngModel]="warrantyIssue()" (ngModelChange)="updateWarrantyIssue($event)"></textarea>
+                    <div class="order-actions">
+                      <button type="button" class="store-button button-secondary" [disabled]="submittingWarrantyClaim()" (click)="cancelWarrantyClaim()">Batal</button>
+                      <button type="submit" class="store-button" [disabled]="submittingWarrantyClaim()">{{ submittingWarrantyClaim() ? 'Mengirim...' : 'Kirim klaim' }}</button>
+                    </div>
+                  </form>
+                </li>
+              }
+            }
+          </ul>
+          @for (claim of warrantyClaimsForSale(sale.id); track claim.id) {
+            <section class="return-summary">
+              <strong>Klaim garansi · {{ warrantyStatusLabel(claim.status) }}</strong>
+              <p>{{ claim.quantity }} × {{ claim.productName || claim.sku }} · {{ claim.issueDescription }}</p>
+              @if (claim.resolutionNotes) { <p>{{ claim.resolutionNotes }}</p> }
+              @for (event of claim.history; track event.id) {
+                <small>{{ warrantyStatusLabel(event.toStatus) }} · {{ event.createdAt | date: 'medium' }}{{ event.note ? ' · ' + event.note : '' }}</small>
+              }
+            </section>
+          }
+          @for (saleReturn of returnsForSale(sale.id); track saleReturn.id) {
+            <section class="return-summary">
+              <strong>Retur tercatat · {{ saleReturn.createdAt | date: 'mediumDate' }}</strong>
+              <p>{{ saleReturn.reason }} · Pengembalian {{ formatMoney(saleReturn.refundAmount) }}{{ +(saleReturn.storeCreditRefundAmount ?? 0) > 0 ? ' ke store credit' : '' }}</p>
+              <ul>
+                @for (line of saleReturn.lines; track line.id) {
+                  <li>{{ line.quantity }} × {{ line.productName || line.sku }}</li>
+                }
+              </ul>
+            </section>
+          }
+          @for (request of returnRequestsForSale(sale.id); track request.id) {
+            <section class="return-summary">
+              <strong>Pengajuan retur · {{ returnRequestStatusLabel(request.status) }}</strong>
+              <p>{{ request.requestData.reason }} · {{ request.requestData.items.length }} baris barang</p>
+              @if (request.decisionNote) { <p>{{ request.decisionNote }}</p> }
+            </section>
+          }
+          <div class="order-summary">
+            <span>{{ sale.fulfillmentType === 'delivery' ? 'Pengiriman' : 'Pickup' }}</span>
+            <strong>{{ formatMoney(sale.total) }}</strong>
+          </div>
+          @if (sale.failureReason) { <p class="store-error">{{ sale.failureReason }}</p> }
+          <div class="order-actions">
+            @if (sale.status === 'waiting' && sale.paymentUrl) {
+              <a class="store-button" [href]="sale.paymentUrl" target="_blank" rel="noopener noreferrer">Bayar invoice</a>
+            }
+            <button type="button" class="store-button button-secondary" (click)="printReceipt(sale)">Cetak struk</button>
+            @if (sale.status === 'done' && !hasPendingReturnRequest(sale.id)) {
+              <button type="button" class="store-button button-secondary" (click)="requestReturn(sale)">Ajukan retur</button>
+            }
+            @if (sale.status === 'done') {
+              <button type="button" class="store-button button-secondary" (click)="repeatOrder(sale)">Pesan lagi</button>
+              <button type="button" class="store-button button-secondary" (click)="startOrderSchedule(sale)">Jadwalkan rutin</button>
+            }
+          </div>
+          @if (scheduleTarget()?.id === sale.id) {
+            <form class="return-summary" (ngSubmit)="saveOrderSchedule()">
+              <h3>Jadwalkan pesanan rutin</h3>
+              <label>Nama jadwal
+                <input required minlength="2" maxlength="120" [ngModel]="scheduleName()" (ngModelChange)="scheduleName.set($event)" name="scheduleName" />
+              </label>
+              <label>Pengulangan
+                <select [ngModel]="scheduleFrequency()" (ngModelChange)="scheduleFrequency.set($event)" name="scheduleFrequency">
+                  <option value="weekly">Mingguan</option>
+                  <option value="monthly">Bulanan</option>
+                </select>
+              </label>
+              <label>Setiap
+                <input type="number" min="1" max="12" step="1" required [ngModel]="scheduleInterval()" (ngModelChange)="scheduleInterval.set(+$event)" name="scheduleInterval" />
+                {{ scheduleFrequency() === 'weekly' ? 'minggu' : 'bulan' }}
+              </label>
+              <p>Jadwal hanya mengirim pengingat. Pembelian dan pembayaran tetap perlu dikonfirmasi saat checkout.</p>
+              <div class="order-actions">
+                <button type="button" class="store-button button-secondary" [disabled]="savingSchedule()" (click)="cancelOrderSchedule()">Batal</button>
+                <button type="submit" class="store-button" [disabled]="savingSchedule()">{{ savingSchedule() ? 'Menyimpan...' : 'Simpan jadwal' }}</button>
+              </div>
+            </form>
+          }
+          @if (returnableSale(); as requestableSale) {
+            @if (requestableSale.id === sale.id) {
+              <form class="return-summary" (ngSubmit)="submitReturnRequest()">
+                <h3>Ajukan retur</h3>
+                @for (item of requestableSale.items; track item.id) {
+                  <div class="order-summary">
+                    <span>{{ item.productName }} · sisa dapat diretur {{ item.returnableQuantity }}</span>
+                    <input
+                      type="number"
+                      min="0"
+                      [max]="item.returnableQuantity"
+                      step="1"
+                      [disabled]="item.returnableQuantity === 0"
+                      [ngModel]="quantityForReturn(item.id)"
+                      (ngModelChange)="updateReturnQuantity(item.id, $event === null ? 0 : +$event)"
+                      [name]="'request-quantity-' + item.id"
+                      [attr.aria-label]="'Jumlah retur ' + item.productName"
+                    />
+                    <label>
+                      <input
+                        type="checkbox"
+                        [ngModel]="restockForReturn(item.id)"
+                        (ngModelChange)="updateReturnRestock(item.id, $event)"
+                        [name]="'request-restock-' + item.id"
+                      />
+                      Kembalikan ke stok
+                    </label>
+                  </div>
+                  @if (item.requiresSerials) {
+                    <input
+                      type="text"
+                      [ngModel]="serialsForReturn(item.id)"
+                      (ngModelChange)="updateReturnSerials(item.id, $event)"
+                      [name]="'request-serials-' + item.id"
+                      placeholder="Nomor seri, pisahkan dengan koma"
+                      [attr.aria-label]="'Nomor seri retur ' + item.productName"
+                    />
+                    <small>Nomor seri tersedia: {{ item.returnableSerialNumbers.join(', ') || '-' }}</small>
+                  }
+                }
+                <label for="customerReturnReason">Alasan retur</label>
+                <textarea
+                  id="customerReturnReason"
+                  name="customerReturnReason"
+                  required
+                  minlength="3"
+                  maxlength="500"
+                  [ngModel]="returnReason()"
+                  (ngModelChange)="updateReturnReason($event)"
+                ></textarea>
+                <div class="order-actions">
+                  <button type="button" class="store-button button-secondary" [disabled]="submittingReturnRequest()" (click)="cancelReturnRequest()">Batal</button>
+                  <button type="submit" class="store-button" [disabled]="submittingReturnRequest()">
+                    {{ submittingReturnRequest() ? 'Mengirim...' : 'Kirim pengajuan' }}
+                  </button>
+                </div>
+              </form>
+            }
+          }
+        </article>
+      }
+    </div>
+  }
+</main>

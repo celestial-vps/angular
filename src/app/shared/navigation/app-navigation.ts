@@ -1,5 +1,5 @@
-import { Component, EventEmitter, inject, Output } from '@angular/core';
-import { RouterLink, RouterLinkActive } from '@angular/router';
+import { Component, EventEmitter, inject, Output, signal } from '@angular/core';
+import { Router, RouterLink, RouterLinkActive } from '@angular/router';
 import { AuthService } from '../../core/auth/auth.service';
 import { UiButtonDirective } from '../ui/button/ui-button.directive';
 
@@ -20,25 +20,51 @@ import { UiButtonDirective } from '../ui/button/ui-button.directive';
 
       <span class="nav-label">MENU UTAMA</span>
       <nav class="side-nav" aria-label="Navigasi utama">
-        <a
-          class="nav-item"
-          routerLink="/"
-          routerLinkActive="nav-item-active"
-          [routerLinkActiveOptions]="{ exact: true }"
-          ariaCurrentWhenActive="page"
-          title="Sales"
-        >
-          <span class="nav-icon">▦</span><span>Sales</span><span class="nav-active-mark"></span>
+        @if (auth.user()?.role === 'supplier') {
+          <a class="nav-item" routerLink="/supplier/orders" routerLinkActive="nav-item-active" ariaCurrentWhenActive="page" title="Pesanan Pembelian">
+            <span class="nav-icon">↙</span><span>Pesanan Pembelian</span><span class="nav-active-mark"></span>
+          </a>
+        } @else {
+          <a
+            class="nav-item"
+            routerLink="/"
+            routerLinkActive="nav-item-active"
+            [routerLinkActiveOptions]="{ exact: true }"
+            ariaCurrentWhenActive="page"
+            title="Sales"
+          >
+            <span class="nav-icon">▦</span><span>Sales</span><span class="nav-active-mark"></span>
+          </a>
+        }
+        <a class="nav-item nav-item-muted" routerLink="/notifications" routerLinkActive="nav-item-active">
+          <span class="nav-icon">♧</span><span>Notifikasi</span><span class="nav-active-mark"></span>
         </a>
-        @if (auth.user() && auth.user()?.role !== 'admin' && auth.user()?.role !== 'customer') {
+        @if (auth.user() && auth.user()?.role !== 'admin' && auth.user()?.role !== 'customer' && auth.user()?.role !== 'supplier') {
           <a class="nav-item nav-item-muted" routerLink="/my-hr/attendance" routerLinkActive="nav-item-active">
             <span class="nav-icon">◷</span><span>HR Saya</span><span class="nav-active-mark"></span>
           </a>
         }
         @if (auth.user()?.role === 'admin') {
-          @for (group of adminNavigationGroups; track group.label) {
-            <span class="nav-label">{{ group.label }}</span>
-            <nav class="side-nav" [attr.aria-label]="group.label">
+          @for (group of adminNavigationGroups; track group.id) {
+            <button
+              type="button"
+              class="nav-group-toggle"
+              [attr.aria-expanded]="isGroupExpanded(group.id)"
+              [attr.aria-controls]="'navigation-' + group.id"
+              [attr.aria-label]="'Toggle ' + group.label"
+              [title]="group.label"
+              (click)="toggleGroup(group.id)"
+            >
+              <span>{{ group.label }}</span>
+              <span class="nav-group-compact" aria-hidden="true">{{ group.label.charAt(0) }}</span>
+              <span aria-hidden="true">{{ isGroupExpanded(group.id) ? '⌃' : '⌄' }}</span>
+            </button>
+            <nav
+              class="side-nav"
+              [attr.aria-label]="group.label"
+              [id]="'navigation-' + group.id"
+              [hidden]="!isGroupExpanded(group.id)"
+            >
               @for (item of group.items; track item.path) {
                 <a
                   class="nav-item nav-item-muted"
@@ -66,7 +92,7 @@ import { UiButtonDirective } from '../ui/button/ui-button.directive';
         <span class="support-icon">✳</span>
         <strong>Butuh bantuan?</strong>
         <p>Tim kami siap membantu tokomu.</p>
-        <span class="support-link">Hubungi administrator <span>→</span></span>
+        <a class="support-link" routerLink="/support">Buka tiket dukungan <span>→</span></a>
       </div>
       <button class="profile-button" type="button" (click)="logout.emit()" title="Keluar">
         <span class="profile-avatar">{{ initials(auth.user()?.name ?? 'K') }}</span>
@@ -80,7 +106,9 @@ import { UiButtonDirective } from '../ui/button/ui-button.directive';
                   ? 'Salesman'
                   : auth.user()?.role === 'customer'
                     ? 'Customer'
-                    : 'Kasir'
+                    : auth.user()?.role === 'supplier'
+                      ? 'Supplier'
+                      : 'Kasir'
             }}
           </small>
         </span>
@@ -91,23 +119,51 @@ import { UiButtonDirective } from '../ui/button/ui-button.directive';
 })
 export class AppNavigation {
   protected readonly auth = inject(AuthService);
+  private readonly router = inject(Router);
   protected readonly adminNavigationGroups = [
     {
+      id: 'master',
       label: 'DATA MASTER',
       items: [
         { label: 'Customer', path: '/admin/customers', icon: '♙' },
+        { label: 'Analitik Pelanggan RFM', path: '/admin/customer-analytics', icon: '▥' },
         { label: 'Salesman', path: '/admin/salesmen', icon: '♧' },
         { label: 'Produk', path: '/admin/products', icon: '◫' },
         { label: 'Kategori Produk', path: '/admin/product-categories', icon: '▦' },
         { label: 'Pengguna', path: '/admin/users', icon: '♙' },
+        { label: 'Cabang', path: '/admin/branches', icon: '⌂' },
         { label: 'Role', path: '/admin/roles', icon: '⚙' },
-        { label: 'HRIS & Payroll', path: '/admin/hris/employees', icon: '♙' },
         { label: 'Vendor', path: '/admin/vendors', icon: '▣' },
         { label: 'Bahan Baku', path: '/admin/raw-materials', icon: '◈' },
         { label: 'Peralatan', path: '/admin/equipment', icon: '▤' },
       ],
     },
     {
+      id: 'hris',
+      label: 'HRIS & PAYROLL',
+      items: [
+        { label: 'Data Karyawan', path: '/admin/hris/employees', icon: '♙' },
+        { label: 'Absensi', path: '/admin/hris/attendance', icon: '◷' },
+        { label: 'Shift Kerja', path: '/admin/hris/shifts', icon: '◴' },
+        { label: 'Cuti', path: '/admin/hris/leave', icon: '◷' },
+        { label: 'Lembur', path: '/admin/hris/overtime', icon: '◴' },
+        { label: 'Payroll', path: '/admin/hris/payroll', icon: '▤' },
+        { label: 'KPI', path: '/admin/hris/kpi', icon: '▥' },
+        { label: 'Rekrutmen', path: '/admin/hris/recruitment', icon: '♙' },
+        { label: 'Onboarding/Offboarding', path: '/admin/hris/lifecycle', icon: '↔' },
+        { label: 'Dokumen', path: '/admin/hris/documents', icon: '▤' },
+        { label: 'Pelatihan', path: '/admin/hris/training', icon: '▧' },
+        { label: 'Laporan HR', path: '/admin/hris/reports', icon: '▥' },
+        { label: 'Persetujuan', path: '/admin/hris/approvals', icon: '✓' },
+        { label: 'Audit HR', path: '/admin/hris/audit', icon: '≡' },
+        { label: 'Organisasi', path: '/admin/hris/organization', icon: '♧' },
+        { label: 'Reimbursement', path: '/admin/hris/claims', icon: '↙' },
+        { label: 'Saldo Cuti', path: '/admin/hris/balances', icon: '◷' },
+        { label: 'Pengembangan', path: '/admin/hris/development', icon: '↗' },
+      ],
+    },
+    {
+      id: 'transactions',
       label: 'TRANSAKSI',
       items: [
         { label: 'Pembelian Bahan Baku', path: '/admin/purchases', icon: '↙' },
@@ -125,10 +181,20 @@ export class AppNavigation {
         { label: 'Lot / Serial & Recall', path: '/admin/inventory-operations/recall', icon: '⌕' },
         { label: 'Picking / Pengiriman', path: '/admin/inventory-operations/fulfillment', icon: '⇢' },
         { label: 'Retur Penjualan', path: '/admin/sales-returns', icon: '↩' },
+        { label: 'Garansi & Servis', path: '/admin/warranty-claims', icon: '⚒' },
         { label: 'Barang Rusak / Kedaluwarsa', path: '/admin/inventory-losses', icon: '⊘' },
       ],
     },
     {
+      id: 'store-operations',
+      label: 'OPERASIONAL TOKO',
+      items: [
+        { label: 'Pusat Operasional', path: '/admin/store-operations', icon: '◉' },
+        { label: 'Biaya Operasional Cabang', path: '/admin/branch-operating-costs', icon: '⊖' },
+      ],
+    },
+    {
+      id: 'pos',
       label: 'POS & ORDER',
       items: [
         { label: 'Analitik Operasional POS', path: '/admin/pos/analytics', icon: '▥' },
@@ -142,6 +208,7 @@ export class AppNavigation {
       ],
     },
     {
+      id: 'reports',
       label: 'LAPORAN',
       items: [
         { label: 'Penjualan', path: '/admin/reports/sales', icon: '↗' },
@@ -152,9 +219,11 @@ export class AppNavigation {
         { label: 'Scorecard Supplier', path: '/admin/inventory-planning/suppliers', icon: '★' },
         { label: 'Audit Inventory', path: '/admin/inventory-planning/audit', icon: '≡' },
         { label: 'Laba Rugi', path: '/admin/reports/profit-loss', icon: '≋' },
+        { label: 'Laporan Terjadwal', path: '/admin/reports/scheduled', icon: '◷' },
       ],
     },
     {
+      id: 'accounting',
       label: 'ACCOUNTING',
       items: [
         { label: 'Dashboard Akuntansi', path: '/admin/accounting/dashboard', icon: '▦' },
@@ -173,6 +242,7 @@ export class AppNavigation {
         { label: 'Laba Rugi', path: '/admin/accounting/income-statement', icon: '≋' },
         { label: 'Neraca', path: '/admin/accounting/balance-sheet', icon: '⚖' },
         { label: 'Arus Kas', path: '/admin/accounting/cash-flow', icon: '⇄' },
+        { label: 'Prakiraan Arus Kas', path: '/admin/accounting/cash-flow-forecast', icon: '◷' },
         { label: 'Buku Besar', path: '/admin/accounting/general-ledger', icon: '▤' },
         { label: 'Neraca Saldo', path: '/admin/accounting/trial-balance', icon: '⊞' },
         { label: 'Saldo Awal', path: '/admin/accounting/opening-balances', icon: '↥' },
@@ -180,9 +250,31 @@ export class AppNavigation {
         { label: 'Pengaturan Akuntansi', path: '/admin/accounting/settings', icon: '⚙' },
       ],
     },
+    {
+      id: 'governance',
+      label: 'KUALITAS & IMPOR',
+      items: [
+        { label: 'Pusat Kualitas Data', path: '/admin/data-quality', icon: '✓' },
+        { label: 'Riwayat Impor', path: '/admin/import-history', icon: '↻' },
+      ],
+    },
   ];
+  protected readonly expandedGroups = signal<Record<string, boolean>>(
+    Object.fromEntries(this.adminNavigationGroups.map((group) => [
+      group.id,
+      group.items.some(({ path }) => this.router.url === path || this.router.url.startsWith(`${path}/`)),
+    ])),
+  );
 
   @Output() readonly logout = new EventEmitter<void>();
+
+  protected isGroupExpanded(groupId: string): boolean {
+    return this.expandedGroups()[groupId] ?? false;
+  }
+
+  protected toggleGroup(groupId: string): void {
+    this.expandedGroups.update((groups) => ({ ...groups, [groupId]: !groups[groupId] }));
+  }
 
   protected initials(name: string): string {
     return name

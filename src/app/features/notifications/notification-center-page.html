@@ -1,0 +1,44 @@
+<main class="notification-page">
+  <header class="notification-header">
+    <a routerLink="/" aria-label="Kembali ke beranda">KASIR<span>.</span></a>
+    <a routerLink="/shop/orders">Pesanan saya</a>
+  </header>
+  <section class="notification-content">
+    <div class="notification-heading">
+      <div>
+        <p class="notification-eyebrow">PUSAT NOTIFIKASI</p>
+        <h1>Notifikasi</h1>
+        <p>{{ unreadCount() }} belum dibaca</p>
+      </div>
+      <div class="notification-actions">
+        <button type="button" [disabled]="loading()" (click)="refresh()">Segarkan</button>
+        <button type="button" [disabled]="saving() || !unreadCount()" (click)="markAllRead()">Tandai semua dibaca</button>
+      </div>
+    </div>
+
+    @if (errorMessage()) {
+      <p class="notification-error" role="alert">{{ errorMessage() }}</p>
+    }
+    @if (loading()) {
+      <p class="notification-empty">Memuat notifikasi...</p>
+    } @else if (!notifications().length) {
+      <p class="notification-empty">Belum ada notifikasi.</p>
+    } @else {
+      <div class="notification-list">
+        @for (notification of notifications(); track notification.id) {
+          <article class="notification-card" [class.notification-unread]="!notification.readAt">
+            <div class="notification-type">{{ notification.category }}</div>
+            <div class="notification-copy">
+              <h2>{{ notification.title }}</h2>
+              <p>{{ notification.body }}</p>
+              <time [attr.datetime]="notification.createdAt">{{ notification.createdAt | date: 'medium' }}</time>
+            </div>
+            @if (!notification.readAt) {
+              <button type="button" [disabled]="saving()" (click)="markRead(notification)">Tandai dibaca</button>
+            }
+          </article>
+        }
+      </div>
+    }
+  </section>
+</main>

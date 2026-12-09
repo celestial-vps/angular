@@ -12,6 +12,7 @@
       <div class="section-icon product-section-icon">↙</div>
       <div><h2 id="purchases-heading">Pembelian bahan baku</h2><p>Stok bertambah setelah transaksi pembelian berhasil.</p></div>
     </div>
+    <app-spreadsheet-import [columns]="importColumns" [busy]="importing()" (importRows)="importPurchase($event)" />
     <div class="management-grid">
       <form class="admin-form-card" (ngSubmit)="create()">
         <div class="form-card-heading"><div><h3>Catat pembelian</h3><p>Transaksi yang sudah disimpan tidak dapat diedit.</p></div></div>

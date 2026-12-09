@@ -18,6 +18,7 @@
       <app-badge class="admin-count">{{ products().length }} produk</app-badge>
     </div>
 
+    <app-spreadsheet-import [columns]="productImportColumns" [uniqueBy]="productImportUniqueKeys" [busy]="importingProducts()" (importRows)="importProducts($event)" />
     <div class="management-grid">
       <form id="product-form" class="admin-form-card" (ngSubmit)="saveProduct()">
         <div class="form-card-heading">
@@ -76,6 +77,17 @@
               }
             </select>
           </app-form-field>
+          <app-form-field label="Produk induk varian" forId="productParent">
+            <select id="productParent" name="productParent" [ngModel]="productForm().parentProductId" (focus)="loadParentProducts()" (ngModelChange)="updateProductField('parentProductId', $event)">
+              <option value="">Produk mandiri / induk</option>
+              @for (parent of availableVariantParents(); track parent.id) {
+                <option [value]="parent.id">{{ parent.name }} · {{ parent.sku }}</option>
+              }
+            </select>
+          </app-form-field>
+          <app-form-field label="Atribut varian (JSON)" forId="productVariantAttributes" hint='Contoh: {"ukuran":"M","warna":"Hitam"}'>
+            <textarea id="productVariantAttributes" name="productVariantAttributes" maxlength="2000" [ngModel]="productForm().variantAttributesJson" (ngModelChange)="updateProductField('variantAttributesJson', $event)"></textarea>
+          </app-form-field>
           <app-form-field label="Cari vendor" forId="productVendorSearch" [wide]="true">
             <input id="productVendorSearch" name="productVendorSearch" maxlength="100" placeholder="Ketik nama vendor untuk mencari" [ngModel]="productForm().vendorSearch" (ngModelChange)="searchVendors($event)" />
           </app-form-field>
@@ -95,6 +107,9 @@
           </app-form-field>
           <app-form-field label="Deskripsi" forId="productDescription" [wide]="true">
             <textarea id="productDescription" name="productDescription" maxlength="2000" [ngModel]="productForm().description" (ngModelChange)="updateProductField('description', $event)"></textarea>
+          </app-form-field>
+          <app-form-field label="Masa garansi (hari, 0 = tanpa garansi)" forId="productWarrantyDays">
+            <input id="productWarrantyDays" name="productWarrantyDays" type="number" min="0" max="3650" step="1" [ngModel]="productForm().warrantyDays" (ngModelChange)="updateProductField('warrantyDays', $event === null ? 0 : +$event)" />
           </app-form-field>
           <app-form-field label="Harga jual (Rp)" forId="salePrice" [required]="true">
             <input
@@ -245,6 +260,7 @@
                     <td>
                       <strong>{{ product.name }}</strong
                       ><small>{{ product.sku }} · {{ product.barcode || 'Tanpa barcode' }} · {{ product.category || 'Umum' }}</small>
+                      @if (product.parentProductId) { <small>Varian · {{ variantSummary(product) }}</small> }
                       <small>{{ product.brand || 'Tanpa merek' }} · Vendor: {{ product.vendorName || '—' }}</small>
                     </td>
                     <td>{{ formatMoney(product.salePrice) }}</td>
@@ -264,6 +280,13 @@
                           (click)="editProduct(product)"
                         >
                           Ubah
+                        </button>
+                        <button
+                          class="table-edit-button"
+                          type="button"
+                          (click)="printProductLabel(product)"
+                        >
+                          Cetak label
                         </button>
                         <button
                           class="table-deactivate-button"

@@ -54,4 +54,45 @@ describe('ReportsApiService', () => {
       netProfit: 35000,
     });
   });
+
+  it('unwraps scheduled report pages and forwards pagination', () => {
+    let result: unknown;
+    api.listScheduledCustomReports(2, 10).subscribe((page) => (result = page));
+    const request = http.expectOne(
+      (pending) =>
+        pending.url === '/api/v1/reports/schedules' &&
+        pending.params.get('page') === '2' &&
+        pending.params.get('limit') === '10',
+    );
+    request.flush({
+      message: 'Success',
+      data: { data: [], pagination: { page: 2, limit: 10, total: 0 } },
+    });
+
+    expect(result).toEqual({ data: [], pagination: { page: 2, limit: 10, total: 0 } });
+  });
+
+  it('creates scheduled reports using the API envelope', () => {
+    const input = {
+      name: 'Weekly sales',
+      recipientEmail: 'owner@example.test',
+      reportTypes: ['sales' as const],
+      frequency: 'weekly' as const,
+      weekday: 1,
+      sendHour: 8,
+      sendMinute: 30,
+      timezone: 'Asia/Jakarta',
+    };
+    let result: unknown;
+    api.createScheduledCustomReport(input).subscribe((report) => (result = report));
+    const request = http.expectOne('/api/v1/reports/schedules');
+    expect(request.request.method).toBe('POST');
+    expect(request.request.body).toEqual(input);
+    request.flush({
+      message: 'Success',
+      data: { id: 'report-1', ...input, createdBy: 'user-1', active: true },
+    });
+
+    expect(result).toEqual({ id: 'report-1', ...input, createdBy: 'user-1', active: true });
+  });
 });

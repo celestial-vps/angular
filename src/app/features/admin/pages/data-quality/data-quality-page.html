@@ -1,0 +1,63 @@
+<app-admin-shell
+  title="Pusat Kualitas Data"
+  description="Temukan duplikasi, data wajib yang kosong, stok negatif, dan jurnal tidak seimbang."
+  eyebrow="DATA GOVERNANCE"
+  roleLabel="Administrator"
+  (logout)="logout()"
+>
+  <section class="admin-section quality-page">
+    <div class="quality-toolbar">
+      <p>Pemeriksaan membaca maksimal 10 halaman per sumber. Jurnal diperiksa untuk {{ checkedJournalRange() }}. Sumber gagal atau terpotong ditandai di bawah.</p>
+      <app-button buttonClass="admin-secondary-button" [disabled]="loading()" [loading]="loading()" (click)="refresh()">Periksa ulang</app-button>
+    </div>
+
+    <div class="quality-metrics">
+      <article><span>Total temuan</span><strong>{{ issues().length }}</strong></article>
+      <article><span>Perlu ditangani</span><strong>{{ countBySeverity('error') }}</strong></article>
+      <article><span>Peringatan</span><strong>{{ countBySeverity('warning') }}</strong></article>
+      <article><span>Sumber bermasalah</span><strong>{{ countSourceProblems() }}</strong></article>
+    </div>
+
+    <section class="quality-card">
+      <h2>Cakupan pemeriksaan</h2>
+      <div class="admin-table-scroll">
+        <table class="admin-table">
+          <thead><tr><th>SUMBER</th><th>BARIS DITEMUKAN</th><th>STATUS</th></tr></thead>
+          <tbody>@for (source of sourceStatuses(); track source.name) {
+            <tr>
+              <td>{{ source.name }}</td>
+              <td>{{ source.total }}</td>
+              <td>
+                @if (source.error) { <span class="quality-status quality-error">{{ source.error }}</span> }
+                @else if (!source.complete) { <span class="quality-status quality-warning">Terbatas ke 10 halaman pertama; temuan belum menyeluruh.</span> }
+                @else { <span class="quality-status quality-ok">Lengkap untuk rentang yang diminta.</span> }
+              </td>
+            </tr>
+          }</tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="quality-card">
+      <h2>Temuan</h2>
+      @if (loading()) {
+        <div class="admin-empty">Memeriksa data...</div>
+      } @else if (issues().length) {
+        <div class="admin-table-scroll">
+          <table class="admin-table">
+            <thead><tr><th>TINGKAT</th><th>KATEGORI</th><th>DETAIL</th></tr></thead>
+            <tbody>@for (issue of issues(); track $index) {
+              <tr>
+                <td><span class="quality-pill" [class.quality-pill-error]="issue.severity === 'error'">{{ issue.severity === 'error' ? 'Perlu ditangani' : 'Peringatan' }}</span></td>
+                <td>{{ issue.category }}</td>
+                <td>{{ issue.message }}</td>
+              </tr>
+            }</tbody>
+          </table>
+        </div>
+      } @else {
+        <div class="admin-empty">Tidak ada temuan pada data yang berhasil diperiksa.</div>
+      }
+    </section>
+  </section>
+</app-admin-shell>

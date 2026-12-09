@@ -60,6 +60,16 @@ export class AuthService {
       );
   }
 
+  registerCustomer(input: {
+    name: string;
+    email: string;
+    password: string;
+    phone?: string;
+    address?: string;
+  }): Observable<User> {
+    return this.http.post<User>('/api/v1/auth/register/customer', input);
+  }
+
   refresh(): Observable<SessionResponse> {
     if (this.refreshRequest) return this.refreshRequest;
     const refreshToken = this.refreshToken();

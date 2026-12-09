@@ -81,6 +81,14 @@ describe('LoginPage navigation', () => {
     expect(navigateByUrl).toHaveBeenCalledWith('/');
   });
 
+  it('routes customer accounts to the online store after login', () => {
+    login.mockReturnValue(of(sessionFor('customer')));
+
+    submitLogin();
+
+    expect(navigateByUrl).toHaveBeenCalledWith('/shop');
+  });
+
   it('requests a TOTP code after password login returns an MFA challenge', () => {
     login.mockReturnValue(of({ mfaRequired: true, challengeToken: 'challenge-token' }));
 
@@ -114,6 +122,14 @@ describe('LoginPage navigation', () => {
     TestBed.createComponent(LoginPage);
 
     expect(navigateByUrl).toHaveBeenCalledWith('/admin');
+  });
+
+  it('routes an already authenticated customer to the online store', () => {
+    user.set(sessionFor('customer').user);
+
+    TestBed.createComponent(LoginPage);
+
+    expect(navigateByUrl).toHaveBeenCalledWith('/shop');
   });
 
   it('explains that the session expired when redirected back to login', () => {

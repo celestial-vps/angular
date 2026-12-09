@@ -9,7 +9,65 @@ export interface User {
   commissionRate?: number | null;
   imageId?: string | null;
   imageUrl?: string | null;
+  branchIds?: string[];
   active: boolean;
+}
+
+export interface CustomerAccountProfile {
+  id: string;
+  name: string;
+  email: string | null;
+  phone: string | null;
+  address: string | null;
+  loyaltyPoints: number;
+  membershipTier: 'standard' | 'silver' | 'gold' | 'platinum';
+  storeCreditBalance?: number | string;
+}
+
+export interface CustomerStoreCreditHistory {
+  balance: number | string;
+  transactions: Array<{
+    id: string;
+    transactionType: 'credit' | 'redeem' | 'reverse';
+    amount: number | string;
+    balanceAfter: number | string;
+    saleId: string | null;
+    saleReturnId: string | null;
+    createdAt: string;
+  }>;
+}
+
+export interface CustomerLoyaltyHistory {
+  balance: number;
+  membershipTier: 'standard' | 'silver' | 'gold' | 'platinum';
+  transactions: Array<{
+    id: string;
+    transactionType: 'earn' | 'redeem' | 'reverse' | 'expire';
+    points: number;
+    description: string;
+    saleId: string | null;
+    createdAt: string;
+  }>;
+}
+
+export interface CustomerOrderSchedule {
+  id: string;
+  name: string;
+  frequency: 'weekly' | 'monthly';
+  intervalCount: number;
+  items: Array<{ productId: string; quantity: number }>;
+  active: boolean;
+  nextRunAt: string;
+}
+
+export interface CustomerOrderDraft {
+  id: string;
+  scheduleId: string;
+  customerId: string;
+  scheduledFor: string;
+  items: Array<{ productId: string; quantity: number }>;
+  status: 'pending' | 'reviewed';
+  createdAt: string;
 }
 
 export interface TokenPair {
@@ -40,6 +98,7 @@ export interface UserCreateRequest {
   employeeCode?: string | null;
   territory?: string | null;
   commissionRate?: number | null;
+  branchIds?: string[];
 }
 
 export interface UserUpdateRequest {
@@ -51,22 +110,26 @@ export interface UserUpdateRequest {
   employeeCode?: string | null;
   territory?: string | null;
   commissionRate?: number | null;
+  branchIds?: string[];
 }
 
 export interface UserRole {
   id: string;
   code: string;
   name: string;
+  permissions: string[];
   active: boolean;
 }
 
 export interface UserRoleUpdateRequest {
   name?: string;
+  permissions?: string[];
   active?: boolean;
 }
 
 export interface UserRoleCreateRequest {
   code: string;
   name: string;
+  permissions?: string[];
   active?: boolean;
 }

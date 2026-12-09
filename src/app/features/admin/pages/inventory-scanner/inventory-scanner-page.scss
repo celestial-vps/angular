@@ -5,6 +5,40 @@
   gap: 16px;
 }
 
+.scanner-connectivity,
+.offline-stocktake-queue {
+  padding: 12px 14px;
+  border: 1px solid #dfe0e8;
+  border-radius: 8px;
+  background: #f8f8fb;
+}
+
+.offline-stocktake-queue {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px 16px;
+}
+
+.offline-stocktake-queue h2,
+.offline-stocktake-queue p {
+  margin: 0;
+}
+
+.offline-stocktake-queue p,
+.queue-error {
+  display: block;
+  margin-top: 5px;
+  color: #77788a;
+  font-size: 12px;
+}
+
+.queue-error {
+  flex-basis: 100%;
+  color: #a33b2f;
+}
+
 .scanner-toolbar {
   grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
   align-items: end;

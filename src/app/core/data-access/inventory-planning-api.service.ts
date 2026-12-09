@@ -13,6 +13,7 @@ export interface InventoryForecastRow {
   itemName: string;
   sku: string;
   unit: string;
+  unitCost: number;
   warehouseId: string;
   warehouseName: string;
   onHand: number;
@@ -28,9 +29,10 @@ export interface InventoryReservation {
   id: string;
   itemType: 'product' | 'raw-material';
   quantity: string;
-  status: 'reserved' | 'backordered' | 'released';
+  status: 'reserved' | 'backordered' | 'released' | 'expired' | 'checkout' | 'fulfilled';
   reference: string | null;
   createdAt: string;
+  expiresAt: string | null;
   product?: { name: string; sku: string; unit: string } | null;
   rawMaterial?: { name: string; sku: string; unit: string } | null;
   location: { code: string; name: string; warehouse?: { name: string } };

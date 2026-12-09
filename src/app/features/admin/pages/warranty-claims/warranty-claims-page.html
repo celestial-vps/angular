@@ -1,0 +1,74 @@
+<app-admin-shell
+  title="Garansi & Servis"
+  description="Tinjau klaim pelanggan, proses perbaikan, dan catat riwayat layanan."
+  eyebrow="LAYANAN PELANGGAN"
+  [errorMessage]="errorMessage()"
+  [successMessage]="successMessage()"
+  (dismissError)="errorMessage.set('')"
+  (dismissSuccess)="successMessage.set('')"
+>
+  <section class="admin-section">
+    <div class="accounting-toolbar">
+      <app-form-field label="Status klaim" forId="warrantyStatusFilter">
+        <select id="warrantyStatusFilter" [ngModel]="statusFilter()" (ngModelChange)="statusFilter.set($event); loadClaims()">
+          <option value="all">Semua</option>
+          <option value="submitted">Diajukan</option>
+          <option value="inspection">Pemeriksaan</option>
+          <option value="repairing">Dalam perbaikan</option>
+          <option value="ready">Siap diambil</option>
+          <option value="completed">Selesai</option>
+          <option value="rejected">Ditolak</option>
+        </select>
+      </app-form-field>
+      <app-button buttonClass="admin-primary-button" [disabled]="loading()" (click)="loadClaims()">Perbarui</app-button>
+    </div>
+
+    @if (loading()) {
+      <div class="admin-empty">Memuat klaim garansi...</div>
+    } @else if (claims().length) {
+      <div class="accounting-journal-list">
+        @for (claim of claims(); track claim.id) {
+          <article class="accounting-journal-card">
+            <header>
+              <div>
+                <strong>{{ claim.productName || claim.sku }} · {{ claim.quantity }} unit</strong>
+                <small>{{ claim.customerName }} · transaksi {{ claim.saleId }} · {{ claim.createdAt | date: 'medium' }}</small>
+              </div>
+              <strong>{{ statusLabel(claim.status) }}</strong>
+            </header>
+            <p>{{ claim.issueDescription }}</p>
+            @if (claim.resolutionNotes) { <p>{{ claim.resolutionNotes }}</p> }
+            @if (claim.history.length) {
+              <ul>
+                @for (event of claim.history; track event.id) {
+                  <li>{{ statusLabel(event.toStatus) }} · {{ event.createdAt | date: 'medium' }}{{ event.note ? ' · ' + event.note : '' }}</li>
+                }
+              </ul>
+            }
+            @if (availableStatuses(claim.status).length) {
+              @if (selectedClaimId() === claim.id) {
+                <form class="accounting-form" (ngSubmit)="saveStatus(claim)">
+                  <app-form-field label="Status berikutnya" [forId]="'warranty-next-' + claim.id" [required]="true">
+                    <select [id]="'warranty-next-' + claim.id" [name]="'warranty-next-' + claim.id" required [ngModel]="statusDraft()" (ngModelChange)="statusDraft.set($event)">
+                      @for (status of availableStatuses(claim.status); track status) {
+                        <option [value]="status">{{ statusLabel(status) }}</option>
+                      }
+                    </select>
+                  </app-form-field>
+                  <app-form-field label="Catatan / hasil servis" [forId]="'warranty-notes-' + claim.id">
+                    <textarea [id]="'warranty-notes-' + claim.id" [name]="'warranty-notes-' + claim.id" maxlength="1000" [ngModel]="resolutionNotes()" (ngModelChange)="resolutionNotes.set($event)"></textarea>
+                  </app-form-field>
+                  <app-button buttonClass="admin-primary-button" type="submit" [disabled]="saving()" [loading]="saving()">Simpan status</app-button>
+                </form>
+              } @else {
+                <button class="table-edit-button" type="button" (click)="selectClaim(claim)">Proses klaim</button>
+              }
+            }
+          </article>
+        }
+      </div>
+    } @else {
+      <div class="admin-empty">Belum ada klaim garansi.</div>
+    }
+  </section>
+</app-admin-shell>

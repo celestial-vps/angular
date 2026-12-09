@@ -7,6 +7,7 @@ import {
   FulfillmentOrder,
   InventoryTransferOrder,
   PurchaseOrder,
+  PurchasePriceVarianceReport,
   QualityInspection,
   RecallTarget,
   SupplierReturn,
@@ -26,6 +27,20 @@ export class InventoryWorkflowApiService {
 
   getPurchaseOrders(query: { page?: number; limit?: number; status?: string } = {}): Observable<WorkflowPage<PurchaseOrder>> {
     return this.getPage('/purchase-orders', query);
+  }
+
+  getPurchasePriceVariance(query: {
+    from: string;
+    to: string;
+    page?: number;
+    limit?: number;
+    vendorId?: string;
+  }): Observable<PurchasePriceVarianceReport> {
+    return this.http
+      .get<ApiEnvelope<PurchasePriceVarianceReport>>(`${this.baseUrl}/purchase-orders/price-variance`, {
+        params: this.params(query),
+      })
+      .pipe(map(unwrap));
   }
 
   createPurchaseOrder(input: {
@@ -52,7 +67,9 @@ export class InventoryWorkflowApiService {
   }
 
   receivePurchaseOrder(id: string, input: {
+    idempotencyKey?: string;
     landedCostAmount?: string;
+    dueDate?: string;
     lines: Array<{
       purchaseOrderLineId: string;
       quantity: string;
@@ -203,6 +220,18 @@ export class InventoryWorkflowApiService {
     trackingNumber?: string;
   }): Observable<FulfillmentOrder> {
     return this.patch(`/fulfillment/orders/${id}/status`, input);
+  }
+
+  createFulfillmentShipment(id: string, input: {
+    carrier: string;
+    trackingNumber: string;
+    items: Array<{ saleItemId: string; quantity: string }>;
+  }): Observable<FulfillmentOrder> {
+    return this.post(`/fulfillment/orders/${id}/shipments`, input);
+  }
+
+  deliverFulfillmentShipment(id: string): Observable<unknown> {
+    return this.post(`/fulfillment/shipments/${id}/deliver`, {});
   }
 
   cancelFulfillmentOrder(id: string): Observable<FulfillmentOrder> {

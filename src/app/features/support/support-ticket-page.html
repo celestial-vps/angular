@@ -1,0 +1,176 @@
+<main class="support-page">
+  <header class="support-header">
+    <div><p class="support-eyebrow">PUSAT BANTUAN</p><h1>Tiket dukungan</h1></div>
+    <button type="button" class="support-button secondary" [disabled]="loading()" (click)="loadTickets()">
+      {{ loading() ? 'Memuat...' : 'Segarkan' }}
+    </button>
+  </header>
+
+  @if (errorMessage()) { <p class="support-error" role="alert">{{ errorMessage() }}</p> }
+  @if (successMessage()) { <p class="support-success" role="status">{{ successMessage() }}</p> }
+
+  <div class="support-layout">
+    <section class="support-panel">
+      @if (!isAdmin) {
+        <form class="support-form" (ngSubmit)="createTicket()">
+          <h2>Buat tiket baru</h2>
+          <label for="supportSubject">Subjek</label>
+          <input id="supportSubject" name="subject" required minlength="3" maxlength="160"
+            [ngModel]="subject()" (ngModelChange)="subject.set($event)" />
+          <label for="supportInitialMessage">Pesan</label>
+          <textarea id="supportInitialMessage" name="initialMessage" required maxlength="2000"
+            [ngModel]="initialMessage()" (ngModelChange)="initialMessage.set($event)"></textarea>
+          <label for="supportArticle">Artikel bantuan terkait (opsional)</label>
+          <select id="supportArticle" name="supportArticle" [ngModel]="linkedArticleId()"
+            (ngModelChange)="linkedArticleId.set($event)">
+            <option value="">Tidak memilih artikel</option>
+            @for (article of publishedArticles(); track article.id) {
+              <option [value]="article.id">{{ article.title }}</option>
+            }
+          </select>
+          <button type="submit" class="support-button" [disabled]="saving()">
+            {{ saving() ? 'Mengirim...' : 'Kirim tiket' }}
+          </button>
+        </form>
+      }
+
+      <h2>{{ isAdmin ? 'Semua tiket' : 'Tiket saya' }}</h2>
+      @if (!tickets().length && !loading()) {
+        <p class="support-empty">Belum ada tiket dukungan.</p>
+      }
+      <ul class="support-ticket-list">
+        @for (ticket of tickets(); track ticket.id) {
+          <li>
+            <button type="button" class="support-ticket" [class.selected]="selected()?.id === ticket.id" (click)="open(ticket)">
+              <span class="support-ticket-heading"><strong>{{ ticket.subject }}</strong><small>{{ statusLabel(ticket.status) }}</small></span>
+              @if (isAdmin && ticket.requesterName) { <span>{{ ticket.requesterName }}</span> }
+              @if (ticket.latestMessage) { <span class="support-preview">{{ ticket.latestMessage }}</span> }
+              @if (ticket.articleTitle) { <span class="support-preview">Panduan: {{ ticket.articleTitle }}</span> }
+              <small>{{ ticket.updatedAt | date: 'medium' }}</small>
+            </button>
+          </li>
+        }
+      </ul>
+    </section>
+
+    <section class="support-panel support-conversation">
+      @if (selected(); as ticket) {
+        <header class="support-conversation-heading">
+          <div><p class="support-eyebrow">TIKET {{ ticket.id.slice(0, 8) }}</p><h2>{{ ticket.subject }}</h2></div>
+          @if (isAdmin) {
+            <label for="ticketStatus">Status
+              <select id="ticketStatus" [ngModel]="ticket.status" (ngModelChange)="updateStatus($event)" [disabled]="saving()">
+                <option value="open">Terbuka</option><option value="in_progress">Diproses</option>
+                <option value="resolved">Selesai</option><option value="closed">Ditutup</option>
+              </select>
+            </label>
+          } @else { <span class="support-status">{{ statusLabel(ticket.status) }}</span> }
+        </header>
+        @if (ticket.articleTitle) {
+          <p class="support-linked-article">Artikel terkait: {{ ticket.articleTitle }}</p>
+        }
+        <div class="support-message-list" aria-live="polite">
+          @for (entry of messages(); track entry.id) {
+            <article class="support-message" [class.own-message]="entry.authorId === auth.user()?.id">
+              <strong>{{ entry.authorName || (entry.authorId === auth.user()?.id ? 'Saya' : 'Tim dukungan') }}</strong>
+              <p>{{ entry.message }}</p><small>{{ entry.createdAt | date: 'medium' }}</small>
+            </article>
+          }
+        </div>
+        <p class="support-empty">Percakapan diperbarui otomatis setiap beberapa detik.</p>
+        @if (ticket.status !== 'closed') {
+          <form class="support-reply" (ngSubmit)="sendReply()">
+            <label for="supportReply">Balas percakapan</label>
+            <textarea id="supportReply" name="reply" required maxlength="2000"
+              [ngModel]="reply()" (ngModelChange)="reply.set($event)"></textarea>
+            <button type="submit" class="support-button" [disabled]="saving() || !reply().trim()">
+              {{ saving() ? 'Mengirim...' : 'Kirim balasan' }}
+            </button>
+          </form>
+        } @else { <p class="support-empty">Tiket ditutup dan tidak menerima balasan baru.</p> }
+      } @else {
+        <div class="support-empty support-select-hint">Pilih tiket untuk melihat percakapan.</div>
+      }
+    </section>
+  </div>
+
+  <section class="support-panel support-knowledge" aria-label="Basis pengetahuan">
+    <header class="support-knowledge-heading">
+      <div><p class="support-eyebrow">PANDUAN DAN SOLUSI</p><h2>Basis pengetahuan</h2></div>
+      <form class="support-knowledge-search" (ngSubmit)="searchKnowledgeArticles()">
+        <input id="knowledgeSearch" name="knowledgeSearch" type="search" placeholder="Cari artikel..."
+            aria-label="Cari artikel" [ngModel]="knowledgeSearch()" (ngModelChange)="knowledgeSearch.set($event)" />
+        <button type="submit" class="support-button secondary">Cari</button>
+      </form>
+    </header>
+
+    @if (isAdmin) {
+      <form class="support-form support-article-editor" (ngSubmit)="saveKnowledgeArticle()">
+        <h3>{{ editingArticleId() ? 'Perbarui artikel' : 'Tambah artikel' }}</h3>
+        <label for="knowledgeTitle">Judul</label>
+        <input id="knowledgeTitle" name="knowledgeTitle" required minlength="3" maxlength="180"
+          [ngModel]="articleDraft().title" (ngModelChange)="updateArticleDraft('title', $event)" />
+        <label for="knowledgeSummary">Ringkasan</label>
+        <input id="knowledgeSummary" name="knowledgeSummary" maxlength="500"
+          [ngModel]="articleDraft().summary" (ngModelChange)="updateArticleDraft('summary', $event)" />
+        <label for="knowledgeContent">Isi artikel</label>
+        <textarea id="knowledgeContent" name="knowledgeContent" required maxlength="30000"
+          [ngModel]="articleDraft().content" (ngModelChange)="updateArticleDraft('content', $event)"></textarea>
+        <div class="support-article-fields">
+          <label for="knowledgeCategory">Kategori
+            <input id="knowledgeCategory" name="knowledgeCategory" required maxlength="80"
+              [ngModel]="articleDraft().category" (ngModelChange)="updateArticleDraft('category', $event)" />
+          </label>
+          <label for="knowledgeTags">Tag (pisahkan dengan koma)
+            <input id="knowledgeTags" name="knowledgeTags" maxlength="500"
+              [ngModel]="articleDraft().tags" (ngModelChange)="updateArticleDraft('tags', $event)" />
+          </label>
+          <label for="knowledgeStatus">Status
+            <select id="knowledgeStatus" name="knowledgeStatus" [ngModel]="articleDraft().status"
+              (ngModelChange)="updateArticleDraft('status', $event)">
+              <option value="draft">Draft</option><option value="published">Terbit</option>
+            </select>
+          </label>
+        </div>
+        <div class="support-article-actions">
+          <button type="submit" class="support-button" [disabled]="saving()">
+            {{ saving() ? 'Menyimpan...' : 'Simpan artikel' }}
+          </button>
+          @if (editingArticleId()) {
+            <button type="button" class="support-button secondary" (click)="resetArticleDraft()">Batal</button>
+          }
+        </div>
+      </form>
+    }
+
+    <div class="support-knowledge-layout">
+      <ul class="support-ticket-list support-knowledge-list">
+        @for (article of knowledgeArticles(); track article.id) {
+          <li>
+            <button type="button" class="support-ticket support-knowledge-item" (click)="openKnowledgeArticle(article)">
+              <strong>{{ article.title }}</strong>
+              <span>{{ article.category }} · {{ article.summary || 'Buka artikel untuk membaca panduan.' }}</span>
+              @if (isAdmin) { <small>{{ article.status === 'published' ? 'Terbit' : 'Draft' }}</small> }
+            </button>
+            @if (isAdmin) {
+              <button type="button" class="support-button secondary" (click)="editKnowledgeArticle(article)">Edit</button>
+            }
+          </li>
+        } @empty {
+          <li class="support-empty">Belum ada artikel bantuan yang cocok.</li>
+        }
+      </ul>
+      @if (selectedKnowledgeArticle(); as article) {
+        <article class="support-knowledge-reader">
+          <p class="support-eyebrow">{{ article.category }}</p>
+          <h3>{{ article.title }}</h3>
+          @if (article.summary) { <p>{{ article.summary }}</p> }
+          <div class="support-knowledge-content">{{ article.content }}</div>
+          @if (article.tags.length) { <small>Tag: {{ article.tags.join(', ') }}</small> }
+        </article>
+      } @else {
+        <div class="support-empty support-select-hint">Pilih artikel untuk membaca panduan.</div>
+      }
+    </div>
+  </section>
+</main>

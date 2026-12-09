@@ -38,8 +38,13 @@ import {
 import { UiAdminShell } from '../../../../shared/ui/admin-shell/ui-admin-shell';
 import { UiButton } from '../../../../shared/ui/button/ui-button';
 import { UiFormField } from '../../../../shared/ui/form-field/ui-form-field';
+import { SpreadsheetImport, SpreadsheetImportColumn } from '../../../../shared/ui/spreadsheet-import/spreadsheet-import';
 import { apiErrorMessage } from '../../../../shared/utils/api-error-message';
+import { downloadCsv } from '../../../../shared/utils/csv-export';
 import { formatMoney } from '../../../../shared/utils/format-money';
+import { downloadXlsx } from '../../../../shared/utils/spreadsheet';
+import { SpreadsheetRecord } from '../../../../shared/utils/spreadsheet';
+import { importSpreadsheetRows } from '../../../../shared/utils/spreadsheet-import';
 
 type HrisSection = 'employees' | 'attendance' | 'shifts' | 'leave' | 'overtime' | 'payroll' | 'kpi' | 'payslips'
   | 'recruitment' | 'lifecycle' | 'documents' | 'training' | 'reports' | 'approvals' | 'audit'
@@ -91,9 +96,105 @@ const defaultBrackets = [
   { upTo: null, rate: 0.35 },
 ];
 
+const employeeImportColumns: SpreadsheetImportColumn[] = [
+  { key: 'employeeCode', label: 'Kode Karyawan', required: true },
+  { key: 'fullName', label: 'Nama Lengkap', required: true },
+  { key: 'department', label: 'Departemen', required: true },
+  { key: 'jobTitle', label: 'Jabatan', required: true },
+  { key: 'hireDate', label: 'Tanggal Mulai Kerja', required: true, type: 'date' },
+  { key: 'monthlyBaseSalary', label: 'Gaji Pokok Bulanan', required: true, type: 'number' },
+  { key: 'email', label: 'Email' },
+  { key: 'phone', label: 'Telepon' },
+  { key: 'employmentType', label: 'Jenis Karyawan' },
+  { key: 'monthlyFixedAllowance', label: 'Tunjangan Tetap Bulanan', type: 'number' },
+  { key: 'taxStatus', label: 'Status PTKP' },
+  { key: 'bpjsHealthMember', label: 'BPJS Kesehatan', type: 'boolean' },
+  { key: 'bpjsEmploymentMember', label: 'BPJS Ketenagakerjaan', type: 'boolean' },
+  { key: 'bpjsWorkRiskClass', label: 'Kelas Risiko JKK', type: 'number' },
+  { key: 'annualLeaveDays', label: 'Kuota Cuti Tahunan', type: 'number' },
+];
+
+const jobOpeningImportColumns: SpreadsheetImportColumn[] = [
+  { key: 'title', label: 'Posisi', required: true },
+  { key: 'department', label: 'Departemen', required: true },
+  { key: 'employmentType', label: 'Jenis Karyawan', required: true },
+  { key: 'description', label: 'Deskripsi Pekerjaan', required: true },
+  { key: 'openingDate', label: 'Tanggal Dibuka', required: true, type: 'date' },
+  { key: 'closingDate', label: 'Tanggal Ditutup', type: 'date' },
+];
+
+const candidateImportColumns: SpreadsheetImportColumn[] = [
+  { key: 'fullName', label: 'Nama Kandidat', required: true },
+  { key: 'email', label: 'Email', required: true },
+  { key: 'phone', label: 'Telepon' },
+  { key: 'openingTitle', label: 'Posisi / Lowongan' },
+  { key: 'source', label: 'Sumber Kandidat' },
+  { key: 'notes', label: 'Catatan' },
+];
+
+const lifecycleImportColumns: SpreadsheetImportColumn[] = [
+  { key: 'employeeCode', label: 'Kode Karyawan', required: true },
+  { key: 'lifecycleType', label: 'Jenis Proses', required: true },
+  { key: 'taskName', label: 'Nama Tugas', required: true },
+  { key: 'dueDate', label: 'Tenggat', type: 'date' },
+  { key: 'notes', label: 'Catatan' },
+];
+
+const trainingProgramImportColumns: SpreadsheetImportColumn[] = [
+  { key: 'title', label: 'Nama Program', required: true },
+  { key: 'description', label: 'Deskripsi' },
+  { key: 'provider', label: 'Penyelenggara' },
+  { key: 'startDate', label: 'Tanggal Mulai', required: true, type: 'date' },
+  { key: 'endDate', label: 'Tanggal Selesai', type: 'date' },
+  { key: 'mandatory', label: 'Wajib', type: 'boolean' },
+];
+
+const trainingEnrollmentImportColumns: SpreadsheetImportColumn[] = [
+  { key: 'programTitle', label: 'Nama Program', required: true },
+  { key: 'employeeCode', label: 'Kode Karyawan', required: true },
+  { key: 'notes', label: 'Catatan' },
+];
+
+const attendanceImportColumns: SpreadsheetImportColumn[] = [
+  { key: 'employeeCode', label: 'Kode Karyawan', required: true },
+  { key: 'attendanceDate', label: 'Tanggal Kerja', required: true, type: 'date' },
+  { key: 'status', label: 'Status', required: true },
+  { key: 'checkInAt', label: 'Check-in (ISO 8601)' },
+  { key: 'checkOutAt', label: 'Check-out (ISO 8601)' },
+  { key: 'correctionNote', label: 'Alasan Koreksi', required: true },
+];
+
+const leaveRequestImportColumns: SpreadsheetImportColumn[] = [
+  { key: 'policyCode', label: 'Kode Kebijakan', required: true },
+  { key: 'startDate', label: 'Tanggal Mulai', required: true, type: 'date' },
+  { key: 'endDate', label: 'Tanggal Selesai', required: true, type: 'date' },
+  { key: 'requestedDays', label: 'Jumlah Hari', required: true, type: 'number' },
+  { key: 'reason', label: 'Alasan', required: true },
+];
+
+const payrollComponentImportColumns: SpreadsheetImportColumn[] = [
+  { key: 'employeeCode', label: 'Kode Karyawan', required: true },
+  { key: 'name', label: 'Nama Komponen', required: true },
+  { key: 'componentType', label: 'Jenis Komponen', required: true },
+  { key: 'amount', label: 'Nominal', required: true, type: 'number' },
+  { key: 'effectiveFrom', label: 'Berlaku Mulai', required: true, type: 'date' },
+  { key: 'effectiveTo', label: 'Berlaku Sampai', type: 'date' },
+  { key: 'taxable', label: 'Kena Pajak', type: 'boolean' },
+  { key: 'includedInBpjsBase', label: 'Masuk Basis BPJS', type: 'boolean' },
+];
+
+const employeeDocumentImportColumns: SpreadsheetImportColumn[] = [
+  { key: 'employeeCode', label: 'Kode Karyawan', required: true },
+  { key: 'category', label: 'Kategori', required: true },
+  { key: 'title', label: 'Nama Dokumen', required: true },
+  { key: 'fileName', label: 'Nama File', required: true },
+  { key: 'issueDate', label: 'Tanggal Terbit', type: 'date' },
+  { key: 'expiryDate', label: 'Tanggal Kedaluwarsa', type: 'date' },
+];
+
 @Component({
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [DatePipe, FormsModule, UiAdminShell, UiButton, UiFormField],
+  imports: [DatePipe, FormsModule, UiAdminShell, UiButton, UiFormField, SpreadsheetImport],
   selector: 'app-hris-page',
   styleUrl: './hris-page.scss',
   templateUrl: './hris-page.html',
@@ -106,6 +207,7 @@ export class HrisPage implements OnInit {
   private readonly api = inject(HrisApiService);
 
   protected readonly isAdmin = computed(() => this.auth.user()?.role === 'admin');
+  private initialized = false;
   protected readonly section = signal<HrisSection>('attendance');
   protected readonly title = computed(() => sectionTitles[this.section()]);
   protected readonly description = computed(() => this.isAdmin()
@@ -145,6 +247,18 @@ export class HrisPage implements OnInit {
   protected readonly payrollComponents = signal<HrisPayrollComponent[]>([]);
   protected readonly payrollTaxReport = signal<HrisPayrollTaxReportRow[]>([]);
   protected readonly attendanceBusy = signal(false);
+  protected readonly importingEmployees = signal(false);
+  protected readonly importingHrisData = signal(false);
+  protected readonly employeeImportColumns = employeeImportColumns;
+  protected readonly jobOpeningImportColumns = jobOpeningImportColumns;
+  protected readonly candidateImportColumns = candidateImportColumns;
+  protected readonly lifecycleImportColumns = lifecycleImportColumns;
+  protected readonly trainingProgramImportColumns = trainingProgramImportColumns;
+  protected readonly trainingEnrollmentImportColumns = trainingEnrollmentImportColumns;
+  protected readonly attendanceImportColumns = attendanceImportColumns;
+  protected readonly leaveRequestImportColumns = leaveRequestImportColumns;
+  protected readonly payrollComponentImportColumns = payrollComponentImportColumns;
+  protected readonly employeeDocumentImportColumns = employeeDocumentImportColumns;
   protected readonly payrollMonth = signal(thisMonth());
   protected readonly jobOpeningDraft = signal({
     title: '', department: '', employmentType: 'permanent' as HrisEmployee['employmentType'],
@@ -161,6 +275,7 @@ export class HrisPage implements OnInit {
     employeeId: '', category: '', title: '', issueDate: '', expiryDate: '',
   });
   protected readonly documentFile = signal<File | null>(null);
+  protected readonly documentFiles = signal<File[]>([]);
   protected readonly trainingProgramDraft = signal({
     title: '', description: '', provider: '', startDate: today(), endDate: '', mandatory: false,
   });
@@ -290,11 +405,17 @@ export class HrisPage implements OnInit {
   }
 
   ngOnInit(): void {
-    const requested = this.route.snapshot.paramMap.get('section') as HrisSection | null;
-    const available = this.isAdmin() ? this.adminSections : this.selfSections;
-    this.section.set(available.some((entry) => entry.id === requested) ? requested! : available[0].id);
+    this.route.paramMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((params) => {
+      const requested = params.get('section');
+      const available = this.isAdmin() ? this.adminSections : this.selfSections;
+      const section = available.find((entry) => entry.id === requested)?.id ?? available[0].id;
+      if (section === this.section()) return;
+      this.section.set(section);
+      if (this.initialized) this.load();
+    });
     if (this.isAdmin()) this.loadReferences();
     this.load();
+    this.initialized = true;
   }
 
   protected navigate(section: HrisSection): void {
@@ -508,6 +629,294 @@ export class HrisPage implements OnInit {
       email: draft.email || null,
       phone: draft.phone || null,
     }), 'Data karyawan berhasil disimpan.', () => this.load());
+  }
+
+  protected importEmployees(rows: SpreadsheetRecord[]): void {
+    this.importingEmployees.set(true);
+    this.errorMessage.set('');
+    this.successMessage.set('');
+    importSpreadsheetRows(rows, (row) => {
+      const employmentType = optionalText(row['employmentType']) || 'permanent';
+      if (!isEmploymentType(employmentType)) {
+        throw new Error('Jenis karyawan harus permanent, contract, part_time, atau intern.');
+      }
+      const taxStatus = optionalText(row['taxStatus']) || 'TK0';
+      if (!isTaxStatus(taxStatus)) {
+        throw new Error('Status PTKP tidak valid.');
+      }
+      const salary = nonNegativeNumber(row['monthlyBaseSalary'], 'Gaji pokok');
+      const allowance = optionalNumber(row['monthlyFixedAllowance']) ?? 0;
+      const riskClass = optionalNumber(row['bpjsWorkRiskClass']) ?? 1;
+      const leaveDays = optionalNumber(row['annualLeaveDays']) ?? 12;
+      if (!Number.isInteger(riskClass) || riskClass < 1 || riskClass > 5) {
+        throw new Error('Kelas risiko JKK harus bilangan bulat 1-5.');
+      }
+      if (leaveDays < 0 || allowance < 0) throw new Error('Tunjangan dan kuota cuti tidak boleh negatif.');
+      return this.api.createEmployee({
+        employeeCode: String(row['employeeCode'] ?? '').trim(),
+        fullName: String(row['fullName'] ?? '').trim(),
+        department: String(row['department'] ?? '').trim(),
+        jobTitle: String(row['jobTitle'] ?? '').trim(),
+        hireDate: String(row['hireDate']),
+        email: optionalText(row['email']),
+        phone: optionalText(row['phone']),
+        employmentType,
+        monthlyBaseSalary: salary,
+        monthlyFixedAllowance: allowance,
+        taxStatus,
+        bpjsHealthMember: optionalBoolean(row['bpjsHealthMember']) ?? true,
+        bpjsEmploymentMember: optionalBoolean(row['bpjsEmploymentMember']) ?? true,
+        bpjsWorkRiskClass: riskClass,
+        annualLeaveDays: leaveDays,
+      });
+    }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (result) => {
+        this.importingEmployees.set(false);
+        this.load();
+        if (result.failed) {
+          this.errorMessage.set(`Impor karyawan selesai: ${result.created} berhasil, ${result.failed} gagal. ${result.failures.slice(0, 3).join(' ')}`);
+        } else {
+          this.successMessage.set(`${result.created} karyawan berhasil diimpor.`);
+        }
+      },
+      error: (error: unknown) => {
+        this.importingEmployees.set(false);
+        this.fail(error, 'Impor karyawan gagal.');
+      },
+    });
+  }
+
+  protected importJobOpenings(rows: SpreadsheetRecord[]): void {
+    this.runHrisImport(rows, (row) => {
+      const employmentType = String(row['employmentType'] ?? '').trim();
+      if (!isEmploymentType(employmentType)) {
+        throw new Error('Jenis karyawan harus permanent, contract, part_time, atau intern.');
+      }
+      return this.api.createJobOpening({
+        title: String(row['title'] ?? '').trim(),
+        department: String(row['department'] ?? '').trim(),
+        employmentType,
+        description: String(row['description'] ?? '').trim(),
+        openingDate: String(row['openingDate']),
+        closingDate: optionalText(row['closingDate']),
+        status: 'open',
+      });
+    }, 'lowongan');
+  }
+
+  protected importCandidates(rows: SpreadsheetRecord[]): void {
+    this.runHrisImport(rows, (row) => {
+      const email = String(row['email'] ?? '').trim();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        throw new Error('Format email kandidat tidak valid.');
+      }
+      const openingTitle = optionalText(row['openingTitle']);
+      const opening = openingTitle
+        ? this.jobOpenings().find((item) =>
+          item.status === 'open' && item.title.toLocaleLowerCase() === openingTitle.toLocaleLowerCase(),
+        )
+        : undefined;
+      if (openingTitle && !opening) throw new Error(`Lowongan "${openingTitle}" tidak ditemukan atau tidak aktif.`);
+      return this.api.createCandidate({
+        openingId: opening?.id ?? null,
+        fullName: String(row['fullName'] ?? '').trim(),
+        email,
+        phone: optionalText(row['phone']),
+        source: optionalText(row['source']),
+        notes: optionalText(row['notes']),
+      });
+    }, 'kandidat');
+  }
+
+  protected importLifecycleTasks(rows: SpreadsheetRecord[]): void {
+    this.runHrisImport(rows, (row) => {
+      const employeeCode = String(row['employeeCode'] ?? '').trim();
+      const employee = this.employees().find((item) =>
+        item.employeeCode.toLocaleLowerCase() === employeeCode.toLocaleLowerCase(),
+      );
+      if (!employee) throw new Error(`Karyawan dengan kode ${employeeCode} tidak ditemukan.`);
+      const lifecycleType = String(row['lifecycleType'] ?? '').trim();
+      if (lifecycleType !== 'onboarding' && lifecycleType !== 'offboarding') {
+        throw new Error('Jenis proses harus onboarding atau offboarding.');
+      }
+      return this.api.createLifecycleTask({
+        employeeId: employee.id,
+        lifecycleType,
+        taskName: String(row['taskName'] ?? '').trim(),
+        dueDate: optionalText(row['dueDate']),
+        notes: optionalText(row['notes']),
+        assignedTo: null,
+      });
+    }, 'tugas onboarding/offboarding');
+  }
+
+  protected importTrainingPrograms(rows: SpreadsheetRecord[]): void {
+    this.runHrisImport(rows, (row) => this.api.createTrainingProgram({
+      title: String(row['title'] ?? '').trim(),
+      description: optionalText(row['description']),
+      provider: optionalText(row['provider']),
+      startDate: String(row['startDate']),
+      endDate: optionalText(row['endDate']),
+      mandatory: optionalBoolean(row['mandatory']) ?? false,
+      active: true,
+    }), 'program pelatihan');
+  }
+
+  protected importTrainingEnrollments(rows: SpreadsheetRecord[]): void {
+    this.runHrisImport(rows, (row) => {
+      const employeeCode = String(row['employeeCode'] ?? '').trim();
+      const employee = this.employees().find((item) =>
+        item.employeeCode.toLocaleLowerCase() === employeeCode.toLocaleLowerCase(),
+      );
+      if (!employee) throw new Error(`Karyawan dengan kode ${employeeCode} tidak ditemukan.`);
+      const programTitle = String(row['programTitle'] ?? '').trim();
+      const program = this.trainingPrograms().find((item) =>
+        item.title.toLocaleLowerCase() === programTitle.toLocaleLowerCase(),
+      );
+      if (!program) throw new Error(`Program "${programTitle}" tidak ditemukan.`);
+      return this.api.createTrainingEnrollment({
+        programId: program.id,
+        employeeId: employee.id,
+        notes: optionalText(row['notes']),
+      });
+    }, 'peserta pelatihan');
+  }
+
+  protected importAttendance(rows: SpreadsheetRecord[]): void {
+    this.runHrisImport(rows, (row) => {
+      const employeeCode = String(row['employeeCode'] ?? '').trim();
+      const employee = this.employees().find((item) =>
+        item.employeeCode.toLocaleLowerCase() === employeeCode.toLocaleLowerCase(),
+      );
+      if (!employee) throw new Error(`Karyawan dengan kode ${employeeCode} tidak ditemukan.`);
+      const status = String(row['status'] ?? '').trim();
+      if (!isAttendanceStatus(status)) throw new Error('Status harus present, late, absent, leave, atau off.');
+      const checkInAt = optionalText(row['checkInAt']);
+      const checkOutAt = optionalText(row['checkOutAt']);
+      for (const [label, value] of [['Check-in', checkInAt], ['Check-out', checkOutAt]] as const) {
+        if (value && Number.isNaN(Date.parse(value))) throw new Error(`${label} harus berupa tanggal/waktu ISO 8601.`);
+      }
+      return this.api.adjustAttendance({
+        employeeId: employee.id,
+        attendanceDate: String(row['attendanceDate']),
+        status,
+        checkInAt,
+        checkOutAt,
+        correctionNote: String(row['correctionNote'] ?? '').trim(),
+      });
+    }, 'koreksi absensi');
+  }
+
+  protected importLeaveRequests(rows: SpreadsheetRecord[]): void {
+    this.runHrisImport(rows, (row) => {
+      const policyCode = String(row['policyCode'] ?? '').trim();
+      const policy = this.leavePolicies().find((item) =>
+        item.active && item.code.toLocaleLowerCase() === policyCode.toLocaleLowerCase(),
+      );
+      if (!policy) throw new Error(`Kebijakan cuti aktif dengan kode ${policyCode} tidak ditemukan.`);
+      const startDate = String(row['startDate']);
+      const endDate = String(row['endDate']);
+      if (endDate < startDate) throw new Error('Tanggal selesai tidak boleh sebelum tanggal mulai.');
+      const requestedDays = positiveAmount(row['requestedDays'], 'Jumlah hari cuti');
+      return this.api.createLeaveRequest({
+        policyId: policy.id,
+        startDate,
+        endDate,
+        requestedDays,
+        reason: String(row['reason'] ?? '').trim(),
+      });
+    }, 'permohonan cuti saya');
+  }
+
+  protected importPayrollComponents(rows: SpreadsheetRecord[]): void {
+    this.runHrisImport(rows, (row) => {
+      const employeeCode = String(row['employeeCode'] ?? '').trim();
+      const employee = this.employees().find((item) =>
+        item.employeeCode.toLocaleLowerCase() === employeeCode.toLocaleLowerCase(),
+      );
+      if (!employee) throw new Error(`Karyawan dengan kode ${employeeCode} tidak ditemukan.`);
+      const componentType = String(row['componentType'] ?? '').trim();
+      if (componentType !== 'earning' && componentType !== 'deduction') {
+        throw new Error('Jenis komponen harus earning atau deduction.');
+      }
+      const effectiveFrom = String(row['effectiveFrom']);
+      const effectiveTo = optionalText(row['effectiveTo']);
+      if (effectiveTo && effectiveTo < effectiveFrom) throw new Error('Tanggal akhir tidak boleh sebelum tanggal mulai.');
+      return this.api.createPayrollComponent({
+        employeeId: employee.id,
+        name: String(row['name'] ?? '').trim(),
+        componentType,
+        amount: nonNegativeNumber(row['amount'], 'Nominal'),
+        effectiveFrom,
+        effectiveTo,
+        taxable: optionalBoolean(row['taxable']) ?? false,
+        includedInBpjsBase: optionalBoolean(row['includedInBpjsBase']) ?? false,
+      });
+    }, 'komponen payroll');
+  }
+
+  protected importEmployeeDocuments(rows: SpreadsheetRecord[]): void {
+    const files = this.documentFiles();
+    const fileByName = new Map<string, File>();
+    for (const file of files) {
+      const key = file.name.toLocaleLowerCase();
+      if (fileByName.has(key)) {
+        this.errorMessage.set(`Nama file ${file.name} dipilih lebih dari sekali; gunakan nama file yang unik.`);
+        return;
+      }
+      fileByName.set(key, file);
+    }
+    const referenced = new Set<string>();
+    try {
+      for (const row of rows) {
+        const fileName = String(row['fileName'] ?? '').trim();
+        const key = fileName.toLocaleLowerCase();
+        const file = fileByName.get(key);
+        if (!file) throw new Error(`File "${fileName}" tidak dipilih. Cocokkan nama file persis dengan file yang diunggah.`);
+        if (referenced.has(key)) throw new Error(`File "${fileName}" dipakai lebih dari satu baris.`);
+        referenced.add(key);
+        if (file.size > 10 * 1024 * 1024) throw new Error(`File "${fileName}" melebihi batas 10 MB.`);
+        if (!['application/pdf', 'image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+          throw new Error(`File "${fileName}" harus berupa PDF, JPEG, PNG, atau WebP.`);
+        }
+        const employeeCode = String(row['employeeCode'] ?? '').trim();
+        const employee = this.employees().find((item) =>
+          item.employeeCode.toLocaleLowerCase() === employeeCode.toLocaleLowerCase(),
+        );
+        if (!employee) throw new Error(`Karyawan dengan kode ${employeeCode} tidak ditemukan.`);
+      }
+    } catch (error: unknown) {
+      this.errorMessage.set(error instanceof Error ? error.message : 'Metadata atau file dokumen tidak valid.');
+      return;
+    }
+    const unusedFiles = files.filter((file) => !referenced.has(file.name.toLocaleLowerCase()));
+    if (unusedFiles.length) {
+      this.errorMessage.set(`File tidak dipetakan ke spreadsheet: ${unusedFiles.map((file) => file.name).join(', ')}.`);
+      return;
+    }
+    this.runHrisImport(rows, (row) => {
+      const fileName = String(row['fileName'] ?? '').trim();
+      const file = fileByName.get(fileName.toLocaleLowerCase());
+      const employeeCode = String(row['employeeCode'] ?? '').trim();
+      const employee = this.employees().find((item) =>
+        item.employeeCode.toLocaleLowerCase() === employeeCode.toLocaleLowerCase(),
+      );
+      if (!file || !employee) throw new Error(`Pemetaan file atau karyawan pada baris "${fileName}" berubah.`);
+      return this.api.createEmployeeDocument({
+        employeeId: employee.id,
+        category: String(row['category'] ?? '').trim(),
+        title: String(row['title'] ?? '').trim(),
+        issueDate: optionalText(row['issueDate']),
+        expiryDate: optionalText(row['expiryDate']),
+      }, file);
+    }, 'dokumen karyawan', (result) => {
+      if (!result.failed) this.documentFiles.set([]);
+    });
+  }
+
+  protected selectDocumentFiles(event: Event): void {
+    const input = event.target;
+    if (input instanceof HTMLInputElement) this.documentFiles.set(Array.from(input.files ?? []));
   }
 
   protected createShift(): void {
@@ -845,6 +1254,133 @@ export class HrisPage implements OnInit {
     });
   }
 
+  protected downloadPayrollSummaryCsv(): void {
+    downloadCsv('payroll-summary.csv', this.payrollSummaryRows());
+  }
+
+  protected async downloadPayrollSummaryXlsx(): Promise<void> {
+    try {
+      await downloadXlsx('payroll-summary.xlsx', [{
+        name: 'Payroll',
+        rows: this.payrollSummaryRows(),
+      }]);
+    } catch (error: unknown) {
+      this.fail(error, 'Ekspor Excel ringkasan payroll gagal.');
+    }
+  }
+
+  protected exportPayrollTaxCsv(): void {
+    downloadCsv(`payroll-tax-${this.leaveYear()}.csv`, this.payrollTaxRows());
+  }
+
+  protected async exportPayrollTaxXlsx(): Promise<void> {
+    try {
+      await downloadXlsx(`payroll-tax-${this.leaveYear()}.xlsx`, [{
+        name: 'Pajak dan BPJS',
+        rows: this.payrollTaxRows(),
+      }]);
+    } catch (error: unknown) {
+      this.fail(error, 'Ekspor Excel laporan pajak payroll gagal.');
+    }
+  }
+
+  protected exportHrisReportsCsv(): void {
+    const report = this.reports();
+    if (!report) return;
+    const rows: Record<string, unknown>[] = [
+      ...this.countRows('Karyawan', report.employees),
+      ...this.countRows('Absensi 30 hari', report.attendanceLast30Days),
+      ...this.countRows('Permohonan cuti', report.leaveRequests),
+      ...this.countRows('Kandidat', report.candidates),
+      ...this.countRows('Peserta pelatihan', report.trainingEnrollments),
+      ...report.approvedPayroll.map((run) => ({
+        Bagian: 'Payroll final',
+        Kategori: '',
+        Jumlah: '',
+        Periode: run.payrollMonth,
+        Karyawan: run.employeeCount,
+        Bruto: run.grossTotal,
+        Potongan: run.deductionTotal,
+        Netto: run.netTotal,
+      })),
+    ];
+    downloadCsv('hris-reports.csv', rows.length ? rows : [{
+      Bagian: 'Ringkasan HR',
+      Kategori: 'Tidak ada data',
+      Jumlah: 0,
+      Periode: '',
+      Karyawan: '',
+      Bruto: '',
+      Potongan: '',
+      Netto: '',
+    }]);
+  }
+
+  protected async exportHrisReportsXlsx(): Promise<void> {
+    const report = this.reports();
+    if (!report) return;
+    try {
+      await downloadXlsx('hris-reports.xlsx', [
+        { name: 'Karyawan', columns: ['Status', 'Jumlah'], rows: this.countSheetRows(report.employees) },
+        { name: 'Absensi', columns: ['Status', 'Jumlah'], rows: this.countSheetRows(report.attendanceLast30Days) },
+        { name: 'Cuti', columns: ['Status', 'Jumlah'], rows: this.countSheetRows(report.leaveRequests) },
+        { name: 'Rekrutmen', columns: ['Tahap', 'Jumlah'], rows: this.countSheetRows(report.candidates) },
+        { name: 'Pelatihan', columns: ['Status', 'Jumlah'], rows: this.countSheetRows(report.trainingEnrollments) },
+        {
+          name: 'Payroll final',
+          columns: ['Periode', 'Karyawan', 'Bruto', 'Potongan', 'Netto'],
+          rows: report.approvedPayroll.map((run) => ({
+            Periode: run.payrollMonth,
+            Karyawan: run.employeeCount,
+            Bruto: run.grossTotal,
+            Potongan: run.deductionTotal,
+            Netto: run.netTotal,
+          })),
+        },
+      ]);
+    } catch (error: unknown) {
+      this.fail(error, 'Ekspor Excel laporan HR gagal.');
+    }
+  }
+
+  private payrollSummaryRows(): Record<string, unknown>[] {
+    return this.payrollRuns().map((run) => ({
+      Periode: run.payrollMonth,
+      Karyawan: run.employeeCount,
+      Bruto: run.grossTotal,
+      Potongan: run.deductionTotal,
+      Netto: run.netTotal,
+      Status: run.status,
+    }));
+  }
+
+  private payrollTaxRows(): Record<string, unknown>[] {
+    return this.payrollTaxReport().map((row) => ({
+      Periode: row.payrollMonth,
+      Karyawan: row.employeeCount,
+      'PPh 21': row.pph21,
+      'BPJS pekerja': row.bpjsEmployee,
+      'BPJS perusahaan': row.bpjsEmployer,
+    }));
+  }
+
+  private countSheetRows(counts: Record<string, number>): Record<string, unknown>[] {
+    return Object.entries(counts).map(([status, count]) => ({ Status: status, Jumlah: count }));
+  }
+
+  private countRows(section: string, counts: Record<string, number>): Record<string, unknown>[] {
+    return Object.entries(counts).map(([category, count]) => ({
+      Bagian: section,
+      Kategori: category,
+      Jumlah: count,
+      Periode: '',
+      Karyawan: '',
+      Bruto: '',
+      Potongan: '',
+      Netto: '',
+    }));
+  }
+
   protected loadPayrollTaxReport(): void {
     this.api.getPayrollTaxReport(this.leaveYear()).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (result) => this.payrollTaxReport.set(result),
@@ -885,9 +1421,82 @@ export class HrisPage implements OnInit {
     });
   }
 
+  private runHrisImport(
+    rows: SpreadsheetRecord[],
+    create: (row: SpreadsheetRecord) => import('rxjs').Observable<unknown>,
+    label: string,
+    afterComplete?: (result: { created: number; failed: number; failures: string[] }) => void,
+  ): void {
+    this.importingHrisData.set(true);
+    this.errorMessage.set('');
+    this.successMessage.set('');
+    importSpreadsheetRows(rows, create).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (result) => {
+        this.importingHrisData.set(false);
+        this.load();
+        if (result.failed) {
+          this.errorMessage.set(importSummary(label, result));
+        } else {
+          this.successMessage.set(`${result.created} ${label} berhasil diimpor.`);
+        }
+        afterComplete?.(result);
+      },
+      error: (error: unknown) => {
+        this.importingHrisData.set(false);
+        this.errorMessage.set(error instanceof Error
+          ? error.message
+          : apiErrorMessage(error, `Impor ${label} gagal.`));
+      },
+    });
+  }
+
   private fail(error: unknown, fallback: string): void {
     this.loading.set(false);
     this.saving.set(false);
     this.errorMessage.set(apiErrorMessage(error, fallback));
   }
+}
+
+function optionalText(value: unknown): string | null {
+  const text = String(value ?? '').trim();
+  return text || null;
+}
+
+function importSummary(entity: string, result: { created: number; failed: number; failures: string[] }): string {
+  const details = result.failures.length ? ` ${result.failures.join(' ')}` : '';
+  return `${result.created} ${entity} berhasil, ${result.failed} gagal.${details}`;
+}
+
+function optionalNumber(value: unknown): number | null {
+  if (value === null || value === undefined || value === '') return null;
+  const number = Number(value);
+  return Number.isFinite(number) ? number : null;
+}
+
+function positiveAmount(value: unknown, label: string): number {
+  const number = Number(value);
+  if (!Number.isFinite(number) || number <= 0) throw new Error(`${label} harus lebih besar dari 0.`);
+  return number;
+}
+
+function optionalBoolean(value: unknown): boolean | null {
+  return typeof value === 'boolean' ? value : null;
+}
+
+function nonNegativeNumber(value: unknown, label: string): number {
+  const number = Number(value);
+  if (!Number.isFinite(number) || number < 0) throw new Error(`${label} harus angka nol atau lebih.`);
+  return number;
+}
+
+function isEmploymentType(value: string): value is HrisEmployee['employmentType'] {
+  return ['permanent', 'contract', 'part_time', 'intern'].includes(value);
+}
+
+function isTaxStatus(value: string): value is HrisEmployee['taxStatus'] {
+  return ['TK0', 'TK1', 'TK2', 'TK3', 'K0', 'K1', 'K2', 'K3'].includes(value);
+}
+
+function isAttendanceStatus(value: string): value is HrisAttendance['status'] {
+  return ['present', 'late', 'absent', 'leave', 'off'].includes(value);
 }

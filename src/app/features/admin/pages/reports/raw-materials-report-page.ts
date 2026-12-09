@@ -12,6 +12,7 @@ import { REPORTS_REPOSITORY } from '../../application/reports-repository.token';
 import { RawMaterial } from '../../domain/models/raw-material.models';
 import { InventoryValuationReport } from '../../domain/models/reports.models';
 import { UiAdminShell } from '../../../../shared/ui/admin-shell/ui-admin-shell';
+import { UiButton } from '../../../../shared/ui/button/ui-button';
 import { UiPagination } from '../../../../shared/ui/pagination/ui-pagination';
 import { UiSearchField } from '../../../../shared/ui/search-field/ui-search-field';
 import { UiSortHeader } from '../../../../shared/ui/sort-header/ui-sort-header';
@@ -19,10 +20,12 @@ import { apiErrorMessage } from '../../../../shared/utils/api-error-message';
 import { formatMoney } from '../../../../shared/utils/format-money';
 import { SortDirection } from '../../../../shared/models/sort.models';
 import { sortRows, sortRowsBy } from '../../../../shared/utils/sort-rows';
+import { downloadCsv } from '../../../../shared/utils/csv-export';
+import { downloadXlsx } from '../../../../shared/utils/spreadsheet';
 
 @Component({
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [UiAdminShell, UiPagination, UiSearchField, UiSortHeader],
+  imports: [UiAdminShell, UiButton, UiPagination, UiSearchField, UiSortHeader],
   selector: 'app-raw-materials-report-page',
   styleUrl: './reports-page.scss',
   templateUrl: './raw-materials-report-page.html',
@@ -90,6 +93,33 @@ export class RawMaterialsReportPage implements OnInit {
     this.sortOrder.set(this.sortBy() === field && this.sortOrder() === 'asc' ? 'desc' : 'asc');
     this.sortBy.set(field);
     this.page.set(1);
+  }
+
+  protected exportCsv(): void {
+    downloadCsv('raw-materials-report.csv', this.exportRows());
+  }
+
+  protected async exportXlsx(): Promise<void> {
+    try {
+      await downloadXlsx('raw-materials-report.xlsx', [{
+        name: 'Bahan Baku',
+        rows: this.exportRows(),
+      }]);
+    } catch (error: unknown) {
+      this.errorMessage.set(apiErrorMessage(error, 'Ekspor Excel laporan bahan baku gagal.'));
+    }
+  }
+
+  private exportRows(): Record<string, unknown>[] {
+    return this.filteredRows().map((material) => ({
+      SKU: material.sku,
+      Bahan: material.name,
+      Kategori: material.category,
+      Stok: material.stock,
+      Satuan: material.unit,
+      'Modal / unit': material.unitCost,
+      'Nilai stok': material.stock * material.unitCost,
+    }));
   }
 
   protected logout(): void {

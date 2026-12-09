@@ -3,9 +3,13 @@ import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, OnIni
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
-import { forkJoin, Observable } from 'rxjs';
+import { firstValueFrom, forkJoin, fromEvent, map, Observable, switchMap } from 'rxjs';
 import { AuthService } from '../../../../core/auth/auth.service';
 import { InventoryApiService } from '../../../../core/data-access/inventory-api.service';
+import {
+  InventoryOfflineStoreService,
+  OfflinePurchaseReceipt,
+} from '../../../../core/data-access/inventory-offline-store.service';
 import { InventoryWorkflowApiService } from '../../../../core/data-access/inventory-workflow-api.service';
 import { PosApiService } from '../../../../core/data-access/pos-api.service';
 import { RawMaterialApiService } from '../../../../core/data-access/raw-material-api.service';
@@ -16,6 +20,7 @@ import {
   FulfillmentOrder,
   InventoryTransferOrder,
   PurchaseOrder,
+  PurchasePriceVarianceReport,
   QualityInspection,
   RecallTarget,
   SupplierReturn,
@@ -29,6 +34,10 @@ import { UiButton } from '../../../../shared/ui/button/ui-button';
 import { UiFormField } from '../../../../shared/ui/form-field/ui-form-field';
 import { UiPagination } from '../../../../shared/ui/pagination/ui-pagination';
 import { apiErrorMessage } from '../../../../shared/utils/api-error-message';
+import { SpreadsheetImport, SpreadsheetImportColumn } from '../../../../shared/ui/spreadsheet-import/spreadsheet-import';
+import { SpreadsheetRecord } from '../../../../shared/utils/spreadsheet';
+import { importSpreadsheetRows } from '../../../../shared/utils/spreadsheet-import';
+import { formatMoney } from '../../../../shared/utils/format-money';
 
 type WorkflowSection = 'purchase-orders' | 'supplier-returns' | 'cycle-count' | 'recall' | 'fulfillment' | 'quality-control' | 'transfer-orders';
 type ItemType = 'product' | 'raw-material';
@@ -43,8 +52,52 @@ const sectionTitles: Record<WorkflowSection, string> = {
   'transfer-orders': 'Transfer Antar-Gudang',
 };
 
+const purchaseOrderImportColumns: SpreadsheetImportColumn[] = [
+  { key: 'vendorName', label: 'Nama Vendor', required: true },
+  { key: 'warehouseCode', label: 'Kode Gudang', required: true },
+  { key: 'itemType', label: 'Jenis Barang', required: true },
+  { key: 'sku', label: 'SKU', required: true },
+  { key: 'quantity', label: 'Jumlah', required: true, type: 'number' },
+  { key: 'unitCost', label: 'Biaya per Unit', required: true, type: 'number' },
+  { key: 'expectedDate', label: 'Perkiraan Tanggal Tiba', type: 'date' },
+];
+
+const supplierReturnImportColumns: SpreadsheetImportColumn[] = [
+  { key: 'vendorName', label: 'Nama Vendor', required: true },
+  { key: 'itemType', label: 'Jenis Barang', required: true },
+  { key: 'sku', label: 'SKU', required: true },
+  { key: 'quantity', label: 'Jumlah', required: true, type: 'number' },
+  { key: 'reason', label: 'Alasan Retur', required: true },
+];
+
+const transferOrderImportColumns: SpreadsheetImportColumn[] = [
+  { key: 'sourceWarehouseCode', label: 'Kode Gudang Asal', required: true },
+  { key: 'sourceLocationCode', label: 'Kode Lokasi Asal', required: true },
+  { key: 'destinationWarehouseCode', label: 'Kode Gudang Tujuan', required: true },
+  { key: 'destinationLocationCode', label: 'Kode Lokasi Tujuan', required: true },
+  { key: 'itemType', label: 'Jenis Barang', required: true },
+  { key: 'sku', label: 'SKU', required: true },
+  { key: 'quantity', label: 'Jumlah', required: true, type: 'number' },
+  { key: 'serialNumbers', label: 'Nomor Seri' },
+  { key: 'notes', label: 'Catatan' },
+];
+
+const cycleCountImportColumns: SpreadsheetImportColumn[] = [
+  { key: 'warehouseCode', label: 'Kode Gudang', required: true },
+  { key: 'locationCode', label: 'Kode Lokasi', required: true },
+  { key: 'name', label: 'Nama Jadwal', required: true },
+  { key: 'frequencyDays', label: 'Frekuensi (Hari)', required: true, type: 'number' },
+  { key: 'nextDueDate', label: 'Jadwal Berikutnya', type: 'date' },
+];
+
 const today = (): string => {
   const date = new Date();
+  date.setMinutes(date.getMinutes() - date.getTimezoneOffset());
+  return date.toISOString().slice(0, 10);
+};
+const daysAgo = (days: number): string => {
+  const date = new Date();
+  date.setDate(date.getDate() - days);
   date.setMinutes(date.getMinutes() - date.getTimezoneOffset());
   return date.toISOString().slice(0, 10);
 };
@@ -60,6 +113,7 @@ const today = (): string => {
     UiButton,
     UiFormField,
     UiPagination,
+    SpreadsheetImport,
   ],
   selector: 'app-inventory-operations-page',
   styleUrl: './inventory-operations-page.scss',
@@ -71,10 +125,13 @@ export class InventoryOperationsPage implements OnInit {
   private readonly destroyRef = inject(DestroyRef);
   private readonly auth = inject(AuthService);
   private readonly workflows = inject(InventoryWorkflowApiService);
+  private readonly offlineStore = inject(InventoryOfflineStoreService);
   private readonly inventory = inject(InventoryApiService);
   private readonly productsApi = inject(PosApiService);
   private readonly rawMaterialsApi = inject(RawMaterialApiService);
   private readonly vendorsApi = inject(VendorApiService);
+  private initialized = false;
+  protected readonly formatMoney = formatMoney;
 
   protected readonly section = signal<WorkflowSection>('purchase-orders');
   protected readonly title = computed(() => sectionTitles[this.section()]);
@@ -83,6 +140,16 @@ export class InventoryOperationsPage implements OnInit {
   protected readonly total = signal(0);
   protected readonly loading = signal(false);
   protected readonly saving = signal(false);
+  protected readonly online = signal(typeof navigator === 'undefined' || navigator.onLine);
+  protected readonly pendingPurchaseReceipts = signal<OfflinePurchaseReceipt[]>([]);
+  protected readonly importingPurchaseOrders = signal(false);
+  protected readonly purchaseOrderImportColumns = purchaseOrderImportColumns;
+  protected readonly importingSupplierReturns = signal(false);
+  protected readonly supplierReturnImportColumns = supplierReturnImportColumns;
+  protected readonly importingTransferOrders = signal(false);
+  protected readonly transferOrderImportColumns = transferOrderImportColumns;
+  protected readonly importingCycleCounts = signal(false);
+  protected readonly cycleCountImportColumns = cycleCountImportColumns;
   protected readonly errorMessage = signal('');
   protected readonly successMessage = signal('');
   protected readonly vendors = signal<Vendor[]>([]);
@@ -115,6 +182,10 @@ export class InventoryOperationsPage implements OnInit {
   );
   protected readonly itemPageCount = computed(() => Math.max(1, Math.ceil(this.itemTotal() / this.itemPageSize)));
   protected readonly purchaseOrders = signal<PurchaseOrder[]>([]);
+  protected readonly priceVarianceReport = signal<PurchasePriceVarianceReport | null>(null);
+  protected readonly loadingPriceVariance = signal(false);
+  protected readonly varianceFrom = signal(daysAgo(30));
+  protected readonly varianceTo = signal(today());
   protected readonly receiptLines = signal<Record<string, {
     quantity: string;
     lotNumber: string;
@@ -122,12 +193,14 @@ export class InventoryOperationsPage implements OnInit {
     serialNumbers: string;
   }>>({});
   protected readonly landedCosts = signal<Record<string, string>>({});
+  protected readonly receiptDueDates = signal<Record<string, string>>({});
   protected readonly supplierReturns = signal<SupplierReturn[]>([]);
   protected readonly schedules = signal<CycleCountSchedule[]>([]);
   protected readonly tasks = signal<CycleCountTask[]>([]);
   protected readonly recallTargets = signal<RecallTarget[]>([]);
   protected readonly recallSearch = signal('');
   protected readonly fulfillmentOrders = signal<FulfillmentOrder[]>([]);
+  protected readonly shipmentQuantities = signal<Record<string, Record<string, string>>>({});
   protected readonly eligibleSales = signal<Array<{
     id: string;
     total: number | string;
@@ -185,25 +258,201 @@ export class InventoryOperationsPage implements OnInit {
   ];
 
   ngOnInit(): void {
-    const requestedSection = this.route.snapshot.paramMap.get('section') as WorkflowSection | null;
-    this.section.set(requestedSection && requestedSection in sectionTitles ? requestedSection : 'purchase-orders');
-    this.itemType.set(this.section() === 'purchase-orders'
-      ? this.purchaseDraft().itemType
-      : this.section() === 'supplier-returns'
-        ? this.returnDraft().itemType
-        : this.countDraft().itemType);
+    if (typeof window !== 'undefined') {
+      fromEvent(window, 'online').pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => {
+        this.online.set(true);
+        void this.syncPendingPurchaseReceipts();
+      });
+      fromEvent(window, 'offline').pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => this.online.set(false));
+    }
+    void this.loadPendingPurchaseReceipts().then(() => {
+      if (this.online()) void this.syncPendingPurchaseReceipts();
+    });
+    this.route.paramMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((params) => {
+      const requested = params.get('section');
+      const section = requested && requested in sectionTitles
+        ? requested as WorkflowSection
+        : 'purchase-orders';
+      if (section === this.section()) return;
+      this.section.set(section);
+      if (!this.initialized) return;
+      this.page.set(1);
+      this.updateItemTypeForSection(section);
+      this.loadItemOptions(this.itemType(), this.itemType() === 'product' ? this.productPage() : this.rawMaterialPage());
+      this.traceResult.set(null);
+      this.load();
+    });
+    this.updateItemTypeForSection(this.section());
     this.loadReferenceData();
     this.load();
+    this.initialized = true;
+  }
+
+  protected importSupplierReturns(rows: SpreadsheetRecord[]): void {
+    this.importingSupplierReturns.set(true);
+    this.errorMessage.set('');
+    this.successMessage.set('');
+    importSpreadsheetRows(rows, (row) => {
+      const vendorName = String(row['vendorName'] ?? '').trim();
+      const itemType = String(row['itemType'] ?? '').trim();
+      const sku = String(row['sku'] ?? '').trim();
+      const quantity = Number(row['quantity']);
+      const reason = String(row['reason'] ?? '').trim();
+      const vendor = this.vendors().find((item) =>
+        item.active && item.name.toLocaleLowerCase() === vendorName.toLocaleLowerCase(),
+      );
+      if (!vendor) throw new Error(`Vendor "${vendorName}" tidak ditemukan atau tidak aktif.`);
+      if (itemType !== 'product' && itemType !== 'raw-material') {
+        throw new Error('Jenis barang harus product atau raw-material.');
+      }
+      if (!reason) throw new Error('Alasan retur wajib diisi.');
+      if (!Number.isFinite(quantity) || quantity <= 0 ||
+        (itemType === 'product' && !Number.isSafeInteger(quantity))) {
+        throw new Error(`Jumlah retur untuk SKU ${sku} tidak valid.`);
+      }
+      return this.resolveWorkflowItem(itemType, sku).pipe(switchMap((item) => {
+        if (!item) throw new Error(`SKU "${sku}" (${itemType}) tidak ditemukan.`);
+        return this.workflows.createSupplierReturn({
+          vendorId: vendor.id,
+          reason,
+          items: [{ itemType, itemId: item.id, quantity: String(quantity) }],
+        });
+      }));
+    }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (result) => {
+        this.importingSupplierReturns.set(false);
+        this.load();
+        if (result.failed) this.errorMessage.set(importSummary('retur supplier', result));
+        else this.successMessage.set(`${result.created} klaim retur supplier berhasil dicatat.`);
+      },
+      error: (error: unknown) => {
+        this.importingSupplierReturns.set(false);
+        this.fail(error, 'Impor retur supplier gagal.');
+      },
+    });
   }
 
   protected pageCount(): number {
     return Math.max(1, Math.ceil(this.total() / this.pageSize));
   }
 
+  protected importTransferOrders(rows: SpreadsheetRecord[]): void {
+    this.importingTransferOrders.set(true);
+    this.errorMessage.set('');
+    this.successMessage.set('');
+    importSpreadsheetRows(rows, (row) => {
+      const sourceWarehouseCode = String(row['sourceWarehouseCode'] ?? '').trim();
+      const sourceLocationCode = String(row['sourceLocationCode'] ?? '').trim();
+      const destinationWarehouseCode = String(row['destinationWarehouseCode'] ?? '').trim();
+      const destinationLocationCode = String(row['destinationLocationCode'] ?? '').trim();
+      const itemType = String(row['itemType'] ?? '').trim();
+      const sku = String(row['sku'] ?? '').trim();
+      const quantity = Number(row['quantity']);
+      const sourceWarehouse = this.warehouses().find((warehouse) =>
+        warehouse.code.toLocaleLowerCase() === sourceWarehouseCode.toLocaleLowerCase(),
+      );
+      const destinationWarehouse = this.warehouses().find((warehouse) =>
+        warehouse.code.toLocaleLowerCase() === destinationWarehouseCode.toLocaleLowerCase(),
+      );
+      const source = this.locations().find((location) =>
+        location.code.toLocaleLowerCase() === sourceLocationCode.toLocaleLowerCase() &&
+        location.warehouseId === sourceWarehouse?.id,
+      );
+      const destination = this.locations().find((location) =>
+        location.code.toLocaleLowerCase() === destinationLocationCode.toLocaleLowerCase() &&
+        location.warehouseId === destinationWarehouse?.id,
+      );
+      if (!source) throw new Error(`Lokasi asal ${sourceWarehouseCode}/${sourceLocationCode} tidak ditemukan.`);
+      if (!destination) throw new Error(`Lokasi tujuan ${destinationWarehouseCode}/${destinationLocationCode} tidak ditemukan.`);
+      if (source.id === destination.id) throw new Error('Lokasi asal dan tujuan tidak boleh sama.');
+      if (itemType !== 'product' && itemType !== 'raw-material') {
+        throw new Error('Jenis barang harus product atau raw-material.');
+      }
+      if (!Number.isFinite(quantity) || quantity <= 0 ||
+        (itemType === 'product' && !Number.isSafeInteger(quantity))) {
+        throw new Error(`Jumlah transfer untuk SKU ${sku} tidak valid.`);
+      }
+
+      const serialNumbers = String(row['serialNumbers'] ?? '')
+        .split(/[,\n;]+/)
+        .map((serial) => serial.trim())
+        .filter(Boolean);
+      return this.resolveWorkflowItem(itemType, sku).pipe(switchMap((item) => {
+        if (!item) throw new Error(`SKU "${sku}" (${itemType}) tidak ditemukan.`);
+        if (item.trackingMode === 'serial_number' &&
+          (!Number.isSafeInteger(quantity) || serialNumbers.length !== quantity ||
+            new Set(serialNumbers).size !== serialNumbers.length)) {
+          throw new Error(`SKU ${sku} membutuhkan satu nomor seri unik per unit.`);
+        }
+        return this.workflows.createTransferOrder({
+          sourceLocationId: source.id,
+          destinationLocationId: destination.id,
+          notes: optionalText(row['notes']) ?? undefined,
+          items: [{
+            itemType,
+            itemId: item.id,
+            quantity: String(quantity),
+            serialNumbers,
+          }],
+        });
+      }));
+    }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (result) => {
+        this.importingTransferOrders.set(false);
+        this.load();
+        if (result.failed) this.errorMessage.set(importSummary('transfer order', result));
+        else this.successMessage.set(`${result.created} transfer order menunggu alur persetujuan.`);
+      },
+      error: (error: unknown) => {
+        this.importingTransferOrders.set(false);
+        this.fail(error, 'Impor transfer order gagal.');
+      },
+    });
+  }
+
   protected setPage(page: number): void {
     if (page < 1 || page > this.pageCount() || page === this.page()) return;
     this.page.set(page);
     this.load();
+  }
+
+  protected importCycleCountSchedules(rows: SpreadsheetRecord[]): void {
+    this.importingCycleCounts.set(true);
+    this.errorMessage.set('');
+    this.successMessage.set('');
+    importSpreadsheetRows(rows, (row) => {
+      const warehouseCode = String(row['warehouseCode'] ?? '').trim();
+      const locationCode = String(row['locationCode'] ?? '').trim();
+      const warehouse = this.warehouses().find((item) =>
+        item.code.toLocaleLowerCase() === warehouseCode.toLocaleLowerCase(),
+      );
+      const location = this.locations().find((item) =>
+        item.code.toLocaleLowerCase() === locationCode.toLocaleLowerCase() &&
+        item.warehouseId === warehouse?.id,
+      );
+      if (!location) throw new Error(`Lokasi ${warehouseCode}/${locationCode} tidak ditemukan.`);
+      const frequencyDays = Number(row['frequencyDays']);
+      if (!Number.isSafeInteger(frequencyDays) || frequencyDays < 1) {
+        throw new Error('Frekuensi cycle count harus bilangan bulat minimal 1 hari.');
+      }
+      return this.workflows.createCycleCountSchedule({
+        locationId: location.id,
+        name: String(row['name'] ?? '').trim(),
+        frequencyDays,
+        nextDueDate: optionalText(row['nextDueDate']) ?? undefined,
+      });
+    }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (result) => {
+        this.importingCycleCounts.set(false);
+        this.load();
+        if (result.failed) this.errorMessage.set(importSummary('jadwal cycle count', result));
+        else this.successMessage.set(`${result.created} jadwal cycle count berhasil dibuat.`);
+      },
+      error: (error: unknown) => {
+        this.importingCycleCounts.set(false);
+        this.fail(error, 'Impor jadwal cycle count gagal.');
+      },
+    });
   }
 
   protected setItemPage(page: number): void {
@@ -232,6 +481,14 @@ export class InventoryOperationsPage implements OnInit {
   protected setSection(section: WorkflowSection): void {
     this.page.set(1);
     this.section.set(section);
+    this.updateItemTypeForSection(section);
+    this.loadItemOptions(this.itemType(), this.itemType() === 'product' ? this.productPage() : this.rawMaterialPage());
+    this.traceResult.set(null);
+    void this.router.navigate(['/admin/inventory-operations', section]);
+    this.load();
+  }
+
+  private updateItemTypeForSection(section: WorkflowSection): void {
     const itemType = section === 'purchase-orders'
       ? this.purchaseDraft().itemType
       : section === 'supplier-returns'
@@ -240,10 +497,6 @@ export class InventoryOperationsPage implements OnInit {
           ? this.transferDraft().itemType
           : this.countDraft().itemType;
     this.itemType.set(itemType);
-    this.loadItemOptions(itemType, itemType === 'product' ? this.productPage() : this.rawMaterialPage());
-    this.traceResult.set(null);
-    void this.router.navigate(['/admin/inventory-operations', section]);
-    this.load();
   }
 
   protected updatePurchase(key: keyof ReturnType<typeof this.purchaseDraft>, value: string): void {
@@ -292,6 +545,10 @@ export class InventoryOperationsPage implements OnInit {
     this.landedCosts.update((costs) => ({ ...costs, [orderId]: value }));
   }
 
+  protected setReceiptDueDate(orderId: string, value: string): void {
+    this.receiptDueDates.update((dates) => ({ ...dates, [orderId]: value }));
+  }
+
   protected setReturnItemType(value: ItemType): void {
     this.itemType.set(value);
     this.productPage.set(1);
@@ -335,6 +592,67 @@ export class InventoryOperationsPage implements OnInit {
     }), 'Purchase order berhasil dibuat.');
   }
 
+  protected importPurchaseOrders(rows: SpreadsheetRecord[]): void {
+    this.importingPurchaseOrders.set(true);
+    this.errorMessage.set('');
+    this.successMessage.set('');
+    importSpreadsheetRows(rows, (row) => {
+      const vendorName = String(row['vendorName'] ?? '').trim();
+      const warehouseCode = String(row['warehouseCode'] ?? '').trim();
+      const itemType = String(row['itemType'] ?? '').trim();
+      const sku = String(row['sku'] ?? '').trim();
+      const quantity = Number(row['quantity']);
+      const unitCost = Number(row['unitCost']);
+      const vendor = this.vendors().find((item) =>
+        item.active && item.name.toLocaleLowerCase() === vendorName.toLocaleLowerCase(),
+      );
+      if (!vendor) throw new Error(`Vendor "${vendorName}" tidak ditemukan atau tidak aktif.`);
+      const warehouse = this.warehouses().find((item) =>
+        item.code.toLocaleLowerCase() === warehouseCode.toLocaleLowerCase(),
+      );
+      if (!warehouse) throw new Error(`Gudang dengan kode "${warehouseCode}" tidak ditemukan.`);
+      if (itemType !== 'product' && itemType !== 'raw-material') {
+        throw new Error('Jenis barang harus product atau raw-material.');
+      }
+      if (!Number.isFinite(quantity) || quantity <= 0 ||
+        (itemType === 'product' && !Number.isSafeInteger(quantity))) {
+        throw new Error(`Jumlah untuk SKU ${sku} tidak valid.`);
+      }
+      if (!Number.isFinite(unitCost) || unitCost < 0) {
+        throw new Error(`Biaya per unit untuk SKU ${sku} tidak valid.`);
+      }
+
+      return this.resolveWorkflowItem(itemType, sku).pipe(switchMap((item) => {
+        if (!item) throw new Error(`SKU "${sku}" (${itemType}) tidak ditemukan.`);
+        return this.workflows.createPurchaseOrder({
+          vendorId: vendor.id,
+          warehouseId: warehouse.id,
+          expectedDate: optionalText(row['expectedDate']) ?? undefined,
+          items: [{
+            itemType,
+            itemId: item.id,
+            orderedQuantity: String(quantity),
+            unitCost: String(unitCost),
+          }],
+        });
+      }));
+    }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (result) => {
+        this.importingPurchaseOrders.set(false);
+        this.load();
+        if (result.failed) {
+          this.errorMessage.set(importSummary('purchase order', result));
+        } else {
+          this.successMessage.set(`${result.created} purchase order draft berhasil dibuat. Periksa dan pesan PO secara terpisah.`);
+        }
+      },
+      error: (error: unknown) => {
+        this.importingPurchaseOrders.set(false);
+        this.fail(error, 'Impor purchase order gagal.');
+      },
+    });
+  }
+
   protected orderPurchaseOrder(order: PurchaseOrder): void {
     this.run(this.workflows.orderPurchaseOrder(order.id), 'Purchase order berhasil dikirim ke status dipesan.');
   }
@@ -368,6 +686,10 @@ export class InventoryOperationsPage implements OnInit {
   }
 
   protected receivePurchaseOrder(order: PurchaseOrder): void {
+    if (this.pendingPurchaseReceipts().some((receipt) => receipt.purchaseOrderId === order.id)) {
+      this.errorMessage.set('Penerimaan PO ini masih menunggu sinkronisasi; cegah penerimaan ganda sebelum status server diperbarui.');
+      return;
+    }
     const lines = order.items
       .map((line) => {
         const draft = this.receiptLines()[line.id];
@@ -413,15 +735,83 @@ export class InventoryOperationsPage implements OnInit {
         return;
       }
     }
-    this.run(this.workflows.receivePurchaseOrder(order.id, {
+    const userId = this.auth.user()?.id;
+    if (!userId) {
+      this.errorMessage.set('Sesi pengguna tidak tersedia; masuk kembali sebelum menyimpan penerimaan.');
+      return;
+    }
+    const payload = {
+      idempotencyKey: crypto.randomUUID(),
       landedCostAmount: this.landedCosts()[order.id] || '0',
+      ...(this.receiptDueDates()[order.id] ? { dueDate: this.receiptDueDates()[order.id] } : {}),
       lines: lines.map((line) => line.receipt),
-    }), 'Penerimaan PO masuk ke karantina QC dan landed cost dialokasikan berdasarkan nilai.', () => {
+    };
+    this.saving.set(true);
+    this.errorMessage.set('');
+    void this.offlineStore.enqueuePurchaseReceipt(String(userId), order.id, payload).then(async () => {
       const current = { ...this.receiptLines() };
       for (const { line } of lines) delete current[line.id];
       this.receiptLines.set(current);
       this.setLandedCost(order.id, '0');
+      this.setReceiptDueDate(order.id, '');
+      this.successMessage.set('Penerimaan PO tersimpan di antrean aman untuk sinkronisasi.');
+      await this.loadPendingPurchaseReceipts();
+      this.saving.set(false);
+      if (this.online()) await this.syncPendingPurchaseReceipts();
+    }).catch((error: unknown) => {
+      this.saving.set(false);
+      this.fail(error, 'Penerimaan PO tidak dapat disimpan ke antrean offline.');
     });
+  }
+
+  protected syncPurchaseReceipts(): void {
+    void this.syncPendingPurchaseReceipts();
+  }
+
+  protected hasPendingReceipt(purchaseOrderId: string): boolean {
+    return this.pendingPurchaseReceipts().some((receipt) => receipt.purchaseOrderId === purchaseOrderId);
+  }
+
+  private async loadPendingPurchaseReceipts(): Promise<void> {
+    const userId = this.auth.user()?.id;
+    if (!userId) {
+      this.pendingPurchaseReceipts.set([]);
+      return;
+    }
+    try {
+      this.pendingPurchaseReceipts.set(await this.offlineStore.listPurchaseReceipts(String(userId)));
+    } catch (error) {
+      this.fail(error, 'Antrean penerimaan offline tidak dapat dibaca.');
+    }
+  }
+
+  private async syncPendingPurchaseReceipts(): Promise<void> {
+    const userId = this.auth.user()?.id;
+    if (!userId || !this.online() || this.saving()) return;
+    this.saving.set(true);
+    this.errorMessage.set('');
+    let synced = 0;
+    try {
+      const queued = await this.offlineStore.listPurchaseReceipts(String(userId));
+      for (const record of queued) {
+        try {
+          await firstValueFrom(this.workflows.receivePurchaseOrder(record.purchaseOrderId, record.payload));
+          await this.offlineStore.removePurchaseReceipt(record.id);
+          synced += 1;
+        } catch (error) {
+          const message = apiErrorMessage(error, 'Sinkronisasi gagal; penerimaan tetap tersimpan dan aman untuk dicoba ulang.');
+          await this.offlineStore.updatePurchaseReceiptError(record.id, message);
+          this.errorMessage.set(message);
+          break;
+        }
+      }
+    } catch (error) {
+      this.fail(error, 'Antrean penerimaan PO tidak dapat disinkronkan.');
+    } finally {
+      this.saving.set(false);
+      await this.loadPendingPurchaseReceipts();
+      if (synced && this.online()) this.load();
+    }
   }
 
   protected createTransferOrder(): void {
@@ -652,11 +1042,11 @@ export class InventoryOperationsPage implements OnInit {
     const next: Record<FulfillmentOrder['status'], string | null> = order.fulfillmentType === 'pickup'
       ? {
           pending: 'picking', picking: 'packed', packed: 'ready', ready: 'collected',
-          shipped: null, delivered: null, collected: null, cancelled: null,
+        partially_shipped: null, shipped: null, delivered: null, collected: null, cancelled: null,
         }
       : {
           pending: 'picking', picking: 'packed', packed: 'shipped', shipped: 'delivered',
-          delivered: null, ready: null, collected: null, cancelled: null,
+        partially_shipped: null, delivered: null, ready: null, collected: null, cancelled: null,
         };
     const status = next[order.status];
     if (!status) return;
@@ -671,6 +1061,56 @@ export class InventoryOperationsPage implements OnInit {
     }), `Status fulfillment berubah menjadi ${status}.`);
   }
 
+  protected remainingFulfillmentQuantity(order: FulfillmentOrder, saleItemId: string): number {
+    const saleItem = order.sale?.items?.find((item) => item.id === saleItemId);
+    if (!saleItem) return 0;
+    const alreadyShipped = (order.shipments ?? [])
+      .filter((shipment) => shipment.status !== 'cancelled')
+      .flatMap((shipment) => shipment.items)
+      .filter((line) => line.saleItemId === saleItemId)
+      .reduce((sum, line) => sum + Number(line.quantity), 0);
+    return Math.max(0, Number(saleItem.quantity) - alreadyShipped);
+  }
+
+  protected setShipmentQuantity(orderId: string, saleItemId: string, value: string | number | null): void {
+    this.shipmentQuantities.update((quantities) => ({
+      ...quantities,
+      [orderId]: {
+        ...quantities[orderId],
+        [saleItemId]: value === null || value === '' ? '' : String(value),
+      },
+    }));
+  }
+
+  protected createShipment(order: FulfillmentOrder): void {
+    const draft = this.fulfillmentDraft();
+    const items = (order.sale?.items ?? []).flatMap((item) => {
+      if (!item.id) return [];
+      const quantity = this.shipmentQuantities()[order.id]?.[item.id] ?? '';
+      return Number(quantity) > 0 ? [{ saleItemId: item.id, quantity }] : [];
+    });
+    if (!draft.carrier.trim() || !draft.trackingNumber.trim() || !items.length) {
+      this.errorMessage.set('Isi kurir, resi, dan jumlah minimal satu barang untuk paket ini.');
+      return;
+    }
+    this.run(this.workflows.createFulfillmentShipment(order.id, {
+      carrier: draft.carrier.trim(),
+      trackingNumber: draft.trackingNumber.trim(),
+      items,
+    }), 'Paket pengiriman dicatat.', () => {
+      this.shipmentQuantities.update((quantities) => ({ ...quantities, [order.id]: {} }));
+    });
+  }
+
+  protected deliverShipment(shipmentId: string): void {
+    this.run(this.workflows.deliverFulfillmentShipment(shipmentId), 'Paket ditandai telah diterima.');
+  }
+
+  protected usesShipmentPackages(order: FulfillmentOrder): boolean {
+    return order.fulfillmentType === 'delivery' &&
+      ((order.shipments?.length ?? 0) > 0 || ['packed', 'partially_shipped'].includes(order.status));
+  }
+
   protected cancelFulfillment(order: FulfillmentOrder): void {
     this.run(this.workflows.cancelFulfillmentOrder(order.id), 'Pesanan fulfillment dibatalkan.');
   }
@@ -681,6 +1121,7 @@ export class InventoryOperationsPage implements OnInit {
       picking: 'Tandai packed',
       packed: order.fulfillmentType === 'pickup' ? 'Siap diambil' : 'Kirim',
       ready: 'Tandai diambil',
+      partially_shipped: 'Paket berikutnya',
       shipped: 'Tandai diterima',
       delivered: 'Selesai',
       collected: 'Selesai',
@@ -762,6 +1203,29 @@ export class InventoryOperationsPage implements OnInit {
     }
   }
 
+  private resolveWorkflowItem(type: ItemType, sku: string): Observable<InventoryItemOption | undefined> {
+    if (type === 'product') {
+      return this.productsApi.getProducts({ page: 1, limit: 10, search: sku }).pipe(
+        map((result) => result.data.find((item) =>
+          item.sku.toLocaleLowerCase() === sku.toLocaleLowerCase(),
+        )),
+        map((item) => item ? {
+          id: item.id, sku: item.sku, name: item.name, unit: item.unit, stock: item.stock,
+          trackingMode: item.trackingMode,
+        } : undefined),
+      );
+    }
+    return this.rawMaterialsApi.getRawMaterials({ page: 1, limit: 10, search: sku }).pipe(
+      map((result) => result.data.find((item) =>
+        item.sku.toLocaleLowerCase() === sku.toLocaleLowerCase(),
+      )),
+      map((item) => item ? {
+        id: item.id, sku: item.sku, name: item.name, unit: item.unit, stock: item.stock,
+        trackingMode: item.trackingMode,
+      } : undefined),
+    );
+  }
+
   protected load(): void {
     this.loading.set(true);
     this.errorMessage.set('');
@@ -840,6 +1304,28 @@ export class InventoryOperationsPage implements OnInit {
     });
   }
 
+  protected loadPurchasePriceVariance(): void {
+    const from = this.varianceFrom();
+    const to = this.varianceTo();
+    if (!from || !to || from > to) {
+      this.errorMessage.set('Periode laporan selisih harga tidak valid.');
+      return;
+    }
+    this.loadingPriceVariance.set(true);
+    this.workflows.getPurchasePriceVariance({ from, to, page: 1, limit: 100 })
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (report) => {
+          this.priceVarianceReport.set(report);
+          this.loadingPriceVariance.set(false);
+        },
+        error: (error: unknown) => {
+          this.loadingPriceVariance.set(false);
+          this.fail(error, 'Laporan selisih harga pembelian gagal dimuat.');
+        },
+      });
+  }
+
   private run<T>(request: Observable<T>, success: string, afterSuccess?: () => void): void {
     this.saving.set(true);
     this.errorMessage.set('');
@@ -864,4 +1350,14 @@ export class InventoryOperationsPage implements OnInit {
     this.loading.set(false);
     this.saving.set(false);
   }
+}
+
+function optionalText(value: unknown): string | null {
+  const text = String(value ?? '').trim();
+  return text || null;
+}
+
+function importSummary(entity: string, result: { created: number; failed: number; failures: string[] }): string {
+  const details = result.failures.length ? ` ${result.failures.join(' ')}` : '';
+  return `${result.created} ${entity} berhasil, ${result.failed} gagal.${details}`;
 }

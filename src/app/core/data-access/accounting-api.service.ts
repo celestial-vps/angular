@@ -9,7 +9,11 @@ import {
   AccountingJournalRequest,
   AccountingOpenItem,
   AccountingOpenItemKind,
+  AccountingReceivableAging,
+  AccountingReceivableFollowUp,
   AccountingPeriod,
+  AccountingCashFlowForecast,
+  AccountingFinancialScenario,
   AccountingReport,
   AccountingReportType,
   AccountingParty,
@@ -56,14 +60,14 @@ export class AccountingApiService implements AccountingRepository {
 
   createCashTransaction(input: {
     entryDate: string; description: string; direction: 'receipt' | 'payment';
-    counterpartAccountId: string; amount: string; paymentMethod: 'cash' | 'bank_transfer' | 'card';
+    counterpartAccountId: string; amount: string; paymentMethod: 'cash' | 'bank_transfer' | 'card' | 'qris' | 'edc';
   }): Observable<AccountingJournal> {
     return this.http.post<AccountingJournal>(`${this.baseUrl}/cash-transactions`, input);
   }
 
   createExpense(input: {
     entryDate: string; description: string; accountId?: string;
-    amount: string; paymentMethod: 'cash' | 'bank_transfer' | 'card';
+    amount: string; paymentMethod: 'cash' | 'bank_transfer' | 'card' | 'qris' | 'edc';
   }): Observable<AccountingJournal> {
     return this.http.post<AccountingJournal>(`${this.baseUrl}/expenses`, input);
   }
@@ -76,6 +80,19 @@ export class AccountingApiService implements AccountingRepository {
     return this.http.get<AccountingOpenItem[]>(`${this.baseUrl}/open-items/${kind}`);
   }
 
+  getReceivablesAging(asOf?: string): Observable<AccountingReceivableAging> {
+    const params = asOf ? new HttpParams().set('asOf', asOf) : undefined;
+    return this.http.get<AccountingReceivableAging>(`${this.baseUrl}/receivables/aging`, { params });
+  }
+
+  recordReceivableFollowUp(id: string, input: {
+    contactMethod: AccountingReceivableFollowUp['contactMethod'];
+    note: string;
+    nextFollowUpAt: string | null;
+  }): Observable<AccountingReceivableFollowUp> {
+    return this.http.post<AccountingReceivableFollowUp>(`${this.baseUrl}/open-items/${id}/follow-ups`, input);
+  }
+
   createReceivable(input: {
     customerId: string; reference: string; description: string; issueDate: string;
     dueDate: string | null; total: string; taxAmount: string;
@@ -84,7 +101,7 @@ export class AccountingApiService implements AccountingRepository {
   }
 
   settleOpenItem(id: string, input: {
-    paidAt: string; amount: string; paymentMethod: 'cash' | 'bank_transfer' | 'card';
+    paidAt: string; amount: string; paymentMethod: 'cash' | 'bank_transfer' | 'card' | 'qris' | 'edc';
   }): Observable<{ id: string; settledAmount: string; outstandingAmount: string; status: 'open' | 'partial' | 'paid' }> {
     return this.http.post<{ id: string; settledAmount: string; outstandingAmount: string; status: 'open' | 'partial' | 'paid' }>(
       `${this.baseUrl}/open-items/${id}/payments`,
@@ -97,7 +114,7 @@ export class AccountingApiService implements AccountingRepository {
   }
 
   capitalizeAsset(id: string, input: {
-    entryDate: string; paymentMethod: 'cash' | 'bank_transfer' | 'card';
+    entryDate: string; paymentMethod: 'cash' | 'bank_transfer' | 'card' | 'qris' | 'edc';
   }): Observable<AccountingJournal> {
     return this.http.post<AccountingJournal>(`${this.baseUrl}/assets/${id}/acquisitions`, input);
   }
@@ -126,6 +143,29 @@ export class AccountingApiService implements AccountingRepository {
 
   closePeriod(input: { startDate: string; endDate: string }): Observable<AccountingPeriod> {
     return this.http.post<AccountingPeriod>(`${this.baseUrl}/periods/close`, input);
+  }
+
+  reopenPeriod(id: string, reason: string): Observable<AccountingPeriod> {
+    return this.http.post<AccountingPeriod>(`${this.baseUrl}/periods/${id}/reopen`, { reason });
+  }
+
+  getCashFlowForecast(input: { asOf: string; horizonDays: number }): Observable<AccountingCashFlowForecast> {
+    return this.http.get<AccountingCashFlowForecast>(`${this.baseUrl}/cash-flow/forecast`, {
+      params: new HttpParams().set('asOf', input.asOf).set('horizonDays', input.horizonDays),
+    });
+  }
+
+  simulateFinancialScenario(input: {
+    asOf: string; horizonDays: number; salesChangePercent: number;
+    priceChangePercent: number; expenseChangePercent: number;
+  }): Observable<AccountingFinancialScenario> {
+    const params = new HttpParams()
+      .set('asOf', input.asOf)
+      .set('horizonDays', input.horizonDays)
+      .set('salesChangePercent', input.salesChangePercent)
+      .set('priceChangePercent', input.priceChangePercent)
+      .set('expenseChangePercent', input.expenseChangePercent);
+    return this.http.get<AccountingFinancialScenario>(`${this.baseUrl}/financial-scenarios`, { params });
   }
 
   getReport(type: AccountingReportType, from: string, to: string): Observable<AccountingReport> {

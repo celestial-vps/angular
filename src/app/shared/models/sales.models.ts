@@ -1,15 +1,33 @@
 export interface SaleItem {
+  id?: string;
   productId: string | null;
   name: string;
   sku: string;
+  warrantyDays?: number;
   unitPrice: number | string;
   quantity: number;
   lineTotal: number | string;
 }
 
+export interface SaleReturnSummary {
+  id: string;
+  saleId: string;
+  reason: string;
+  refundAmount: number | string;
+  refundPaymentMethod?: string;
+  storeCreditRefundAmount?: number | string;
+  createdAt: string;
+  lines: Array<{
+    id: string;
+    productName?: string;
+    sku?: string;
+    quantity: number;
+  }>;
+}
+
 export interface Sale {
   id: string;
-  status: 'waiting' | 'done' | 'failed';
+  status: 'waiting' | 'done' | 'failed' | 'voided';
   paymentUrl?: string | null;
   subtotal: number | string;
   discountAmount: number | string;
@@ -17,13 +35,23 @@ export interface Sale {
   total: number | string;
   amountPaid: number | string;
   changeDue: number | string;
-  paymentMethod?: 'cash' | 'bank_transfer' | 'card';
+  paymentMethod?: 'cash' | 'bank_transfer' | 'card' | 'qris' | 'edc' | 'gift_card' | 'store_credit' | 'on_account';
+  giftCardAmount?: number | string;
+  storeCreditAmount?: number | string;
   paymentReference?: string | null;
+  failureReason?: string | null;
   cashierShiftId?: string | null;
   channel?: 'in_store' | 'online' | 'phone' | 'marketplace';
   fulfillmentType?: 'counter' | 'pickup' | 'delivery';
+  fulfillmentDetails?: {
+    recipientName?: string | null;
+    deliveryAddress?: string | null;
+    pickupLocation?: string | null;
+    notes?: string | null;
+  } | null;
   items: SaleItem[];
   createdAt: string;
+  updatedAt?: string;
 }
 
 export interface CheckoutRequest {
@@ -31,8 +59,10 @@ export interface CheckoutRequest {
   warehouseId?: string;
   discount: { type: 'amount' | 'percent'; value: string };
   taxRate: string;
-  amountPaid: string;
-  paymentMethod?: 'cash' | 'bank_transfer' | 'card';
+  amountPaid?: string;
+  paymentMethod?: 'cash' | 'bank_transfer' | 'card' | 'qris' | 'edc' | 'gift_card' | 'store_credit' | 'on_account';
+  giftCardCode?: string;
+  storeCreditAmount?: string;
   customerId?: string;
   cashierShiftId?: string;
   couponCode?: string;

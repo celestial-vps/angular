@@ -5,10 +5,13 @@ export interface Product {
   barcode?: string | null;
   category: string;
   categoryId?: string | null;
+  parentProductId?: string | null;
+  variantAttributes?: Record<string, string>;
   vendorId?: string | null;
   vendorName?: string | null;
   brand?: string | null;
   description?: string | null;
+  warrantyDays?: number;
   salePrice: number;
   costPrice?: number;
   stock: number;
@@ -25,9 +28,12 @@ export interface ProductRequest {
   category: string;
   barcode?: string | null;
   categoryId?: string | null;
+  parentProductId?: string | null;
+  variantAttributes?: Record<string, string>;
   vendorId?: string | null;
   brand?: string | null;
   description?: string | null;
+  warrantyDays?: number;
   salePrice: number;
   costPrice: number;
   stock: number;

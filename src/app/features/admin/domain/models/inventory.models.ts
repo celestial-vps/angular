@@ -11,6 +11,8 @@ export interface InventoryWarehouse {
   id: string;
   code: string;
   name: string;
+  branchId?: string;
+  branch?: { id: string; code: string; name: string; active?: boolean };
   active: boolean;
   isPosDefault: boolean;
   locations: InventoryLocation[];
@@ -116,6 +118,22 @@ export interface InventoryStocktake {
     rawMaterialId: string | null;
     expectedQuantity: string;
     countedQuantity: string;
+  }>;
+}
+
+export interface InventoryStocktakeSubmission {
+  idempotencyKey?: string;
+  locationId: string;
+  cycleCountTaskId?: string;
+  countDate: string;
+  notes?: string;
+  lines: Array<{
+    itemType: 'product' | 'raw-material';
+    itemId: string;
+    countedQuantity: number;
+    serialNumbers?: string[];
+    lotNumber?: string;
+    expiryDate?: string;
   }>;
 }
 

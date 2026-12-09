@@ -43,6 +43,10 @@
     @if (loading()) {
       <div class="admin-empty">Memuat laporan...</div>
     } @else if (report(); as result) {
+      <div class="report-export-actions">
+        <app-button buttonClass="admin-secondary-button" (click)="exportCsv()">Ekspor CSV</app-button>
+        <app-button buttonClass="admin-secondary-button" (click)="exportXlsx()">Ekspor Excel</app-button>
+      </div>
       <div class="report-summary report-summary-financial">
         <div>
           <small>PENDAPATAN</small><strong>{{ formatMoney(result.revenue) }}</strong>

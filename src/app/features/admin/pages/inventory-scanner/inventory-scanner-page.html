@@ -9,6 +9,9 @@
   (dismissSuccess)="dismissSuccess()"
 >
   <section class="admin-section inventory-scanner-page">
+    <div class="scanner-connectivity" role="status" aria-live="polite">
+      {{ online() ? 'Terhubung' : 'Offline — scan terakhir yang tersimpan di perangkat tetap dapat digunakan' }}
+    </div>
     <div class="scanner-toolbar">
       <app-form-field label="Gudang" forId="scanWarehouse" [required]="true">
         <select id="scanWarehouse" [ngModel]="selectedWarehouseId()" (ngModelChange)="setWarehouse($event)">
@@ -44,6 +47,7 @@
     @if (scannedItem(); as item) {
       <article class="scan-result">
         <div>
+          @if (scanWasOffline()) { <small>Data barang dari cache perangkat; saldo stok mungkin sudah berubah.</small> }
           <strong>{{ item.name }}</strong>
           <span>{{ item.sku }} · {{ item.barcode || 'tanpa barcode' }} · {{ item.trackingMode }}</span>
           <small>
@@ -70,6 +74,22 @@
     }
 
     <div class="scan-counts">
+      @if (pendingStocktakes().length) {
+        <section class="offline-stocktake-queue" aria-live="polite">
+          <div>
+            <h2>Antrean sinkronisasi ({{ pendingStocktakes().length }})</h2>
+            <p>Data tetap tersimpan di perangkat sampai server mengonfirmasi penerimaan.</p>
+          </div>
+          <app-button
+            buttonClass="admin-secondary-button"
+            [disabled]="saving() || !online()"
+            (click)="syncStocktakes()"
+          >{{ saving() ? 'Menyinkronkan...' : 'Sinkronkan sekarang' }}</app-button>
+          @for (record of pendingStocktakes(); track record.id) {
+            @if (record.error) { <small class="queue-error">{{ record.createdAt | date: 'short' }} · {{ record.error }}</small> }
+          }
+        </section>
+      }
       <div class="scan-counts-heading">
         <div><h2>Hasil hitung fisik</h2><p>{{ countLines().length }} jenis barang</p></div>
         <app-button buttonClass="admin-primary-button" [disabled]="saving() || !countLines().length" (click)="postStocktake()">

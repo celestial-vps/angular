@@ -1,0 +1,128 @@
+.notification-page {
+  min-height: 100vh;
+  background: #f5f7fb;
+  color: #172033;
+}
+
+.notification-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 1rem clamp(1rem, 5vw, 4rem);
+  background: #fff;
+  border-bottom: 1px solid #e1e6ef;
+}
+
+.notification-header a {
+  color: inherit;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.notification-header a:first-child span {
+  color: #2563eb;
+}
+
+.notification-content {
+  width: min(900px, calc(100% - 2rem));
+  margin: 2rem auto;
+}
+
+.notification-heading,
+.notification-card,
+.notification-actions {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+}
+
+.notification-heading h1 {
+  margin: 0.25rem 0;
+  font-size: clamp(1.7rem, 5vw, 2.4rem);
+}
+
+.notification-heading p,
+.notification-copy p {
+  color: #5d687b;
+}
+
+.notification-eyebrow,
+.notification-type {
+  color: #2459b5;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.notification-actions button,
+.notification-card button {
+  border: 1px solid #c8d2e2;
+  border-radius: 0.5rem;
+  padding: 0.55rem 0.8rem;
+  background: #fff;
+  color: #20304c;
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.notification-list {
+  display: grid;
+  gap: 0.75rem;
+  margin-top: 1.5rem;
+}
+
+.notification-card {
+  align-items: flex-start;
+  padding: 1rem;
+  border: 1px solid #e0e6f0;
+  border-radius: 0.75rem;
+  background: #fff;
+}
+
+.notification-unread {
+  border-left: 4px solid #2563eb;
+}
+
+.notification-copy {
+  flex: 1;
+}
+
+.notification-copy h2 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.notification-copy p {
+  margin: 0.4rem 0;
+}
+
+.notification-copy time {
+  color: #728096;
+  font-size: 0.8rem;
+}
+
+.notification-empty,
+.notification-error {
+  margin-top: 1.5rem;
+  padding: 1rem;
+  border-radius: 0.75rem;
+  background: #fff;
+}
+
+.notification-error {
+  color: #a32121;
+}
+
+@media (max-width: 600px) {
+  .notification-heading,
+  .notification-card {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+}

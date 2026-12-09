@@ -12,6 +12,9 @@ export interface Customer {
   longitude?: number | null;
   loyaltyPoints?: number;
   membershipTier?: 'standard' | 'silver' | 'gold' | 'platinum';
+  storeCreditBalance?: number | string;
+  creditLimit?: number | string | null;
+  creditTermDays?: number;
   imageId?: string | null;
   imageUrl?: string | null;
   salesmanId: string;

@@ -1,10 +1,13 @@
-import { DecimalPipe } from '@angular/common';
+import { DatePipe, DecimalPipe } from '@angular/common';
 import { ChangeDetectionStrategy, Component, DestroyRef, OnInit, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
+import { HttpErrorResponse } from '@angular/common/http';
+import { fromEvent, firstValueFrom } from 'rxjs';
 import { AuthService } from '../../../../core/auth/auth.service';
 import { InventoryApiService } from '../../../../core/data-access/inventory-api.service';
+import { InventoryOfflineStoreService, OfflineStocktake } from '../../../../core/data-access/inventory-offline-store.service';
 import { InventoryScanResult, InventoryWarehouse } from '../../domain/models/inventory.models';
 import { UiAdminShell } from '../../../../shared/ui/admin-shell/ui-admin-shell';
 import { UiButton } from '../../../../shared/ui/button/ui-button';
@@ -31,7 +34,7 @@ const today = (): string => {
 
 @Component({
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [DecimalPipe, FormsModule, UiAdminShell, UiButton, UiFormField],
+  imports: [DatePipe, DecimalPipe, FormsModule, UiAdminShell, UiButton, UiFormField],
   selector: 'app-inventory-scanner-page',
   styleUrl: './inventory-scanner-page.scss',
   templateUrl: './inventory-scanner-page.html',
@@ -40,6 +43,7 @@ export class InventoryScannerPage implements OnInit {
   private readonly api = inject(InventoryApiService);
   private readonly destroyRef = inject(DestroyRef);
   private readonly auth = inject(AuthService);
+  private readonly offlineStore = inject(InventoryOfflineStoreService);
   private readonly router = inject(Router);
 
   protected readonly warehouses = signal<InventoryWarehouse[]>([]);
@@ -51,8 +55,11 @@ export class InventoryScannerPage implements OnInit {
   protected readonly expiryDate = signal('');
   protected readonly scannedItem = signal<InventoryScanResult | null>(null);
   protected readonly countLines = signal<CountLine[]>([]);
+  protected readonly pendingStocktakes = signal<OfflineStocktake[]>([]);
   protected readonly loading = signal(false);
   protected readonly saving = signal(false);
+  protected readonly online = signal(typeof navigator === 'undefined' || navigator.onLine);
+  protected readonly scanWasOffline = signal(false);
   protected readonly errorMessage = signal('');
   protected readonly successMessage = signal('');
 
@@ -64,6 +71,16 @@ export class InventoryScannerPage implements OnInit {
   };
 
   ngOnInit(): void {
+    if (typeof window !== 'undefined') {
+      fromEvent(window, 'online').pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => {
+        this.online.set(true);
+        void this.syncPendingStocktakes();
+      });
+      fromEvent(window, 'offline').pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => this.online.set(false));
+    }
+    void this.loadPendingStocktakes().then(() => {
+      if (this.online()) void this.syncPendingStocktakes();
+    });
     this.api.getWarehouses().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (warehouses) => {
         this.warehouses.set(warehouses);
@@ -97,12 +114,16 @@ export class InventoryScannerPage implements OnInit {
       .subscribe({
         next: (item) => {
           this.scannedItem.set(item);
+          this.scanWasOffline.set(false);
           this.loading.set(false);
+          const userId = this.auth.user()?.id;
+          if (userId) {
+            void this.offlineStore.cacheScan(String(userId), this.selectedWarehouseId(), code, item).catch((error: unknown) =>
+              this.fail(error, 'Barang ditemukan, tetapi cache scan offline gagal disimpan.'),
+            );
+          }
         },
-        error: (error: unknown) => {
-          this.loading.set(false);
-          this.fail(error, 'Barcode atau SKU tidak ditemukan.');
-        },
+        error: (error: unknown) => void this.useCachedScan(code, error),
       });
   }
 
@@ -156,6 +177,7 @@ export class InventoryScannerPage implements OnInit {
     });
     this.errorMessage.set('');
     this.scannedItem.set(null);
+    this.scanWasOffline.set(false);
     this.code.set('');
     this.serialNumber.set('');
     this.lotNumber.set('');
@@ -173,7 +195,14 @@ export class InventoryScannerPage implements OnInit {
     }
     this.saving.set(true);
     this.errorMessage.set('');
-    this.api.createStocktake({
+    const userId = this.auth.user()?.id;
+    if (!userId) {
+      this.saving.set(false);
+      this.errorMessage.set('Sesi pengguna tidak tersedia; masuk kembali sebelum menyimpan hasil hitung.');
+      return;
+    }
+    const payload = {
+      idempotencyKey: crypto.randomUUID(),
       locationId: this.selectedLocationId(),
       countDate: today(),
       notes: 'Stock opname menggunakan scanner barcode',
@@ -184,17 +213,85 @@ export class InventoryScannerPage implements OnInit {
         ...(line.serialNumbers.length ? { serialNumbers: line.serialNumbers } : {}),
         ...(line.lotNumber ? { lotNumber: line.lotNumber, expiryDate: line.expiryDate } : {}),
       })),
-    }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: () => {
-        this.saving.set(false);
-        this.countLines.set([]);
-        this.successMessage.set('Hasil scan tersimpan sebagai stock opname draft. Posting tetap memerlukan persetujuan.');
-      },
-      error: (error: unknown) => {
-        this.saving.set(false);
-        this.fail(error, 'Stock opname dari hasil scan gagal dibuat.');
-      },
+    };
+    void this.offlineStore.enqueueStocktake(String(userId), payload).then(async () => {
+      this.countLines.set([]);
+      this.successMessage.set('Hasil hitung disimpan di antrean aman untuk sinkronisasi.');
+      await this.loadPendingStocktakes();
+      this.saving.set(false);
+      if (this.online()) await this.syncPendingStocktakes();
+    }).catch((error: unknown) => {
+      this.saving.set(false);
+      this.fail(error, 'Hasil hitung tidak dapat disimpan ke antrean offline.');
     });
+  }
+
+  protected syncStocktakes(): void {
+    void this.syncPendingStocktakes();
+  }
+
+  private async loadPendingStocktakes(): Promise<void> {
+    const userId = this.auth.user()?.id;
+    if (!userId) {
+      this.pendingStocktakes.set([]);
+      return;
+    }
+    try {
+      this.pendingStocktakes.set(await this.offlineStore.listStocktakes(String(userId)));
+    } catch (error) {
+      this.fail(error, 'Antrean stock opname offline tidak dapat dibaca.');
+    }
+  }
+
+  private async syncPendingStocktakes(): Promise<void> {
+    const userId = this.auth.user()?.id;
+    if (!userId || !this.online() || this.saving()) return;
+    this.saving.set(true);
+    this.errorMessage.set('');
+    try {
+      const queued = await this.offlineStore.listStocktakes(String(userId));
+      for (const record of queued) {
+        try {
+          await firstValueFrom(this.api.createStocktake(record.payload));
+          await this.offlineStore.removeStocktake(record.id);
+        } catch (error) {
+          const message = apiErrorMessage(error, 'Sinkronisasi gagal; data tetap tersimpan dan aman untuk dicoba ulang.');
+          await this.offlineStore.updateStocktakeError(record.id, message);
+          this.errorMessage.set(message);
+          break;
+        }
+      }
+    } catch (error) {
+      this.fail(error, 'Antrean stock opname tidak dapat disinkronkan.');
+    } finally {
+      this.saving.set(false);
+      await this.loadPendingStocktakes();
+    }
+  }
+
+  private async useCachedScan(code: string, error: unknown): Promise<void> {
+    this.loading.set(false);
+    if (error instanceof HttpErrorResponse && error.status !== 0) {
+      this.fail(error, 'Barcode atau SKU tidak ditemukan.');
+      return;
+    }
+    const userId = this.auth.user()?.id;
+    if (!userId) {
+      this.fail(error, 'Barcode atau SKU tidak ditemukan.');
+      return;
+    }
+    try {
+      const cached = await this.offlineStore.getCachedScan(String(userId), this.selectedWarehouseId(), code);
+      if (!cached) {
+        this.fail(error, 'Barcode atau SKU tidak ditemukan, dan belum tersedia di cache offline.');
+        return;
+      }
+      this.scannedItem.set(cached);
+      this.scanWasOffline.set(true);
+      this.errorMessage.set('');
+    } catch (cacheError) {
+      this.fail(cacheError, 'Data scan offline tidak dapat dibaca.');
+    }
   }
 
   protected logout(): void {

@@ -12,6 +12,7 @@ import { REPORTS_REPOSITORY } from '../../application/reports-repository.token';
 import { Equipment } from '../../domain/models/equipment.models';
 import { InventoryValuationReport } from '../../domain/models/reports.models';
 import { UiAdminShell } from '../../../../shared/ui/admin-shell/ui-admin-shell';
+import { UiButton } from '../../../../shared/ui/button/ui-button';
 import { UiPagination } from '../../../../shared/ui/pagination/ui-pagination';
 import { UiSearchField } from '../../../../shared/ui/search-field/ui-search-field';
 import { UiSortHeader } from '../../../../shared/ui/sort-header/ui-sort-header';
@@ -19,10 +20,12 @@ import { apiErrorMessage } from '../../../../shared/utils/api-error-message';
 import { formatMoney } from '../../../../shared/utils/format-money';
 import { SortDirection } from '../../../../shared/models/sort.models';
 import { sortRows } from '../../../../shared/utils/sort-rows';
+import { downloadCsv } from '../../../../shared/utils/csv-export';
+import { downloadXlsx } from '../../../../shared/utils/spreadsheet';
 
 @Component({
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [UiAdminShell, UiPagination, UiSearchField, UiSortHeader],
+  imports: [UiAdminShell, UiButton, UiPagination, UiSearchField, UiSortHeader],
   selector: 'app-equipment-report-page',
   styleUrl: './reports-page.scss',
   templateUrl: './equipment-report-page.html',
@@ -86,6 +89,34 @@ export class EquipmentReportPage implements OnInit {
     this.sortOrder.set(this.sortBy() === field && this.sortOrder() === 'asc' ? 'desc' : 'asc');
     this.sortBy.set(field);
     this.page.set(1);
+  }
+
+  protected exportCsv(): void {
+    downloadCsv('equipment-report.csv', this.exportRows());
+  }
+
+  protected async exportXlsx(): Promise<void> {
+    try {
+      await downloadXlsx('equipment-report.xlsx', [{
+        name: 'Peralatan',
+        rows: this.exportRows(),
+      }]);
+    } catch (error: unknown) {
+      this.errorMessage.set(apiErrorMessage(error, 'Ekspor Excel laporan peralatan gagal.'));
+    }
+  }
+
+  private exportRows(): Record<string, unknown>[] {
+    return this.filteredRows().map((item) => ({
+      Nama: item.name,
+      Kategori: item.category,
+      'Nomor seri': item.serialNumber ?? '',
+      'Tag aset': item.assetTag ?? '',
+      Status: item.status,
+      'Tanggal pembelian': item.purchaseDate ?? '',
+      'Nilai perolehan': item.purchaseCost,
+      Lokasi: item.location ?? '',
+    }));
   }
 
   protected logout(): void {

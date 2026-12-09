@@ -35,7 +35,7 @@ import { UiButtonDirective } from '../../../../shared/ui/button/ui-button.direct
 import { UiSpinner } from '../../../../shared/ui/spinner/ui-spinner';
 import { apiErrorMessage } from '../../../../shared/utils/api-error-message';
 import { formatMoney } from '../../../../shared/utils/format-money';
-import { CashierShift, PosBusinessPolicy, PosPriceRule, PosPromotion } from '../../../../shared/models/pos-operations.models';
+import { CashierShift, PosBusinessPolicy, PosGiftCard, PosPriceRule, PosPromotion } from '../../../../shared/models/pos-operations.models';
 
 @Component({
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -72,13 +72,14 @@ export class CashierPage implements OnInit {
   }>();
   private readonly priceQuoteRequests = new Subject<{
     productIds: string[];
+    customerId?: string;
     warehouseId?: string;
     channel: PosPriceRule['channel'];
   }>();
   private productObserver: IntersectionObserver | null = null;
   private readonly syncingOfflineIds = new Set<string>();
   protected readonly canCreateSales = computed(() =>
-    ['admin', 'cashier', 'salesman'].includes(this.auth.user()?.role ?? ''),
+    ['admin', 'cashier', 'kasir', 'salesman'].includes(this.auth.user()?.role ?? ''),
   );
 
   protected readonly products = signal<Product[]>([]);
@@ -91,6 +92,10 @@ export class CashierPage implements OnInit {
   protected readonly loyaltyPolicy = signal<PosBusinessPolicy | null>(null);
   protected readonly openingFloat = signal<number | null>(null);
   protected readonly countedCash = signal<number | null>(null);
+  protected readonly validOpeningFloat = computed(() => {
+    const openingFloat = this.openingFloat();
+    return openingFloat !== null && Number.isFinite(openingFloat) && openingFloat >= 0;
+  });
   protected readonly activePromotions = signal<PosPromotion[]>([]);
   protected readonly couponCode = signal('');
   protected readonly loyaltyPointsToRedeem = signal(0);
@@ -109,12 +114,18 @@ export class CashierPage implements OnInit {
   protected readonly productPageSize = 30;
   protected readonly cart = signal<CartLine[]>([]);
   protected readonly currentPrices = signal<Record<string, number>>({});
+  protected readonly minimumQuantities = signal<Record<string, number>>({});
   protected readonly priceQuoteLoading = signal(false);
   protected readonly priceQuoteLoaded = signal(true);
   protected readonly searchTerm = signal('');
   protected readonly selectedCategory = signal('Semua');
   protected readonly paymentAmount = signal<number | null>(null);
-  protected readonly paymentMethod = signal<'cash' | 'bank_transfer' | 'card'>('cash');
+  protected readonly paymentMethod = signal<'cash' | 'bank_transfer' | 'card' | 'qris' | 'edc' | 'gift_card' | 'store_credit' | 'on_account'>('cash');
+  protected readonly paymentConfirmed = signal(false);
+  protected readonly giftCardCode = signal('');
+  protected readonly giftCard = signal<PosGiftCard | null>(null);
+  protected readonly giftCardLoading = signal(false);
+  protected readonly storeCreditAmount = signal<number | null>(null);
   protected readonly discountAmount = signal<number | null>(null);
   protected readonly taxRate = signal(0);
   protected readonly taxRateLoaded = signal(false);
@@ -125,6 +136,10 @@ export class CashierPage implements OnInit {
   protected readonly submitting = signal(false);
   protected readonly errorMessage = signal('');
   protected readonly successSale = signal<Sale | null>(null);
+  protected readonly voidReasonDraft = signal('');
+  protected readonly voidRequestSaving = signal(false);
+  protected readonly voidRequestSubmitted = signal(false);
+  protected readonly voidRequestMessage = signal('');
   protected readonly dailyReport = signal<{ transactions: number; grossTotal: number } | null>(
     null,
   );
@@ -167,43 +182,132 @@ export class CashierPage implements OnInit {
   protected readonly subtotal = computed(() =>
     this.cart().reduce((sum, line) => sum + this.unitPrice(line.product) * line.quantity, 0),
   );
-  protected readonly offerDiscount = computed(() => this.cart().reduce((sum, line) => {
-    const offers = this.activePromotions().filter((promotion) =>
-      promotion.active && promotion.promotionType === 'fixed_price' &&
-      promotion.productId === line.product.id && Date.now() >= Date.parse(promotion.startsAt) &&
-      Date.now() < Date.parse(promotion.endsAt) &&
-      (!promotion.maxRedemptions || promotion.redemptionCount < promotion.maxRedemptions));
-    const offer = offers.sort((a, b) => Number(a.value) - Number(b.value))[0];
-    return offer ? sum + Math.max(0, this.unitPrice(line.product) - Number(offer.value)) * line.quantity : sum;
-  }, 0));
-  protected readonly couponDiscount = computed(() => {
+  protected readonly couponPromotion = computed(() => {
     const code = this.couponCode().trim().toUpperCase();
-    const coupon = this.activePromotions().find((promotion) =>
-      promotion.code === code && promotion.active && promotion.promotionType !== 'fixed_price' &&
+    return this.activePromotions().find((promotion) =>
+      promotion.code === code && promotion.active &&
+      ['percent', 'amount'].includes(promotion.promotionType) &&
       Date.now() >= Date.parse(promotion.startsAt) && Date.now() < Date.parse(promotion.endsAt) &&
       (!promotion.maxRedemptions || promotion.redemptionCount < promotion.maxRedemptions));
+  });
+  protected readonly eligibleFixedPricePromotions = computed(() => {
+    const now = Date.now();
+    const cartProductIds = new Set(this.cart().map((line) => line.product.id));
+    return this.activePromotions().filter((promotion) =>
+      promotion.active && promotion.promotionType === 'fixed_price' &&
+      promotion.productId !== null && cartProductIds.has(promotion.productId) &&
+      now >= Date.parse(promotion.startsAt) && now < Date.parse(promotion.endsAt) &&
+      (!promotion.maxRedemptions || promotion.redemptionCount < promotion.maxRedemptions));
+  });
+  protected readonly eligibleBundlePromotions = computed(() => {
+    const now = Date.now();
+    const quantities = new Map(this.cart().map((line) => [line.product.id, line.quantity]));
+    return this.activePromotions().filter((promotion) =>
+      promotion.active && promotion.promotionType === 'bundle_amount' &&
+      Boolean(promotion.bundleItems?.length) &&
+      promotion.bundleItems!.every((item) => (quantities.get(item.productId) ?? 0) >= item.quantity) &&
+      now >= Date.parse(promotion.startsAt) && now < Date.parse(promotion.endsAt) &&
+      (!promotion.maxRedemptions || promotion.redemptionCount < promotion.maxRedemptions));
+  });
+  protected readonly promotionSelection = computed(() => {
+    const coupon = this.couponPromotion() ?? null;
+    const eligible = this.eligibleFixedPricePromotions();
+    const savings = (promotion: PosPromotion): number => {
+      const line = this.cart().find((candidate) => candidate.product.id === promotion.productId);
+      return line
+        ? Math.max(0, this.unitPrice(line.product) - Number(promotion.value)) * line.quantity
+        : 0;
+    };
+    const bestByProduct = new Map<string, PosPromotion>();
+    for (const promotion of eligible.filter((candidate) => candidate.stackable)) {
+      const productId = promotion.productId;
+      if (!productId) continue;
+      const current = bestByProduct.get(productId);
+      if (!current || savings(promotion) > savings(current) ||
+          (savings(promotion) === savings(current) && promotion.id.localeCompare(current.id) < 0)) {
+        bestByProduct.set(productId, promotion);
+      }
+    }
+    const compatibleOffers = [...bestByProduct.values()];
+    const offerSavings = compatibleOffers.reduce((sum, promotion) => sum + savings(promotion), 0);
+    const bundleSavings = (promotion: PosPromotion): number => {
+      const bundleItems = promotion.bundleItems ?? [];
+      const quantities = new Map(this.cart().map((line) => [line.product.id, line.quantity]));
+      const sets = Math.min(...bundleItems.map((item) =>
+        Math.floor((quantities.get(item.productId) ?? 0) / item.quantity)));
+      const bundleSubtotal = bundleItems.reduce((sum, item) => {
+        const line = this.cart().find((candidate) => candidate.product.id === item.productId);
+        return sum + (line ? this.unitPrice(line.product) * item.quantity * sets : 0);
+      }, 0);
+      return Math.min(Number(promotion.value) * sets, bundleSubtotal);
+    };
+    const choices: Array<{
+      offers: PosPromotion[];
+      coupon: PosPromotion | null;
+      bundle: PosPromotion | null;
+      discount: number;
+    }> = [{ offers: compatibleOffers, coupon: null, bundle: null, discount: offerSavings }];
+    for (const promotion of eligible.filter((candidate) => !candidate.stackable)) {
+      if (promotion.promotionType === 'fixed_price') {
+        choices.push({ offers: [promotion], coupon: null, bundle: null, discount: savings(promotion) });
+      }
+    }
+    for (const promotion of this.eligibleBundlePromotions()) {
+      choices.push({ offers: [], coupon: null, bundle: promotion, discount: bundleSavings(promotion) });
+    }
+    if (coupon) {
+      const couponOnlyDiscount = this.discountForCoupon(coupon, []);
+      if (couponOnlyDiscount !== null) {
+        choices.push({ offers: [], coupon, bundle: null, discount: couponOnlyDiscount });
+      }
+      if (coupon.stackable && compatibleOffers.length) {
+        const stackedCouponDiscount = this.discountForCoupon(coupon, compatibleOffers);
+        if (stackedCouponDiscount !== null) {
+          choices.push({
+            offers: compatibleOffers,
+            coupon,
+            bundle: null,
+            discount: offerSavings + stackedCouponDiscount,
+          });
+        }
+      }
+    }
+    return choices.reduce((best, choice) => choice.discount > best.discount ? choice : best, choices[0]);
+  });
+  protected readonly selectedFixedPricePromotions = computed(() => this.promotionSelection().offers);
+  protected readonly selectedCouponPromotion = computed(() => this.promotionSelection().coupon);
+  protected readonly selectedBundlePromotion = computed(() => this.promotionSelection().bundle);
+  protected readonly offerDiscount = computed(() => this.selectedFixedPricePromotions().reduce((sum, promotion) => {
+    const line = this.cart().find((candidate) => candidate.product.id === promotion.productId);
+    return line
+      ? sum + Math.max(0, this.unitPrice(line.product) - Number(promotion.value)) * line.quantity
+      : sum;
+  }, 0));
+  protected readonly couponDiscount = computed(() => {
+    const coupon = this.selectedCouponPromotion();
     if (!coupon) return 0;
-    const eligibleSubtotal = this.cart().reduce((sum, line) => {
-      if (coupon.productId && coupon.productId !== line.product.id) return sum;
-      const fixedOffer = this.activePromotions().filter((promotion) =>
-        promotion.promotionType === 'fixed_price' && promotion.productId === line.product.id &&
-        Date.now() >= Date.parse(promotion.startsAt) && Date.now() < Date.parse(promotion.endsAt) &&
-        (!promotion.maxRedemptions || promotion.redemptionCount < promotion.maxRedemptions))
-        .sort((a, b) => Number(a.value) - Number(b.value))[0];
-      const unitPrice = this.unitPrice(line.product);
-      return sum + (fixedOffer ? Math.min(unitPrice, Number(fixedOffer.value)) : unitPrice) * line.quantity;
+    return this.discountForCoupon(coupon, this.selectedFixedPricePromotions()) ?? 0;
+  });
+  protected readonly bundleDiscount = computed(() => {
+    const promotion = this.selectedBundlePromotion();
+    if (!promotion) return 0;
+    const items = promotion.bundleItems ?? [];
+    const quantities = new Map(this.cart().map((line) => [line.product.id, line.quantity]));
+    const sets = Math.min(...items.map((item) =>
+      Math.floor((quantities.get(item.productId) ?? 0) / item.quantity)));
+    const bundleSubtotal = items.reduce((sum, item) => {
+      const line = this.cart().find((candidate) => candidate.product.id === item.productId);
+      return sum + (line ? this.unitPrice(line.product) * item.quantity * sets : 0);
     }, 0);
-    if (eligibleSubtotal < Number(coupon.minimumSubtotal)) return 0;
-    return coupon.promotionType === 'percent'
-      ? Math.round(eligibleSubtotal * Number(coupon.value) / 100)
-      : Math.min(eligibleSubtotal, Number(coupon.value));
+    return Math.min(Number(promotion.value) * sets, bundleSubtotal);
   });
   protected readonly loyaltyDiscount = computed(() =>
     this.loyaltyPointsToRedeem() * Number(this.loyaltyPolicy()?.currencyPerPoint ?? 0),
   );
   protected readonly discount = computed(() => {
     return Math.min(this.subtotal(), Math.max(0,
-      (this.discountAmount() ?? 0) + this.offerDiscount() + this.couponDiscount() + this.loyaltyDiscount(),
+      (this.discountAmount() ?? 0) + this.offerDiscount() + this.couponDiscount() +
+      this.bundleDiscount() + this.loyaltyDiscount(),
     ));
   });
   protected readonly total = computed(() => this.subtotal() - this.discount());
@@ -213,8 +317,24 @@ export class CashierPage implements OnInit {
     return Math.round(taxableCents * rateBasisPoints / 10000) / 100;
   });
   protected readonly totalWithTax = computed(() => this.total() + this.taxAmount());
+  protected readonly giftCardAmount = computed(() => Math.min(
+    Number(this.giftCard()?.balance ?? 0),
+    this.totalWithTax(),
+  ));
+  protected readonly storeCreditTender = computed(() =>
+    this.paymentMethod() === 'store_credit'
+      ? this.totalWithTax()
+      : Math.max(0, this.storeCreditAmount() ?? 0),
+  );
+  protected readonly remainingPayment = computed(() =>
+    this.paymentMethod() === 'on_account'
+      ? 0
+      : Math.max(0, this.totalWithTax() - this.giftCardAmount() - this.storeCreditTender()),
+  );
   protected readonly change = computed(() =>
-    Math.max(0, (this.paymentAmount() ?? 0) - this.totalWithTax()),
+    this.paymentMethod() === 'on_account'
+      ? 0
+      : Math.max(0, (this.paymentAmount() ?? 0) - this.remainingPayment()),
   );
   protected readonly firstName = computed(
     () => this.auth.user()?.name.trim().split(/\s+/)[0] ?? 'Kasir',
@@ -232,6 +352,19 @@ export class CashierPage implements OnInit {
     timeZone: 'Asia/Jakarta',
   }).format(new Date());
   protected readonly formatMoney = formatMoney;
+
+  private discountForCoupon(coupon: PosPromotion, offers: PosPromotion[]): number | null {
+    const eligibleSubtotal = this.cart().reduce((sum, line) => {
+      if (coupon.productId && coupon.productId !== line.product.id) return sum;
+      const fixedOffer = offers.find((promotion) => promotion.productId === line.product.id);
+      const unitPrice = this.unitPrice(line.product);
+      return sum + (fixedOffer ? Math.min(unitPrice, Number(fixedOffer.value)) : unitPrice) * line.quantity;
+    }, 0);
+    if (eligibleSubtotal < Number(coupon.minimumSubtotal)) return null;
+    return coupon.promotionType === 'percent'
+      ? Math.round(eligibleSubtotal * Number(coupon.value) / 100)
+      : Math.min(eligibleSubtotal, Number(coupon.value));
+  }
 
   @ViewChild('productLoadMore')
   set productLoadMore(element: ElementRef<HTMLElement> | undefined) {
@@ -296,6 +429,12 @@ export class CashierPage implements OnInit {
             this.currentPrices.set(Object.fromEntries(
               result.quotes.map((quote) => [quote.productId, Number(quote.unitPrice)]),
             ));
+            this.minimumQuantities.set(Object.fromEntries(
+              result.quotes.map((quote) => [quote.productId, quote.minimumQuantity ?? 1]),
+            ));
+            this.minimumQuantities.set(Object.fromEntries(
+              result.quotes.map((quote) => [quote.productId, quote.minimumQuantity ?? 1]),
+            ));
             this.priceQuoteLoaded.set(true);
             this.priceQuoteLoading.set(false);
           });
@@ -307,6 +446,7 @@ export class CashierPage implements OnInit {
         },
       });
     if (this.auth.user()) {
+      if (this.canCreateSales()) this.loadCurrentShift();
       this.inventoryApi.getPosWarehouses().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
         next: (warehouses) => {
           this.warehouses.set(warehouses);
@@ -315,7 +455,6 @@ export class CashierPage implements OnInit {
           this.selectedWarehouseId.set(defaultWarehouseId);
           this.warehousesLoaded.set(true);
           this.loadReservations(defaultWarehouseId);
-          this.loadCurrentShift();
           this.loadWorkspace();
         },
         error: (error: unknown) => {
@@ -324,11 +463,13 @@ export class CashierPage implements OnInit {
           this.handleError(error, 'Daftar gudang POS gagal dimuat.');
         },
       });
-      if (['admin', 'cashier', 'salesman'].includes(this.auth.user()?.role ?? '')) this.loadCustomers();
-      this.posOperationsApi.getActivePromotions().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-        next: (promotions) => this.activePromotions.set(promotions),
-        error: (error: unknown) => this.handleError(error, 'Promosi aktif gagal dimuat.'),
-      });
+      if (['admin', 'cashier', 'kasir', 'salesman'].includes(this.auth.user()?.role ?? '')) this.loadCustomers();
+      if (this.canCreateSales()) {
+        this.posOperationsApi.getActivePromotions().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+          next: (promotions) => this.activePromotions.set(promotions),
+          error: (error: unknown) => this.handleError(error, 'Promosi aktif gagal dimuat.'),
+        });
+      }
       this.posOperationsApi.getBusinessPolicy().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
         next: (policy) => {
           this.loyaltyPolicy.set(policy);
@@ -380,7 +521,7 @@ export class CashierPage implements OnInit {
 
   protected openCashierShift(): void {
     const openingFloat = this.openingFloat();
-    if (openingFloat === null || openingFloat < 0) {
+    if (openingFloat === null || !Number.isFinite(openingFloat) || openingFloat < 0) {
       this.errorMessage.set('Masukkan saldo awal kas yang valid.');
       return;
     }
@@ -510,8 +651,10 @@ export class CashierPage implements OnInit {
       ...(this.cashierShift() ? { cashierShiftId: this.cashierShift()!.id } : {}),
       discount: { type: 'amount', value: String(this.discountAmount() ?? 0) },
       taxRate: String(this.taxRate()),
-      amountPaid: String(this.paymentAmount() ?? 0),
+      amountPaid: ['gift_card', 'store_credit', 'on_account'].includes(this.paymentMethod()) ? '0' : String(this.paymentAmount() ?? 0),
       paymentMethod: this.paymentMethod(),
+      ...(this.giftCardCode().trim() ? { giftCardCode: this.giftCardCode().trim().toUpperCase() } : {}),
+      ...(this.storeCreditTender() > 0 ? { storeCreditAmount: String(this.storeCreditTender()) } : {}),
       ...(this.selectedCustomerId() ? { customerId: this.selectedCustomerId() } : {}),
       ...(this.couponCode().trim() ? { couponCode: this.couponCode().trim().toUpperCase() } : {}),
       loyaltyPoints: this.loyaltyPointsToRedeem(),
@@ -663,6 +806,12 @@ export class CashierPage implements OnInit {
     this.refreshPriceQuote();
   }
 
+  protected setSelectedCustomer(customerId: string): void {
+    this.selectedCustomerId.set(customerId);
+    this.storeCreditAmount.set(null);
+    this.refreshPriceQuote();
+  }
+
   protected updateSerialNumbers(productId: string, value: string): void {
     const serialNumbers = value.split(/[,\n]/).map((serial) => serial.trim()).filter(Boolean);
     this.cart.update((lines) => lines.map((line) =>
@@ -716,7 +865,7 @@ export class CashierPage implements OnInit {
   }
 
   protected checkout(): void {
-    const paidAmount = this.paymentAmount() ?? 0;
+    const paidAmount = ['gift_card', 'store_credit', 'on_account'].includes(this.paymentMethod()) ? 0 : (this.paymentAmount() ?? 0);
     if (!this.taxRateLoaded()) {
       this.errorMessage.set('Pengaturan pajak belum dimuat. Coba muat ulang halaman.');
       return;
@@ -733,6 +882,14 @@ export class CashierPage implements OnInit {
       this.errorMessage.set('Tunggu hingga harga kanal/cabang selesai diperiksa sebelum menyelesaikan transaksi.');
       return;
     }
+    if (!this.isOnline() && (this.paymentMethod() !== 'cash' || this.giftCardCode().trim() || this.storeCreditTender() > 0)) {
+      this.errorMessage.set('Mode offline hanya mendukung pembayaran tunai; metode lainnya membutuhkan koneksi.');
+      return;
+    }
+    if (this.giftCardCode().trim() && !this.giftCard()) {
+      this.errorMessage.set('Periksa kode gift card sebelum menyelesaikan transaksi.');
+      return;
+    }
     if (!this.warehousesLoaded() || !this.selectedWarehouseId()) {
       this.errorMessage.set('Pilih gudang POS yang tersedia sebelum menyelesaikan transaksi.');
       return;
@@ -744,8 +901,45 @@ export class CashierPage implements OnInit {
       this.errorMessage.set(`Pilih ${missingSerialSelection.quantity} nomor seri untuk ${missingSerialSelection.product.name}.`);
       return;
     }
-    if (paidAmount < this.totalWithTax()) {
-      this.errorMessage.set('Jumlah pembayaran masih kurang.');
+    const belowMinimum = this.cart().find((line) =>
+      line.quantity < (this.minimumQuantities()[line.product.id] ?? 1),
+    );
+    if (belowMinimum) {
+      this.errorMessage.set(`Jumlah minimum untuk ${belowMinimum.product.name} adalah ${this.minimumQuantities()[belowMinimum.product.id]}.`);
+      return;
+    }
+    if (this.paymentMethod() === 'gift_card' && this.giftCardAmount() < this.totalWithTax()) {
+      this.errorMessage.set('Saldo gift card tidak mencukupi untuk membayar seluruh transaksi.');
+      return;
+    }
+    if (this.storeCreditTender() > 0 &&
+        (this.isOnline() || !this.selectedCustomerId() ||
+         this.storeCreditTender() > Number(this.selectedCustomer()?.storeCreditBalance ?? 0) ||
+         this.storeCreditTender() > this.totalWithTax() - this.giftCardAmount())) {
+      this.errorMessage.set('Store credit hanya tersedia untuk transaksi di toko. Pilih pelanggan dengan saldo cukup dan nominal tidak melebihi sisa tagihan.');
+      return;
+    }
+    if (this.paymentMethod() === 'store_credit' &&
+        Number(this.selectedCustomer()?.storeCreditBalance ?? 0) < this.totalWithTax()) {
+      this.errorMessage.set('Saldo store credit pelanggan tidak mencukupi untuk membayar seluruh transaksi.');
+      return;
+    }
+    if (this.paymentMethod() === 'on_account' &&
+        (!this.selectedCustomerId() || Number(this.selectedCustomer()?.creditLimit ?? 0) <= 0)) {
+      this.errorMessage.set('Pilih pelanggan dengan plafon kredit aktif untuk pembayaran tempo.');
+      return;
+    }
+    if (this.paymentMethod() !== 'on_account' && paidAmount < this.remainingPayment()) {
+      this.errorMessage.set('Jumlah pembayaran setelah gift card masih kurang.');
+      return;
+    }
+    if (['qris', 'edc'].includes(this.paymentMethod()) &&
+        Math.round(paidAmount * 100) !== Math.round(this.remainingPayment() * 100)) {
+      this.errorMessage.set('Untuk QRIS atau EDC, jumlah yang dibayar harus sama persis dengan total transaksi.');
+      return;
+    }
+    if (['qris', 'edc'].includes(this.paymentMethod()) && !this.paymentConfirmed()) {
+      this.errorMessage.set('Konfirmasikan bahwa pembayaran QRIS atau EDC sudah berhasil sebelum melanjutkan.');
       return;
     }
     if (this.auth.user()?.role === 'salesman' && !this.selectedCustomerId()) {
@@ -762,10 +956,17 @@ export class CashierPage implements OnInit {
       .subscribe({
         next: (sale) => {
           this.successSale.set(sale);
+          this.voidReasonDraft.set('');
+          this.voidRequestSubmitted.set(false);
+          this.voidRequestMessage.set('');
           this.cart.set([]);
           this.refreshPriceQuote();
           this.paymentAmount.set(null);
           this.paymentMethod.set('cash');
+          this.storeCreditAmount.set(null);
+          this.paymentConfirmed.set(false);
+          this.giftCardCode.set('');
+          this.giftCard.set(null);
           this.discountAmount.set(null);
           this.couponCode.set('');
           this.loyaltyPointsToRedeem.set(0);
@@ -797,6 +998,66 @@ export class CashierPage implements OnInit {
           this.handleError(error, 'Transaksi gagal diproses.');
         },
       });
+  }
+
+  protected requestSaleVoid(sale: Sale): void {
+    const reason = this.voidReasonDraft().trim();
+    if (sale.status !== 'done' || reason.length < 3) {
+      this.errorMessage.set('Void hanya dapat diajukan untuk transaksi selesai; alasan minimal 3 karakter.');
+      return;
+    }
+    this.voidRequestSaving.set(true);
+    this.posOperationsApi.requestSaleVoid(sale.id, reason)
+      .pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+        next: () => {
+          this.voidRequestSaving.set(false);
+          this.voidRequestSubmitted.set(true);
+          this.voidRequestMessage.set('Pengajuan void tersimpan dan menunggu persetujuan admin.');
+        },
+        error: (error: unknown) => {
+          this.voidRequestSaving.set(false);
+          this.errorMessage.set(apiErrorMessage(error, 'Pengajuan void tidak dapat dibuat.'));
+        },
+      });
+  }
+
+  protected setPaymentMethod(method: 'cash' | 'bank_transfer' | 'card' | 'qris' | 'edc' | 'gift_card' | 'store_credit' | 'on_account'): void {
+    this.paymentMethod.set(method);
+    this.paymentAmount.set(null);
+    this.storeCreditAmount.set(null);
+    this.paymentConfirmed.set(false);
+    if (method === 'on_account' || method === 'store_credit') {
+      this.giftCardCode.set('');
+      this.giftCard.set(null);
+    }
+  }
+
+  protected setGiftCardCode(code: string): void {
+    this.giftCardCode.set(code.toUpperCase());
+    this.giftCard.set(null);
+    this.paymentAmount.set(null);
+  }
+
+  protected lookupGiftCard(): void {
+    const code = this.giftCardCode().trim().toUpperCase();
+    if (!code) {
+      this.errorMessage.set('Masukkan kode gift card terlebih dahulu.');
+      return;
+    }
+    this.giftCardLoading.set(true);
+    this.errorMessage.set('');
+    this.posOperationsApi.lookupGiftCard(code).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (card) => {
+        this.giftCard.set(card);
+        this.giftCardLoading.set(false);
+        this.paymentAmount.set(Math.max(0, this.totalWithTax() - Math.min(Number(card.balance), this.totalWithTax())));
+      },
+      error: (error: unknown) => {
+        this.giftCard.set(null);
+        this.giftCardLoading.set(false);
+        this.handleError(error, 'Gift card tidak dapat diperiksa.');
+      },
+    });
   }
 
   protected initials(name: string): string {
@@ -832,12 +1093,14 @@ export class CashierPage implements OnInit {
     const productIds = this.cart().map((line) => line.product.id);
     if (!productIds.length) {
       this.currentPrices.set({});
+      this.minimumQuantities.set({});
       this.priceQuoteLoaded.set(true);
       this.priceQuoteLoading.set(false);
       return;
     }
     if (!this.isOnline()) {
       this.currentPrices.set({});
+      this.minimumQuantities.set({});
       this.priceQuoteLoaded.set(false);
       this.priceQuoteLoading.set(false);
       return;
@@ -848,6 +1111,7 @@ export class CashierPage implements OnInit {
       productIds,
       warehouseId: this.selectedWarehouseId() || undefined,
       channel: this.salesChannel(),
+      customerId: this.selectedCustomerId() || undefined,
     });
   }
 }

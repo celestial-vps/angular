@@ -40,7 +40,7 @@
           <div class="section-icon user-section-icon">♙</div>
           <div>
             <h2 id="role-heading">Role pengguna</h2>
-            <p>Role kustom mendapatkan akses Sales; hak admin hanya untuk role admin.</p>
+            <p>Atur akses persetujuan stok untuk setiap role. Akses laporan tetap dibatasi ke admin sampai filter cabang tersedia. Role admin selalu memiliki akses penuh.</p>
           </div>
           <button
             class="icon-refresh"
@@ -124,6 +124,7 @@
                     <th><app-sort-header label="KODE" field="code" [active]="roleSortBy() === 'code'" [direction]="roleSortOrder()" (sortChange)="sortRoles('code')" /></th>
                     <th><app-sort-header label="STATUS" field="active" [active]="roleSortBy() === 'active'" [direction]="roleSortOrder()" (sortChange)="sortRoles('active')" /></th>
                     <th><app-sort-header label="NAMA TAMPILAN" field="name" [active]="roleSortBy() === 'name'" [direction]="roleSortOrder()" (sortChange)="sortRoles('name')" /></th>
+                    <th>HAK AKSES</th>
                     <th>AKSI</th>
                   </tr>
                 </thead>
@@ -161,6 +162,33 @@
                             {{ savingRoleId() === role.id ? 'Menyimpan...' : 'Simpan' }}
                           </button>
                         </form>
+                      </td>
+                      <td>
+                        @if (role.code === 'admin') {
+                          <span class="role-full-access">Akses penuh otomatis</span>
+                        } @else {
+                          <div class="role-permission-list">
+                            @for (permission of rolePermissionOptions; track permission.value) {
+                              <label>
+                                <input
+                                  type="checkbox"
+                                  [checked]="isRolePermissionSelected(role.id, permission.value)"
+                                  [disabled]="savingRoleId() === role.id"
+                                  (change)="toggleRolePermission(role.id, permission.value, $event)"
+                                />
+                                <span>{{ permission.label }}</span>
+                              </label>
+                            }
+                            <button
+                              class="table-edit-button"
+                              type="button"
+                              [disabled]="savingRoleId() === role.id"
+                              (click)="saveRolePermissions(role)"
+                            >
+                              {{ savingRoleId() === role.id ? 'Menyimpan...' : 'Simpan akses' }}
+                            </button>
+                          </div>
+                        }
                       </td>
                       <td>
                         <button
@@ -333,10 +361,29 @@
                 </app-form-field>
               }
             </div>
+            <fieldset class="branch-assignment">
+              <legend>Cabang yang dapat diakses</legend>
+              @if (loadingBranches()) {
+                <p>Memuat daftar cabang...</p>
+              } @else if (branches().length) {
+                @for (branch of branches(); track branch.id) {
+                  <label>
+                    <input
+                      type="checkbox"
+                      [checked]="userForm().branchIds.includes(branch.id)"
+                      (change)="toggleBranchSelection(branch.id, $event)"
+                    />
+                    <span>{{ branch.code }} · {{ branch.name }}</span>
+                  </label>
+                }
+              } @else {
+                <p>Tambahkan cabang terlebih dahulu sebelum membuat pengguna.</p>
+              }
+            </fieldset>
             <app-button
               buttonClass="admin-primary-button"
               type="submit"
-              [disabled]="savingUser()"
+              [disabled]="savingUser() || loadingBranches() || !branches().length"
               [loading]="savingUser()"
             >
               @if (savingUser()) {
@@ -369,6 +416,39 @@
                 ↻
               </button>
             </div>
+            @if (accessResetUser(); as resetUser) {
+              <form class="admin-form-card" (ngSubmit)="submitAccessReset()">
+                <div class="form-card-heading">
+                  <div>
+                    <h3>Reset akses {{ resetUser.name }}</h3>
+                    <p>Sesi lama dan MFA akan dicabut; kata sandi baru tidak ditampilkan kembali.</p>
+                  </div>
+                  <button class="text-button" type="button" [disabled]="resettingAccess()" (click)="cancelAccessReset()">Batal</button>
+                </div>
+                <app-form-field label="Kata sandi baru" forId="resetAccessPassword" [required]="true">
+                  <input
+                    id="resetAccessPassword"
+                    name="resetAccessPassword"
+                    type="password"
+                    autocomplete="new-password"
+                    minlength="12"
+                    maxlength="200"
+                    required
+                    [ngModel]="accessResetPassword()"
+                    (ngModelChange)="accessResetPassword.set($event)"
+                  />
+                </app-form-field>
+                @if (!resetUser.active) {
+                  <label class="branch-assignment">
+                    <input type="checkbox" [checked]="restoreAccessAccount()" (change)="setRestoreAccessAccount($event)" />
+                    <span>Aktifkan kembali akun ini setelah reset</span>
+                  </label>
+                }
+                <app-button buttonClass="admin-primary-button" type="submit" [disabled]="resettingAccess()">
+                  {{ resettingAccess() ? 'Mereset...' : 'Reset akses dan cabut sesi' }}
+                </app-button>
+              </form>
+            }
             @if (loadingUsers()) {
               <div class="admin-empty">Memuat pengguna...</div>
             } @else if (filteredUsers().length) {
@@ -378,6 +458,7 @@
                     <tr>
                       <th><app-sort-header label="PENGGUNA" field="name" [active]="userSortBy() === 'name'" [direction]="userSortOrder()" (sortChange)="sortUsers('name')" /></th>
                       <th><app-sort-header label="ROLE" field="role" [active]="userSortBy() === 'role'" [direction]="userSortOrder()" (sortChange)="sortUsers('role')" /></th>
+                      <th>CABANG</th>
                       <th><app-sort-header label="STATUS" field="active" [active]="userSortBy() === 'active'" [direction]="userSortOrder()" (sortChange)="sortUsers('active')" /></th>
                       <th></th>
                     </tr>
@@ -404,6 +485,7 @@
                           }
                         </td>
                         <td>{{ roleLabel(user.role) }}</td>
+                        <td>{{ branchNames(user) }}</td>
                         <td>
                           <app-badge
                             class="product-status"
@@ -420,6 +502,13 @@
                               (click)="editUser(user)"
                             >
                               Ubah
+                            </button>
+                            <button
+                              class="table-edit-button"
+                              type="button"
+                              (click)="beginAccessReset(user)"
+                            >
+                              Reset akses
                             </button>
                             <button
                               class="table-deactivate-button"

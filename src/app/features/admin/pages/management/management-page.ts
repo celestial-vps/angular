@@ -10,6 +10,8 @@ import {
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
 import { AuthService } from '../../../../core/auth/auth.service';
+import { BranchApiService } from '../../../../core/data-access/branch-api.service';
+import { StoreBranch } from '../../../../shared/models/branch.models';
 import { POS_REPOSITORY } from '../../../pos/application/pos-repository.token';
 import { User, UserCreateRequest, UserRole } from '../../../../shared/models/identity.models';
 import { AppNavigation } from '../../../../shared/navigation/app-navigation';
@@ -36,6 +38,7 @@ interface UserForm {
   employeeCode: string;
   territory: string;
   commissionRate: number | null;
+  branchIds: string[];
 }
 
 interface RoleForm {
@@ -43,7 +46,16 @@ interface RoleForm {
   name: string;
 }
 
+type RolePermission =
+  | 'inventory.approvals.view'
+  | 'inventory.approvals.decide';
+
 type AdminSection = 'users' | 'salesmen' | 'roles';
+
+const rolePermissionOptions: { value: RolePermission; label: string }[] = [
+  { value: 'inventory.approvals.view', label: 'Melihat approval stok' },
+  { value: 'inventory.approvals.decide', label: 'Menyetujui/menolak approval stok' },
+];
 
 const sectionContent: Record<AdminSection, { title: string; description: string }> = {
   users: {
@@ -56,7 +68,7 @@ const sectionContent: Record<AdminSection, { title: string; description: string 
   },
   roles: {
     title: 'Role',
-    description: 'Kelola role bawaan dan nama tampilannya.',
+    description: 'Kelola role, hak akses tugas, dan nama tampilannya.',
   },
 };
 
@@ -75,6 +87,7 @@ const emptyUser = (role = 'cashier'): UserForm => ({
   employeeCode: '',
   territory: '',
   commissionRate: null,
+  branchIds: [],
 });
 
 @Component({
@@ -99,14 +112,18 @@ const emptyUser = (role = 'cashier'): UserForm => ({
 export class ManagementPage implements OnDestroy, OnInit {
   protected readonly auth = inject(AuthService);
   private readonly api = inject(POS_REPOSITORY);
+  private readonly branchApi = inject(BranchApiService);
   private readonly router = inject(Router);
   protected readonly section = readAdminSection(inject(ActivatedRoute));
   protected readonly pageTitle = sectionContent[this.section].title;
   protected readonly pageDescription = sectionContent[this.section].description;
 
   protected readonly users = signal<User[]>([]);
+  protected readonly branches = signal<StoreBranch[]>([]);
   protected readonly userRoles = signal<UserRole[]>([]);
   protected readonly roleNameDrafts = signal<Record<string, string>>({});
+  protected readonly rolePermissionDrafts = signal<Record<string, string[]>>({});
+  protected readonly rolePermissionOptions = rolePermissionOptions;
   protected readonly roleForm = signal<RoleForm>({ code: '', name: '' });
   protected readonly userForm = signal<UserForm>(
     emptyUser(this.section === 'salesmen' ? 'salesman' : 'cashier'),
@@ -161,11 +178,16 @@ export class ManagementPage implements OnDestroy, OnInit {
   );
   protected readonly loadingRoles = signal(false);
   protected readonly loadingUsers = signal(false);
+  protected readonly loadingBranches = signal(false);
   protected readonly savingUser = signal(false);
   protected readonly savingRoleId = signal<string | null>(null);
   protected readonly savingNewRole = signal(false);
   protected readonly editingUserId = signal<string | null>(null);
   protected readonly deactivatingUserId = signal<string | null>(null);
+  protected readonly accessResetUser = signal<User | null>(null);
+  protected readonly accessResetPassword = signal('');
+  protected readonly restoreAccessAccount = signal(false);
+  protected readonly resettingAccess = signal(false);
   protected readonly deactivatingRoleId = signal<string | null>(null);
   protected readonly errorMessage = signal('');
   protected readonly successMessage = signal('');
@@ -175,6 +197,7 @@ export class ManagementPage implements OnDestroy, OnInit {
     if (this.section === 'users' || this.section === 'salesmen' || this.section === 'roles')
       this.loadUserRoles();
     if (this.section === 'users' || this.section === 'salesmen') this.loadUsers();
+    if (this.section === 'users' || this.section === 'salesmen') this.loadBranches();
   }
 
   ngOnDestroy(): void {
@@ -188,6 +211,9 @@ export class ManagementPage implements OnDestroy, OnInit {
         this.userRoles.set(roles);
         this.rolePage.set(1);
         this.roleNameDrafts.set(Object.fromEntries(roles.map((role) => [role.id, role.name])));
+        this.rolePermissionDrafts.set(
+          Object.fromEntries(roles.map((role) => [role.id, role.permissions ?? []])),
+        );
         if (
           !roles.some((role) => role.active && this.formRole(role.code) === this.userForm().role)
         ) {
@@ -253,6 +279,24 @@ export class ManagementPage implements OnDestroy, OnInit {
     });
   }
 
+  private loadBranches(): void {
+    this.loadingBranches.set(true);
+    this.branchApi.list().subscribe({
+      next: (branches) => {
+        const activeBranches = branches.filter((branch) => branch.active);
+        this.branches.set(activeBranches);
+        if (!this.editingUserId() && !this.userForm().branchIds.length && activeBranches.length) {
+          this.userForm.update((form) => ({ ...form, branchIds: [activeBranches[0].id] }));
+        }
+        this.loadingBranches.set(false);
+      },
+      error: (error: unknown) => {
+        this.setError(error, 'Daftar cabang gagal dimuat.');
+        this.loadingBranches.set(false);
+      },
+    });
+  }
+
   protected searchUsers(search: string): void {
     this.userSearch.set(search);
     this.userPage.set(1);
@@ -296,6 +340,7 @@ export class ManagementPage implements OnDestroy, OnInit {
       employeeCode: user.employeeCode ?? '',
       territory: user.territory ?? '',
       commissionRate: user.commissionRate ?? null,
+      branchIds: user.branchIds ?? [],
     });
     this.errorMessage.set('');
     this.successMessage.set('');
@@ -308,6 +353,16 @@ export class ManagementPage implements OnDestroy, OnInit {
     this.currentSalesmanImageUrl.set(null);
     this.salesmanImagePreview.set(null);
     this.userForm.set(emptyUser(this.section === 'salesmen' ? 'salesman' : 'cashier'));
+  }
+
+  protected toggleBranchSelection(branchId: string, event: Event): void {
+    const checked = (event.target as HTMLInputElement).checked;
+    this.userForm.update((form) => ({
+      ...form,
+      branchIds: checked
+        ? [...new Set([...form.branchIds, branchId])]
+        : form.branchIds.filter((id) => id !== branchId),
+    }));
   }
 
   protected onSalesmanImageSelected(event: Event): void {
@@ -389,8 +444,63 @@ export class ManagementPage implements OnDestroy, OnInit {
     });
   }
 
+  protected beginAccessReset(user: User): void {
+    this.accessResetUser.set(user);
+    this.accessResetPassword.set('');
+    this.restoreAccessAccount.set(false);
+    this.errorMessage.set('');
+    this.successMessage.set('');
+  }
+
+  protected cancelAccessReset(): void {
+    this.accessResetUser.set(null);
+    this.accessResetPassword.set('');
+    this.restoreAccessAccount.set(false);
+  }
+
+  protected setRestoreAccessAccount(event: Event): void {
+    this.restoreAccessAccount.set((event.target as HTMLInputElement).checked);
+  }
+
+  protected submitAccessReset(): void {
+    const user = this.accessResetUser();
+    const password = this.accessResetPassword();
+    if (!user || password.length < 12) {
+      this.errorMessage.set('Kata sandi baru harus memiliki minimal 12 karakter.');
+      return;
+    }
+    this.resettingAccess.set(true);
+    this.errorMessage.set('');
+    this.successMessage.set('');
+    this.api.resetUserAccess(String(user.id), {
+      password,
+      restoreAccount: this.restoreAccessAccount(),
+    }).subscribe({
+      next: (result) => {
+        this.users.update((users) => users.map((current) =>
+          String(current.id) === result.userId
+            ? { ...current, active: result.active }
+            : current,
+        ));
+        this.resettingAccess.set(false);
+        this.successMessage.set(
+          `Akses ${user.name} diperbarui; ${result.sessionsRevoked} sesi lama dicabut.`,
+        );
+        this.cancelAccessReset();
+      },
+      error: (error: unknown) => {
+        this.setError(error, 'Akses pengguna gagal direset.');
+        this.resettingAccess.set(false);
+      },
+    });
+  }
+
   protected saveUser(): void {
     const form = this.userForm();
+    if (form.branchIds.length === 0) {
+      this.errorMessage.set('Pilih setidaknya satu cabang untuk pengguna.');
+      return;
+    }
     this.savingUser.set(true);
     this.errorMessage.set('');
     this.successMessage.set('');
@@ -404,11 +514,13 @@ export class ManagementPage implements OnDestroy, OnInit {
             employeeCode: form.employeeCode.trim() || null,
             territory: form.territory.trim() || null,
             commissionRate: form.commissionRate,
+            branchIds: form.branchIds,
           })
         : this.api.updateUser(id, {
             name: form.name.trim(),
             email: form.email.trim(),
             role: form.role,
+            branchIds: form.branchIds,
           })
       : this.section === 'salesmen'
         ? this.api.createSalesman({
@@ -419,12 +531,14 @@ export class ManagementPage implements OnDestroy, OnInit {
             employeeCode: form.employeeCode.trim() || null,
             territory: form.territory.trim() || null,
             commissionRate: form.commissionRate,
+            branchIds: form.branchIds,
           })
         : this.api.createUser({
             name: form.name.trim(),
             email: form.email.trim(),
             password: form.password,
             role: form.role,
+            branchIds: form.branchIds,
           } satisfies UserCreateRequest);
     request.subscribe({
       next: (user) => {
@@ -496,6 +610,48 @@ export class ManagementPage implements OnDestroy, OnInit {
     });
   }
 
+  protected isRolePermissionSelected(roleId: string, permission: RolePermission): boolean {
+    return (this.rolePermissionDrafts()[roleId] ?? []).includes(permission);
+  }
+
+  protected toggleRolePermission(roleId: string, permission: RolePermission, event: Event): void {
+    const checked = (event.target as HTMLInputElement).checked;
+    this.rolePermissionDrafts.update((drafts) => {
+      const current = drafts[roleId] ?? [];
+      return {
+        ...drafts,
+        [roleId]: checked
+          ? [...new Set([...current, permission])]
+          : current.filter((value) => value !== permission),
+      };
+    });
+  }
+
+  protected saveRolePermissions(role: UserRole): void {
+    if (role.code === 'admin') return;
+    const permissions = this.rolePermissionDrafts()[role.id] ?? [];
+    this.savingRoleId.set(role.id);
+    this.errorMessage.set('');
+    this.successMessage.set('');
+    this.api.updateUserRole(role.id, { permissions }).subscribe({
+      next: (updatedRole) => {
+        this.userRoles.update((roles) =>
+          roles.map((current) => (current.id === updatedRole.id ? updatedRole : current)),
+        );
+        this.rolePermissionDrafts.update((drafts) => ({
+          ...drafts,
+          [updatedRole.id]: updatedRole.permissions ?? [],
+        }));
+        this.savingRoleId.set(null);
+        this.successMessage.set(`Hak akses role ${updatedRole.name} berhasil diperbarui.`);
+      },
+      error: (error: unknown) => {
+        this.setError(error, 'Hak akses role gagal diperbarui.');
+        this.savingRoleId.set(null);
+      },
+    });
+  }
+
   updateRoleField<K extends keyof RoleForm>(field: K, value: RoleForm[K]): void {
     this.roleForm.update((form) => ({ ...form, [field]: value }));
   }
@@ -512,7 +668,7 @@ export class ManagementPage implements OnDestroy, OnInit {
     this.savingNewRole.set(true);
     this.errorMessage.set('');
     this.successMessage.set('');
-    this.api.createUserRole({ code, name, active: true }).subscribe({
+    this.api.createUserRole({ code, name, permissions: [], active: true }).subscribe({
       next: (role) => {
         this.userRoles.update((roles) =>
           [...roles, role].sort((a, b) => a.code.localeCompare(b.code)),
@@ -568,6 +724,13 @@ export class ManagementPage implements OnDestroy, OnInit {
 
   protected userId(user: User): string {
     return String(user.id);
+  }
+
+  protected branchNames(user: User): string {
+    const names = this.branches()
+      .filter((branch) => user.branchIds?.includes(branch.id))
+      .map((branch) => branch.name);
+    return names.join(', ') || 'Tanpa cabang';
   }
 
   protected formRole(roleCode: UserRole['code']): User['role'] {

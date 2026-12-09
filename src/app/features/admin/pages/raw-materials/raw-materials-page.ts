@@ -1,9 +1,11 @@
 import { ChangeDetectionStrategy, Component, inject, OnInit, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
+import { Observable, of, switchMap } from 'rxjs';
+import { SpreadsheetImport, SpreadsheetImportColumn } from '../../../../shared/ui/spreadsheet-import/spreadsheet-import';
 import { AuthService } from '../../../../core/auth/auth.service';
 import { RAW_MATERIAL_REPOSITORY } from '../../application/raw-material-repository.token';
-import { RawMaterial } from '../../domain/models/raw-material.models';
+import { RawMaterial, SupplierCostChangeRequest } from '../../domain/models/raw-material.models';
 import { VENDOR_REPOSITORY } from '../../application/vendor-repository.token';
 import { Vendor } from '../../domain/models/vendor.models';
 import { UiAdminShell } from '../../../../shared/ui/admin-shell/ui-admin-shell';
@@ -18,6 +20,8 @@ import { UiSortHeader } from '../../../../shared/ui/sort-header/ui-sort-header';
 import { UiSpinner } from '../../../../shared/ui/spinner/ui-spinner';
 import { apiErrorMessage } from '../../../../shared/utils/api-error-message';
 import { formatMoney } from '../../../../shared/utils/format-money';
+import { importSpreadsheetRows } from '../../../../shared/utils/spreadsheet-import';
+import { SpreadsheetRecord } from '../../../../shared/utils/spreadsheet';
 
 interface MaterialDraft {
   sku: string;
@@ -31,6 +35,7 @@ interface MaterialDraft {
   storageLocation: string;
   preferredVendorId: string;
   preferredVendorSearch: string;
+  costChangeReason: string;
   active: boolean;
 }
 
@@ -46,8 +51,21 @@ const emptyDraft = (): MaterialDraft => ({
   storageLocation: '',
   preferredVendorId: '',
   preferredVendorSearch: '',
+  costChangeReason: '',
   active: true,
 });
+
+const materialImportColumns: SpreadsheetImportColumn[] = [
+  { key: 'sku', label: 'SKU', required: true },
+  { key: 'name', label: 'Nama Bahan', required: true },
+  { key: 'category', label: 'Kategori', required: true },
+  { key: 'unit', label: 'Satuan', required: true },
+  { key: 'stock', label: 'Stok Awal', required: true, type: 'number' },
+  { key: 'reorderLevel', label: 'Batas Pemesanan', required: true, type: 'number' },
+  { key: 'unitCost', label: 'Modal per Satuan', required: true, type: 'number' },
+  { key: 'barcode', label: 'Barcode' },
+  { key: 'storageLocation', label: 'Lokasi Penyimpanan' },
+];
 
 @Component({
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -62,6 +80,7 @@ const emptyDraft = (): MaterialDraft => ({
     UiPagination,
     UiSearchField,
     UiSortHeader,
+    SpreadsheetImport,
     UiSpinner,
   ],
   selector: 'app-raw-materials-page',
@@ -75,6 +94,7 @@ export class RawMaterialsPage implements OnInit {
   protected readonly formatMoney = formatMoney;
 
   protected readonly materials = signal<RawMaterial[]>([]);
+  protected readonly pendingCostChanges = signal<SupplierCostChangeRequest[]>([]);
   protected readonly vendors = signal<Vendor[]>([]);
   protected readonly draft = signal<MaterialDraft>(emptyDraft());
   protected readonly editingId = signal<string | null>(null);
@@ -89,9 +109,12 @@ export class RawMaterialsPage implements OnInit {
   protected readonly deactivatingId = signal<string | null>(null);
   protected readonly errorMessage = signal('');
   protected readonly successMessage = signal('');
+  protected readonly importing = signal(false);
+  protected readonly importColumns = materialImportColumns;
 
   ngOnInit(): void {
     this.load();
+    this.loadCostChanges();
     this.loadVendors('');
   }
 
@@ -135,6 +158,13 @@ export class RawMaterialsPage implements OnInit {
       });
   }
 
+  protected loadCostChanges(): void {
+    this.rawMaterialsRepository.getSupplierCostChanges().subscribe({
+      next: (requests) => this.pendingCostChanges.set(requests.filter((request) => request.status === 'pending')),
+      error: (error: unknown) => this.fail(error, 'Pengajuan perubahan harga gagal dimuat.'),
+    });
+  }
+
   protected setPage(page: number): void {
     if (page < 1 || page > this.pageCount() || page === this.page()) return;
     this.page.set(page);
@@ -169,32 +199,108 @@ export class RawMaterialsPage implements OnInit {
       active: form.active,
     };
     const id = this.editingId();
+    const current = id ? this.materials().find((material) => material.id === id) : undefined;
+    const costChangeNeedsApproval = !!current && this.isSignificantCostChange(current.unitCost, request.unitCost);
+    if (costChangeNeedsApproval && (!request.preferredVendorId || !form.costChangeReason.trim())) {
+      this.errorMessage.set('Perubahan modal 10% atau lebih memerlukan vendor utama dan alasan pengajuan.');
+      return;
+    }
+
     this.saving.set(true);
     this.errorMessage.set('');
-    const operation = id
-      ? this.rawMaterialsRepository.updateRawMaterial(id, {
+    const updateRequest = id
+      ? {
           sku: request.sku,
           name: request.name,
           category: request.category,
           unit: request.unit,
           reorderLevel: request.reorderLevel,
-          unitCost: request.unitCost,
+          ...(costChangeNeedsApproval ? {} : { unitCost: request.unitCost }),
           barcode: request.barcode,
           storageLocation: request.storageLocation,
           preferredVendorId: request.preferredVendorId,
           active: request.active,
-        })
+        }
+      : null;
+    const operation: Observable<unknown> = id && updateRequest
+      ? this.rawMaterialsRepository.updateRawMaterial(id, updateRequest).pipe(
+          switchMap(() => costChangeNeedsApproval
+            ? this.rawMaterialsRepository.requestSupplierCostChange(id, {
+                proposedUnitCost: request.unitCost,
+                reason: form.costChangeReason.trim(),
+              })
+            : of(null)),
+        )
       : this.rawMaterialsRepository.createRawMaterial(request);
     operation.subscribe({
       next: () => {
         this.saving.set(false);
         this.successMessage.set(
-          id ? 'Bahan baku berhasil diperbarui.' : 'Bahan baku berhasil ditambahkan.',
+          costChangeNeedsApproval
+            ? 'Perubahan harga diajukan dan menunggu persetujuan admin lain.'
+            : id ? 'Bahan baku berhasil diperbarui.' : 'Bahan baku berhasil ditambahkan.',
         );
         this.reset();
         this.load();
+        this.loadCostChanges();
       },
       error: (error: unknown) => this.fail(error, 'Bahan baku gagal disimpan.'),
+    });
+  }
+
+  protected reviewCostChange(request: SupplierCostChangeRequest, decision: 'approved' | 'rejected'): void {
+    this.rawMaterialsRepository.reviewSupplierCostChange(request.id, { decision }).subscribe({
+      next: () => {
+        this.successMessage.set(decision === 'approved' ? 'Perubahan harga disetujui.' : 'Perubahan harga ditolak.');
+        this.load();
+        this.loadCostChanges();
+      },
+      error: (error: unknown) => this.fail(error, 'Pengajuan perubahan harga gagal diproses.'),
+    });
+  }
+
+  protected isSignificantCostChange(current: number, proposed: number): boolean {
+    if (current === proposed) return false;
+    if (current === 0) return proposed > 0;
+    return Math.abs((proposed - current) / current) * 100 >= 10;
+  }
+
+  protected importMaterials(rows: SpreadsheetRecord[]): void {
+    this.importing.set(true);
+    this.errorMessage.set('');
+    this.successMessage.set('');
+    importSpreadsheetRows(rows, (row) => {
+      const stock = nonNegativeNumber(row['stock'], 'Stok awal');
+      const reorderLevel = nonNegativeNumber(row['reorderLevel'], 'Batas pemesanan');
+      const unitCost = nonNegativeNumber(row['unitCost'], 'Modal per satuan');
+      return this.rawMaterialsRepository.createRawMaterial({
+        sku: String(row['sku'] ?? '').trim(),
+        name: String(row['name'] ?? '').trim(),
+        category: String(row['category'] ?? '').trim(),
+        unit: String(row['unit'] ?? '').trim(),
+        stock,
+        reorderLevel,
+        unitCost,
+        barcode: optionalText(row['barcode']),
+        trackingMode: 'none',
+        storageLocation: optionalText(row['storageLocation']),
+        preferredVendorId: null,
+        active: true,
+      });
+    }).subscribe({
+      next: (result) => {
+        this.importing.set(false);
+        this.load();
+        if (result.failed) {
+          this.errorMessage.set(`Impor bahan baku selesai: ${result.created} berhasil, ${result.failed} gagal. ${result.failures.slice(0, 3).join(' ')}`);
+        } else {
+          this.successMessage.set(`${result.created} bahan baku berhasil diimpor.`);
+        }
+      },
+      error: (error: unknown) => {
+        this.importing.set(false);
+        this.fail(error, 'Impor bahan baku gagal.');
+      },
     });
   }
 
@@ -212,6 +318,7 @@ export class RawMaterialsPage implements OnInit {
       storageLocation: material.storageLocation ?? '',
       preferredVendorId: material.preferredVendorId ?? '',
       preferredVendorSearch: material.preferredVendorName ?? '',
+      costChangeReason: '',
       active: material.active,
     });
     this.loadVendors(material.preferredVendorName ?? '');
@@ -269,4 +376,15 @@ export class RawMaterialsPage implements OnInit {
     this.loading.set(false);
     this.saving.set(false);
   }
+}
+
+function optionalText(value: unknown): string | null {
+  const text = String(value ?? '').trim();
+  return text || null;
+}
+
+function nonNegativeNumber(value: unknown, label: string): number {
+  const result = Number(value);
+  if (!Number.isFinite(result) || result < 0) throw new Error(`${label} harus angka nol atau lebih.`);
+  return result;
 }

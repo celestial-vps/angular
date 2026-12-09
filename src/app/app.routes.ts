@@ -35,6 +35,22 @@ export const routes: Routes = [
       ),
   },
   {
+    path: 'shop/privacy',
+    canActivate: [customerGuard],
+    loadComponent: () =>
+      import('./features/storefront/customer-privacy-page').then(
+        (module) => module.CustomerPrivacyPage,
+      ),
+  },
+  {
+    path: 'shop/engagement',
+    canActivate: [customerGuard],
+    loadComponent: () =>
+      import('./features/storefront/customer-engagement-page').then(
+        (module) => module.CustomerEngagementPage,
+      ),
+  },
+  {
       path: 'notifications',
       canActivate: [authGuard],
       loadComponent: () =>
@@ -66,10 +82,48 @@ export const routes: Routes = [
       ),
   },
   {
+    path: 'hris/employee-experience',
+    canActivate: [authGuard],
+    loadComponent: () =>
+      import('./features/admin/pages/hris/employee-experience-page').then(
+        (module) => module.EmployeeExperiencePage,
+      ),
+  },
+  {
+    path: 'hris/governance',
+    canActivate: [authGuard],
+    loadComponent: () =>
+      import('./features/admin/pages/hris/governance-page').then(
+        (module) => module.HrisGovernancePage,
+      ),
+  },
+  {
+    path: 'hris/shift-swaps',
+    canActivate: [authGuard],
+    loadComponent: () =>
+      import('./features/admin/pages/hris/shift-planning-page').then(
+        (module) => module.MyShiftSwapsPage,
+      ),
+  },
+  {
     path: 'admin',
     canActivate: [authGuard, adminGuard],
     children: [
       { path: '', pathMatch: 'full', redirectTo: 'products' },
+      {
+        path: 'search',
+        loadComponent: () =>
+          import('./features/admin/pages/global-search-page').then(
+            (module) => module.GlobalSearchPage,
+          ),
+      },
+      {
+        path: 'platform-governance',
+        loadComponent: () =>
+          import('./features/admin/pages/platform-governance-page').then(
+            (module) => module.PlatformGovernancePage,
+          ),
+      },
       {
         path: 'data-quality',
         loadComponent: () =>
@@ -85,6 +139,13 @@ export const routes: Routes = [
           ),
       },
       { path: 'accounting', pathMatch: 'full', redirectTo: 'accounting/dashboard' },
+      {
+        path: 'accounting/supplier-finance',
+        loadComponent: () =>
+          import('./features/admin/pages/supplier-finance/supplier-finance-page').then(
+            (module) => module.SupplierFinancePage,
+          ),
+      },
       {
         path: 'accounting/:section',
         loadComponent: () =>
@@ -149,6 +210,13 @@ export const routes: Routes = [
         loadComponent: () =>
           import('./features/admin/pages/customer-analytics/customer-rfm-page').then(
             (module) => module.CustomerRfmPage,
+          ),
+      },
+      {
+        path: 'customer-privacy',
+        loadComponent: () =>
+          import('./features/admin/pages/customer-privacy/customer-privacy-admin-page').then(
+            (module) => module.CustomerPrivacyAdminPage,
           ),
       },
       {
@@ -219,6 +287,62 @@ export const routes: Routes = [
         loadComponent: () =>
           import('./features/admin/pages/pos-operations/pos-operations-page').then(
             (module) => module.PosOperationsPage,
+          ),
+      },
+      {
+        path: 'pos-controls',
+        loadComponent: () =>
+          import('./features/admin/pages/pos-operational-controls-page').then(
+            (module) => module.PosOperationalControlsPage,
+          ),
+      },
+      {
+        path: 'pos-merchandising',
+        loadComponent: () =>
+          import('./features/admin/pages/pos-merchandising-page').then(
+            (module) => module.PosMerchandisingPage,
+          ),
+      },
+      {
+        path: 'pos-service-orders',
+        loadComponent: () =>
+          import('./features/admin/pages/pos-service-orders-page').then(
+            (module) => module.PosServiceOrdersPage,
+          ),
+      },
+      {
+        path: 'pos-productivity',
+        loadComponent: () =>
+          import('./features/admin/pages/pos-productivity/pos-productivity-page').then(
+            (module) => module.PosProductivityPage,
+          ),
+      },
+      {
+        path: 'hris/workforce',
+        loadComponent: () =>
+          import('./features/admin/pages/hris/shift-planning-page').then(
+            (module) => module.ShiftPlanningPage,
+          ),
+      },
+      {
+        path: 'hris/employee-experience',
+        loadComponent: () =>
+          import('./features/admin/pages/hris/employee-experience-page').then(
+            (module) => module.EmployeeExperiencePage,
+          ),
+      },
+      {
+        path: 'hris/payroll-finance',
+        loadComponent: () =>
+          import('./features/admin/pages/hris/payroll-finance-page').then(
+            (module) => module.PayrollFinancePage,
+          ),
+      },
+      {
+        path: 'hris/governance',
+        loadComponent: () =>
+          import('./features/admin/pages/hris/governance-page').then(
+            (module) => module.HrisGovernancePage,
           ),
       },
       {

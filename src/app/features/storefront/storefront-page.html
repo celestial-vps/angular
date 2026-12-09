@@ -3,6 +3,7 @@
     <a class="store-brand" routerLink="/shop">KASIR<span>.</span></a>
     <nav class="store-nav" aria-label="Navigasi toko">
       @if (isCustomer()) {
+        <a routerLink="/shop/engagement">Wishlist</a>
         <a routerLink="/shop/orders">Pesanan saya</a>
         <span>{{ profile()?.name || auth.user()?.name }}</span>
       } @else {
@@ -18,6 +19,26 @@
     <p>Pilih produk, atur pengambilan atau pengiriman, lalu bayar melalui invoice online.</p>
     <input class="store-search" type="search" aria-label="Cari produk" placeholder="Cari nama atau SKU produk"
       [ngModel]="search()" (ngModelChange)="search.set($event)" />
+    @if (isCustomer()) {
+      <form class="scan-and-go" (ngSubmit)="scanBarcode()">
+        <label for="scan-product-code">Scan & Go</label>
+        <div>
+          <input id="scan-product-code" name="scanProductCode" autocomplete="off" inputmode="none"
+            placeholder="Pindai atau ketik barcode produk"
+            [ngModel]="scannedBarcode()" (ngModelChange)="scannedBarcode.set($event)" />
+          <button type="submit" class="store-button">Tambah</button>
+          @if (!barcodeScanning()) {
+            <button type="button" class="store-link" (click)="startBarcodeCamera()">Buka kamera</button>
+          } @else {
+            <button type="button" class="store-link" (click)="stopBarcodeScan()">Tutup kamera</button>
+          }
+        </div>
+        @if (barcodeScanning()) {
+          <video #barcodeVideo class="barcode-camera" autoplay muted playsinline aria-label="Kamera pemindai barcode"></video>
+        }
+        <small>Barcode dipindai langsung di browser; gunakan HTTPS dan izinkan akses kamera.</small>
+      </form>
+    }
   </section>
 
   @if (errorMessage()) { <p class="store-error" role="alert">{{ errorMessage() }}</p> }

@@ -2,6 +2,10 @@ import { Observable } from 'rxjs';
 import {
   AccountingAccount,
   AccountingAsset,
+  AccountingBankReconciliation,
+  AccountingBankReconciliationReviewLine,
+  AccountingBankReconciliationPreview,
+  AccountingBankStatementLine,
   AccountingDashboard,
   AccountingJournal,
   AccountingJournalRequest,
@@ -11,8 +15,12 @@ import {
   AccountingReceivableFollowUp,
   AccountingParty,
   AccountingPeriod,
+  AccountingCloseChecklist,
   AccountingCashFlowForecast,
   AccountingFinancialScenario,
+  AccountingFxRatesResponse,
+  AccountingFxRevaluationResult,
+  AccountingRecurringJournal,
   AccountingReport,
   AccountingReportType,
   AccountingSettings
@@ -20,11 +28,47 @@ import {
 
 export interface AccountingRepository {
   getDashboard(from: string, to: string): Observable<AccountingDashboard>;
+  listBankReconciliations(): Observable<AccountingBankReconciliation[]>;
+  listBankReconciliationLines(reconciliationId: string): Observable<AccountingBankReconciliationReviewLine[]>;
+  matchBankReconciliationLine(reconciliationId: string, lineId: string, journalLineId: string): Observable<{
+    reconciliationId: string;
+    lineId: string;
+    journalLineId: string;
+    matchStatus: 'matched';
+  }>;
+  previewBankReconciliation(input: {
+    accountId: string;
+    statementReference: string;
+    statementDate: string;
+    lines: AccountingBankStatementLine[];
+  }): Observable<AccountingBankReconciliationPreview>;
+  saveBankReconciliation(input: {
+    accountId: string;
+    statementReference: string;
+    statementDate: string;
+    lines: AccountingBankStatementLine[];
+  }): Observable<AccountingBankReconciliationPreview & { id: string; status: 'saved' }>;
   getAccounts(): Observable<AccountingAccount[]>;
   createAccount(input: Omit<AccountingAccount, 'id' | 'active' | 'system'>): Observable<AccountingAccount>;
   updateAccount(id: string, input: { name?: string; active?: boolean }): Observable<AccountingAccount>;
   getJournals(from: string, to: string): Observable<AccountingJournal[]>;
   createJournal(input: AccountingJournalRequest): Observable<AccountingJournal>;
+  getRecurringJournals(): Observable<AccountingRecurringJournal[]>;
+  createRecurringJournal(input: {
+    name: string;
+    description: string;
+    startDate: string;
+    endDate: string | null;
+    dayOfMonth: number;
+    lines: AccountingJournalRequest['lines'];
+  }): Observable<AccountingRecurringJournal>;
+  setRecurringJournalActive(id: string, active: boolean): Observable<AccountingRecurringJournal>;
+  processDueRecurringJournals(asOf?: string): Observable<{
+    asOf: string;
+    posted: Array<{ templateId: string; periodDate: string; journalId: string }>;
+    skipped: Array<{ templateId: string; periodDate: string; reason: string }>;
+    failures: Array<{ templateId: string; periodDate: string; error: string }>;
+  }>;
   createOpeningBalance(input: AccountingJournalRequest): Observable<AccountingJournal>;
   createCashTransaction(input: {
     entryDate: string; description: string; direction: 'receipt' | 'payment';
@@ -59,7 +103,22 @@ export interface AccountingRepository {
   postAssetDepreciation(id: string, input: { periodDate: string }): Observable<unknown>;
   getSettings(): Observable<AccountingSettings>;
   updateSettings(input: AccountingSettings): Observable<AccountingSettings>;
+  getFxRates(currencyCode?: string): Observable<AccountingFxRatesResponse>;
+  saveFxRate(input: {
+    currencyCode: string; effectiveDate: string; functionalUnitsPerUnit: number; source: string;
+  }): Observable<AccountingFxRatesResponse['data'][number]>;
+  revalueFx(input: {
+    asOf: string; gainAccountId: string; lossAccountId: string;
+  }): Observable<AccountingFxRevaluationResult>;
   getPeriods(): Observable<AccountingPeriod[]>;
+  getCloseChecklist(input: { startDate: string; endDate: string }): Observable<AccountingCloseChecklist | null>;
+  createCloseChecklist(input: { startDate: string; endDate: string }): Observable<AccountingCloseChecklist>;
+  completeCloseChecklistTask(checklistId: string, taskId: string, note: string): Observable<AccountingCloseChecklist>;
+  reviewCloseChecklistTask(
+    checklistId: string,
+    taskId: string,
+    input: { decision: 'approve' | 'reject'; note: string },
+  ): Observable<AccountingCloseChecklist>;
   closePeriod(input: { startDate: string; endDate: string }): Observable<AccountingPeriod>;
   reopenPeriod(id: string, reason: string): Observable<AccountingPeriod>;
   getCashFlowForecast(input: { asOf: string; horizonDays: number }): Observable<AccountingCashFlowForecast>;

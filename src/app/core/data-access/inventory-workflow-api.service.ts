@@ -190,6 +190,7 @@ export class InventoryWorkflowApiService {
 
   getEligibleFulfillmentSales(query: { page?: number; limit?: number } = {}): Observable<WorkflowPage<{
     id: string;
+    warehouseId?: string;
     total: number | string;
     createdAt: string;
     items: Array<{ productName: string; quantity: number }>;
@@ -204,6 +205,7 @@ export class InventoryWorkflowApiService {
   createFulfillmentOrder(input: {
     saleId: string;
     fulfillmentType?: 'pickup' | 'delivery';
+    pickupSlotId?: string;
     recipientName?: string;
     deliveryAddress?: string;
     pickupLocation?: string;

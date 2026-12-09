@@ -9,6 +9,7 @@ import { PosOperationsApiService } from '../../../../core/data-access/pos-operat
 import { PosApiService } from '../../../../core/data-access/pos-api.service';
 import { InventoryApiService } from '../../../../core/data-access/inventory-api.service';
 import { CustomerApiService } from '../../../../core/data-access/customer-api.service';
+import { BranchApiService } from '../../../../core/data-access/branch-api.service';
 import {
   CashierShift,
   ApiErrorLogEntry,
@@ -23,6 +24,7 @@ import {
   PaymentSettlementImport,
   PosTransactionAnomaly,
   PosAnalytics,
+  PosProfitabilityAnalytics,
   PosBusinessPolicy,
   PosGiftCard,
   PosPriceRule,
@@ -30,6 +32,7 @@ import {
   PosPromotion,
   SaleVoidRequest,
   ServiceReadiness,
+  PosRegister,
 } from '../../../../shared/models/pos-operations.models';
 import { UiAdminShell } from '../../../../shared/ui/admin-shell/ui-admin-shell';
 import { UiButton } from '../../../../shared/ui/button/ui-button';
@@ -38,8 +41,9 @@ import { formatMoney } from '../../../../shared/utils/format-money';
 import { Product } from '../../../../shared/models/product.models';
 import { InventoryWarehouse } from '../../domain/models/inventory.models';
 import { Customer } from '../../domain/models/customer.models';
+import { StoreBranch } from '../../../../shared/models/branch.models';
 
-type PosSection = 'analytics' | 'promotions' | 'gift-cards' | 'settlements' | 'shifts' | 'offline' | 'policies' | 'readiness' | 'pricing' | 'risk-review' | 'loyalty-rewards';
+type PosSection = 'analytics' | 'promotions' | 'gift-cards' | 'settlements' | 'shifts' | 'offline' | 'policies' | 'readiness' | 'pricing' | 'risk-review' | 'loyalty-rewards' | 'registers';
 const today = (): string => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Jakarta' }).format(new Date());
 const daysAgo = (days: number): string => {
   const date = new Date(`${today()}T00:00:00+07:00`);
@@ -68,6 +72,7 @@ export class PosOperationsPage implements OnInit {
   private readonly productsApi = inject(PosApiService);
   private readonly inventoryApi = inject(InventoryApiService);
   private readonly customersApi = inject(CustomerApiService);
+  private readonly branchesApi = inject(BranchApiService);
   private initialized = false;
   private productsLoaded = false;
   private warehousesLoaded = false;
@@ -82,6 +87,7 @@ export class PosOperationsPage implements OnInit {
   protected readonly from = signal(daysAgo(30));
   protected readonly to = signal(today());
   protected readonly analytics = signal<PosAnalytics | null>(null);
+  protected readonly profitability = signal<PosProfitabilityAnalytics | null>(null);
   protected readonly businessPolicy = signal<PosBusinessPolicy | null>(null);
   protected readonly readiness = signal<ServiceReadiness | null>(null);
   protected readonly recentErrors = signal<ApiErrorLogEntry[]>([]);
@@ -111,6 +117,9 @@ export class PosOperationsPage implements OnInit {
   protected readonly paymentDisputes = signal<PaymentDispute[]>([]);
   protected readonly saleVoidRequests = signal<SaleVoidRequest[]>([]);
   protected readonly transactionAnomalies = signal<PosTransactionAnomaly[]>([]);
+  protected readonly registers = signal<PosRegister[]>([]);
+  protected readonly branches = signal<StoreBranch[]>([]);
+  protected readonly registerDraft = signal({ branchId: '', code: '', name: '' });
   protected readonly anomalyReviewFilter = signal<'all' | 'open' | 'reviewed'>('open');
   protected readonly voidDecisionDrafts = signal<Record<string, string>>({});
   protected readonly anomalyReviewDrafts = signal<Record<string, string>>({});
@@ -182,6 +191,56 @@ export class PosOperationsPage implements OnInit {
     maxRedemptions: '',
   });
   protected readonly formatMoney = formatMoney;
+  protected formatCashDenominations(
+    denominations: Array<{ denomination: number; count: number }> | null | undefined,
+  ): string {
+    if (!denominations?.length) return '—';
+    const breakdown = denominations
+      .filter((entry) => entry.count > 0)
+      .map((entry) => `${this.formatMoney(entry.denomination)} × ${entry.count}`)
+      .join(', ');
+    return breakdown || '0';
+  }
+
+  protected updateRegisterDraft(field: 'branchId' | 'code' | 'name', value: string): void {
+    this.registerDraft.update((draft) => ({ ...draft, [field]: value }));
+  }
+
+  protected createRegister(): void {
+    const draft = this.registerDraft();
+    if (!draft.branchId || !draft.code.trim() || !draft.name.trim()) {
+      this.errorMessage.set('Pilih cabang dan lengkapi kode serta nama register.');
+      return;
+    }
+    this.saving.set(true);
+    this.api.createRegister({
+      branchId: draft.branchId,
+      code: draft.code.trim(),
+      name: draft.name.trim(),
+    }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (register) => {
+        this.registerDraft.set({ branchId: draft.branchId, code: '', name: '' });
+        this.saving.set(false);
+        this.successMessage.set(`Register ${register.code} berhasil dibuat.`);
+        this.load();
+      },
+      error: (error: unknown) => this.fail(error, 'Register tidak dapat dibuat.'),
+    });
+  }
+
+  protected deactivateRegister(register: PosRegister): void {
+    if (!window.confirm(`Nonaktifkan register ${register.code} (${register.name})?`)) return;
+    this.saving.set(true);
+    this.api.deactivateRegister(register.id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: () => {
+        this.saving.set(false);
+        this.successMessage.set(`Register ${register.code} dinonaktifkan.`);
+        this.load();
+      },
+      error: (error: unknown) => this.fail(error, 'Register tidak dapat dinonaktifkan.'),
+    });
+  }
+
   protected readonly sections: Array<{ id: PosSection; label: string }> = [
     { id: 'analytics', label: 'Analitik' },
     { id: 'promotions', label: 'Promosi & Kupon' },
@@ -193,6 +252,7 @@ export class PosOperationsPage implements OnInit {
     { id: 'loyalty-rewards', label: 'Reward Loyalty' },
     { id: 'pricing', label: 'Harga per Kanal/Cabang' },
     { id: 'risk-review', label: 'Void & Anomali' },
+    { id: 'registers', label: 'Register Fisik' },
     { id: 'readiness', label: 'Kesiapan Layanan' },
   ];
 
@@ -225,6 +285,12 @@ export class PosOperationsPage implements OnInit {
   }
 
   private loadReferences(section: PosSection): void {
+    if (section === 'registers') {
+      this.branchesApi.list().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+        next: (branches) => this.branches.set(branches.filter((branch) => branch.active)),
+        error: (error: unknown) => this.fail(error),
+      });
+    }
     if (section !== 'pricing' && section !== 'promotions') return;
     if (!this.productsLoaded) {
       this.productsApi.getProducts({ page: 1, limit: 100 }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
@@ -262,8 +328,31 @@ export class PosOperationsPage implements OnInit {
     const complete = () => this.loading.set(false);
     switch (this.section()) {
       case 'analytics':
-        this.api.getAnalytics(this.from(), this.to()).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-          next: (data) => { this.analytics.set(data); complete(); },
+        forkJoin({
+          summary: this.api.getAnalytics(this.from(), this.to()),
+          profitability: this.api.getProfitabilityAnalytics(this.from(), this.to()),
+        }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+          next: ({ summary, profitability }) => {
+            this.analytics.set(summary);
+            this.profitability.set(profitability);
+            complete();
+          },
+          error: (error: unknown) => this.fail(error, complete),
+        });
+        break;
+      case 'registers':
+        forkJoin({
+          registers: this.api.listRegisters(),
+          branches: this.branchesApi.list(),
+        }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+          next: ({ registers, branches }) => {
+            this.registers.set(registers);
+            this.branches.set(branches.filter((branch) => branch.active));
+            if (!this.registerDraft().branchId && branches.length) {
+              this.registerDraft.update((draft) => ({ ...draft, branchId: branches[0].id }));
+            }
+            complete();
+          },
           error: (error: unknown) => this.fail(error, complete),
         });
         break;

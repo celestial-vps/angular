@@ -50,6 +50,7 @@ describe('CashierPage navigation', () => {
     onFixture?: (fixture: ComponentFixture<CashierPage>) => void,
     posOperationsApi: Record<string, unknown> = {},
     inventoryApi: Record<string, unknown> = {},
+    offlineStore: Record<string, unknown> = {},
   ): Promise<HTMLElement> {
     await TestBed.configureTestingModule({
       imports: [CashierPage],
@@ -72,6 +73,18 @@ describe('CashierPage navigation', () => {
           useValue: {
             getProducts,
             getDailyReport,
+            checkout: vi.fn(() => of({
+              id: 'sale-1',
+              status: 'done',
+              items: [],
+              subtotal: '0',
+              discountAmount: '0',
+              taxAmount: '0',
+              total: '0',
+              amountPaid: '0',
+              changeDue: '0',
+              createdAt: '2026-12-09T00:00:00.000Z',
+            })),
           },
         },
         {
@@ -91,11 +104,29 @@ describe('CashierPage navigation', () => {
             getCurrentShift: () => of(null),
             getActivePromotions: () => of([]),
             getBusinessPolicy: () => of({ currencyPerPoint: '1' }),
+            listRegisters: () => of([]),
+            getRegisterPreferences: () => of({ registerId: '', preferences: {}, updatedAt: null }),
+            getRegisterFavorites: () => of({ registerId: '', productIds: [], categoryIds: [] }),
+            updateRegisterPreferences: () => of({ registerId: '', preferences: {}, updatedAt: null }),
+            updateRegisterFavorites: () => of({ registerId: '', productIds: [], categoryIds: [] }),
             quoteCurrentPrices: () => of([]),
             ...posOperationsApi,
           },
         },
-        { provide: OfflineCheckoutStore, useValue: { list: () => Promise.resolve([]), update: vi.fn() } },
+        {
+          provide: OfflineCheckoutStore,
+          useValue: {
+            list: () => Promise.resolve([]),
+            update: vi.fn(),
+            listParkedCarts: () => Promise.resolve([]),
+            saveParkedCart: vi.fn(() => Promise.resolve()),
+            deleteParkedCart: vi.fn(() => Promise.resolve()),
+            getCashierDraft: () => Promise.resolve(null),
+            saveCashierDraft: vi.fn(() => Promise.resolve()),
+            deleteCashierDraft: vi.fn(() => Promise.resolve()),
+            ...offlineStore,
+          },
+        },
         {
           provide: InventoryApiService,
           useValue: {
@@ -193,6 +224,34 @@ describe('CashierPage navigation', () => {
     expect(warehouseSelect?.selectedOptions[0]?.textContent).toContain('Gudang Utama');
   });
 
+  it('records cashier cart additions in the scan and correction history', async () => {
+    const product: Product = {
+      id: '550e8400-e29b-41d4-a716-446655440088',
+      name: 'Produk Riwayat',
+      sku: 'HISTORY-1',
+      barcode: '1234567890123',
+      category: 'Umum',
+      salePrice: 100,
+      stock: 5,
+      unit: 'pcs',
+      active: true,
+    };
+    let fixture: ComponentFixture<CashierPage> | undefined;
+    const element = await render(
+      'cashier',
+      defaultDailyReport,
+      () => of({ data: [product], pagination: { page: 1, limit: 30, total: 1 } }),
+      (value) => { fixture = value; },
+    );
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    fixture?.detectChanges();
+    element.querySelector<HTMLButtonElement>('.product-card')?.click();
+    fixture?.detectChanges();
+
+    expect(element.querySelector('.cart-audit-panel')?.textContent).toContain('Produk Riwayat');
+    expect(element.querySelector('.cart-audit-entry')?.textContent).toContain('0 → 1');
+  });
+
   it('offers gift cards alongside cash, QRIS and EDC payment methods at checkout', async () => {
     const element = await render('cashier');
     const methodSelect = element.querySelector<HTMLSelectElement>('[aria-label="Metode pembayaran"]');
@@ -229,6 +288,175 @@ describe('CashierPage navigation', () => {
 
     expect(lookupGiftCard).toHaveBeenCalledWith('A'.repeat(40));
     expect(element.textContent).toContain('1234');
+  });
+
+  it('parks and clears the active cart on this device', async () => {
+    const product: Product = {
+      id: '550e8400-e29b-41d4-a716-446655440010',
+      name: 'Produk Parkir',
+      sku: 'PARK-1',
+      category: 'Umum',
+      salePrice: 2500,
+      stock: 5,
+      unit: 'pcs',
+      active: true,
+    };
+    const getProducts = vi.fn(() => of({
+      data: [product],
+      pagination: { page: 1, limit: 30, total: 1 },
+    }));
+    let fixture: ComponentFixture<CashierPage> | undefined;
+    const element = await render('cashier', defaultDailyReport, getProducts, (value) => {
+      fixture = value;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    fixture?.detectChanges();
+    element.querySelector<HTMLButtonElement>('[aria-label="Tambah Produk Parkir ke keranjang"]')?.click();
+    fixture?.detectChanges();
+    const nameInput = element.querySelector<HTMLInputElement>('[aria-label="Nama keranjang parkir"]');
+    nameInput!.value = 'Pesanan ditunda';
+    nameInput!.dispatchEvent(new Event('input', { bubbles: true }));
+    fixture?.detectChanges();
+    Array.from(element.querySelectorAll('button'))
+      .find((button) => button.textContent?.includes('Parkir keranjang'))?.click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    fixture?.detectChanges();
+
+    const store = TestBed.inject(OfflineCheckoutStore);
+    expect(store.saveParkedCart).toHaveBeenCalledWith(expect.objectContaining({
+      name: 'Pesanan ditunda',
+      userId: '550e8400-e29b-41d4-a716-446655440000',
+      items: [expect.objectContaining({ product, quantity: 1 })],
+    }));
+    expect(element.textContent).toContain('disimpan di perangkat ini');
+    expect(element.textContent).toContain('Keranjang masih kosong');
+  });
+
+  it('offers recovery for a saved cashier draft without restoring payment details', async () => {
+    const product: Product = {
+      id: '550e8400-e29b-41d4-a716-446655440012',
+      name: 'Produk Draft',
+      sku: 'DRAFT-1',
+      category: 'Umum',
+      salePrice: 4000,
+      stock: 5,
+      unit: 'pcs',
+      active: true,
+    };
+    const draft = {
+      userId: '550e8400-e29b-41d4-a716-446655440000',
+      savedAt: '2026-12-09T08:00:00.000Z',
+      expiresAt: '2026-12-10T08:00:00.000Z',
+      items: [{ product, quantity: 2, serialNumbers: [] }],
+      warehouseId: '550e8400-e29b-41d4-a716-446655440099',
+      customerId: '',
+      discountAmount: null,
+      couponCode: '',
+      loyaltyPoints: 0,
+      channel: 'in_store' as const,
+      fulfillmentType: 'counter' as const,
+    };
+    let fixture: ComponentFixture<CashierPage> | undefined;
+    const element = await render(
+      'cashier',
+      defaultDailyReport,
+      undefined,
+      (value) => { fixture = value; },
+      {},
+      {},
+      { getCashierDraft: () => Promise.resolve(draft) },
+    );
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    fixture?.detectChanges();
+
+    expect(element.textContent).toContain('Draft transaksi ditemukan');
+    expect(element.textContent).toContain('Pembayaran, faktur bisnis, nama penerima');
+    element.querySelector<HTMLButtonElement>('.parked-cart-panel .button-primary')?.click();
+    fixture?.detectChanges();
+    expect(element.textContent).toContain('Produk Draft');
+    expect(element.textContent).toContain('Periksa kembali harga, stok, pelanggan');
+  });
+
+  it('auto-saves only the cashier cart data and excludes product cost and payment details', async () => {
+    const product: Product = {
+      id: '550e8400-e29b-41d4-a716-446655440013',
+      name: 'Produk Autosave',
+      sku: 'AUTO-1',
+      category: 'Umum',
+      salePrice: 6000,
+      costPrice: 2500,
+      stock: 5,
+      unit: 'pcs',
+      active: true,
+    };
+    const getProducts = vi.fn(() => of({
+      data: [product],
+      pagination: { page: 1, limit: 30, total: 1 },
+    }));
+    const saveCashierDraft = vi.fn((_userId: string, _draft: unknown) => Promise.resolve());
+    let fixture: ComponentFixture<CashierPage> | undefined;
+    const element = await render(
+      'cashier',
+      defaultDailyReport,
+      getProducts,
+      (value) => { fixture = value; },
+      {},
+      {},
+      { saveCashierDraft },
+    );
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    fixture?.detectChanges();
+    element.querySelector<HTMLButtonElement>('[aria-label="Tambah Produk Autosave ke keranjang"]')?.click();
+    await new Promise((resolve) => setTimeout(resolve, 400));
+
+    expect(saveCashierDraft).toHaveBeenCalledOnce();
+    expect(saveCashierDraft).toHaveBeenCalledWith(
+      '550e8400-e29b-41d4-a716-446655440000',
+      expect.objectContaining({
+        items: [expect.objectContaining({ quantity: 1 })],
+      }),
+    );
+    const savedDraft = saveCashierDraft.mock.calls[0][1] as {
+      items: Array<{ product: Record<string, unknown> }>;
+      paymentMethod?: string;
+      amountPaid?: string;
+    };
+    expect(savedDraft).not.toHaveProperty('paymentMethod');
+    expect(savedDraft).not.toHaveProperty('amountPaid');
+    expect(savedDraft.items[0].product).not.toHaveProperty('costPrice');
+  });
+
+  it('keeps cashier training checkout local and does not create a sale', async () => {
+    const product: Product = {
+      id: '550e8400-e29b-41d4-a716-446655440011',
+      name: 'Produk Latihan',
+      sku: 'TRAIN-1',
+      category: 'Umum',
+      salePrice: 3000,
+      stock: 5,
+      unit: 'pcs',
+      active: true,
+    };
+    const getProducts = vi.fn(() => of({
+      data: [product],
+      pagination: { page: 1, limit: 30, total: 1 },
+    }));
+    let fixture: ComponentFixture<CashierPage> | undefined;
+    const element = await render('cashier', defaultDailyReport, getProducts, (value) => {
+      fixture = value;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    fixture?.detectChanges();
+    element.querySelector<HTMLButtonElement>('[aria-label="Tambah Produk Latihan ke keranjang"]')?.click();
+    const trainingSwitch = element.querySelector<HTMLInputElement>('.training-mode-toggle input');
+    trainingSwitch!.checked = true;
+    trainingSwitch!.dispatchEvent(new Event('change', { bubbles: true }));
+    fixture?.detectChanges();
+    element.querySelector<HTMLElement>('.checkout-button')?.click();
+    fixture?.detectChanges();
+
+    expect(TestBed.inject(PosApiService).checkout).not.toHaveBeenCalled();
+    expect(element.textContent).toContain('Tidak ada penjualan, pembayaran, atau perubahan stok');
   });
 
   it('shows only Sales navigation to cashiers', async () => {

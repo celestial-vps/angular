@@ -7,6 +7,7 @@ export interface SaleItem {
   unitPrice: number | string;
   quantity: number;
   lineTotal: number | string;
+  note?: string | null;
 }
 
 export interface SaleReturnSummary {
@@ -42,6 +43,12 @@ export interface Sale {
   failureReason?: string | null;
   cashierShiftId?: string | null;
   channel?: 'in_store' | 'online' | 'phone' | 'marketplace';
+  giftReceipt?: boolean;
+  businessInvoice?: {
+    companyName: string;
+    taxId: string;
+    billingAddress: string;
+  } | null;
   fulfillmentType?: 'counter' | 'pickup' | 'delivery';
   fulfillmentDetails?: {
     recipientName?: string | null;
@@ -55,7 +62,7 @@ export interface Sale {
 }
 
 export interface CheckoutRequest {
-  items: Array<{ productId: string; quantity: number; serialNumbers?: string[]; reservationId?: string }>;
+  items: Array<{ productId: string; quantity: number; serialNumbers?: string[]; reservationId?: string; note?: string }>;
   warehouseId?: string;
   discount: { type: 'amount' | 'percent'; value: string };
   taxRate: string;
@@ -67,6 +74,12 @@ export interface CheckoutRequest {
   cashierShiftId?: string;
   couponCode?: string;
   loyaltyPoints?: number;
+  giftReceipt?: boolean;
+  businessInvoice?: {
+    companyName: string;
+    taxId: string;
+    billingAddress: string;
+  };
   channel?: 'in_store' | 'online' | 'phone' | 'marketplace';
   fulfillment?: {
     type: 'counter' | 'pickup' | 'delivery';

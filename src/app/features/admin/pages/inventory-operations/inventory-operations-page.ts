@@ -12,6 +12,7 @@ import {
 } from '../../../../core/data-access/inventory-offline-store.service';
 import { InventoryWorkflowApiService } from '../../../../core/data-access/inventory-workflow-api.service';
 import { PosApiService } from '../../../../core/data-access/pos-api.service';
+import { PosOperationalControlsApiService } from '../../../../core/data-access/pos-operational-controls-api.service';
 import { RawMaterialApiService } from '../../../../core/data-access/raw-material-api.service';
 import { VendorApiService } from '../../../../core/data-access/vendor-api.service';
 import {
@@ -29,6 +30,7 @@ import { InventoryItemOption, InventoryLocation, InventoryWarehouse } from '../.
 import { RawMaterial } from '../../domain/models/raw-material.models';
 import { Vendor } from '../../domain/models/vendor.models';
 import { Product } from '../../../../shared/models/product.models';
+import { PickupSlot } from '../../../../shared/models/pos-operational-controls.models';
 import { UiAdminShell } from '../../../../shared/ui/admin-shell/ui-admin-shell';
 import { UiButton } from '../../../../shared/ui/button/ui-button';
 import { UiFormField } from '../../../../shared/ui/form-field/ui-form-field';
@@ -128,6 +130,7 @@ export class InventoryOperationsPage implements OnInit {
   private readonly offlineStore = inject(InventoryOfflineStoreService);
   private readonly inventory = inject(InventoryApiService);
   private readonly productsApi = inject(PosApiService);
+  private readonly posControlsApi = inject(PosOperationalControlsApiService);
   private readonly rawMaterialsApi = inject(RawMaterialApiService);
   private readonly vendorsApi = inject(VendorApiService);
   private initialized = false;
@@ -200,9 +203,11 @@ export class InventoryOperationsPage implements OnInit {
   protected readonly recallTargets = signal<RecallTarget[]>([]);
   protected readonly recallSearch = signal('');
   protected readonly fulfillmentOrders = signal<FulfillmentOrder[]>([]);
+  protected readonly pickupSlots = signal<PickupSlot[]>([]);
   protected readonly shipmentQuantities = signal<Record<string, Record<string, string>>>({});
   protected readonly eligibleSales = signal<Array<{
     id: string;
+    warehouseId?: string;
     total: number | string;
     createdAt: string;
     items: Array<{ productName: string; quantity: number }>;
@@ -244,7 +249,7 @@ export class InventoryOperationsPage implements OnInit {
   protected readonly recallReason = signal('');
   protected readonly fulfillmentDraft = signal({
     saleId: '', fulfillmentType: 'delivery',
-    recipientName: '', deliveryAddress: '', pickupLocation: '', carrier: '', trackingNumber: '',
+    recipientName: '', deliveryAddress: '', pickupLocation: '', pickupSlotId: '', carrier: '', trackingNumber: '',
   });
 
   protected readonly sections: Array<{ id: WorkflowSection; label: string }> = [
@@ -517,6 +522,17 @@ export class InventoryOperationsPage implements OnInit {
 
   protected updateFulfillment(key: keyof ReturnType<typeof this.fulfillmentDraft>, value: string): void {
     this.fulfillmentDraft.update((draft) => ({ ...draft, [key]: value }));
+  }
+
+  protected selectFulfillmentSale(saleId: string): void {
+    this.fulfillmentDraft.update((draft) => ({ ...draft, saleId, pickupSlotId: '' }));
+    this.pickupSlots.set([]);
+    const sale = this.eligibleSales().find((item) => item.id === saleId);
+    if (!sale?.warehouseId) return;
+    this.posControlsApi.listPickupSlots(sale.warehouseId).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (slots) => this.pickupSlots.set(slots),
+      error: (error: unknown) => this.fail(error, 'Slot pickup gagal dimuat untuk gudang transaksi.'),
+    });
   }
 
   protected updateTransfer(key: keyof ReturnType<typeof this.transferDraft>, value: string): void {
@@ -1025,15 +1041,15 @@ export class InventoryOperationsPage implements OnInit {
   protected createFulfillmentOrder(): void {
     const draft = this.fulfillmentDraft();
     if (!draft.saleId || (draft.fulfillmentType === 'delivery' && (!draft.recipientName.trim() || !draft.deliveryAddress.trim())) ||
-        (draft.fulfillmentType === 'pickup' && !draft.pickupLocation.trim())) {
-      this.errorMessage.set('Pilih transaksi dan lengkapi tujuan pickup atau detail penerima/alamat.');
+        (draft.fulfillmentType === 'pickup' && (!draft.pickupLocation.trim() || !draft.pickupSlotId))) {
+      this.errorMessage.set('Pilih transaksi, slot pickup yang masih tersedia, dan tujuan pickup atau detail penerima/alamat.');
       return;
     }
     this.run(this.workflows.createFulfillmentOrder({
       saleId: draft.saleId,
       fulfillmentType: draft.fulfillmentType as 'pickup' | 'delivery',
       ...(draft.fulfillmentType === 'pickup'
-        ? { pickupLocation: draft.pickupLocation.trim() }
+        ? { pickupLocation: draft.pickupLocation.trim(), pickupSlotId: draft.pickupSlotId }
         : { recipientName: draft.recipientName.trim(), deliveryAddress: draft.deliveryAddress.trim() }),
     }), 'Pesanan fulfillment berhasil dibuat.');
   }

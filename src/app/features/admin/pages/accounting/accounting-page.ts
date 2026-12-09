@@ -1,4 +1,4 @@
-import { DatePipe, UpperCasePipe } from '@angular/common';
+import { DatePipe, JsonPipe, UpperCasePipe } from '@angular/common';
 import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, OnInit, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
@@ -10,6 +10,10 @@ import {
   AccountingAccount,
   AccountingAccountType,
   AccountingAsset,
+  AccountingBankReconciliation,
+  AccountingBankReconciliationPreview,
+  AccountingBankReconciliationReviewLine,
+  AccountingBankStatementLine,
   AccountingDashboard,
   AccountingJournal,
   AccountingJournalRequest,
@@ -18,8 +22,13 @@ import {
   AccountingReceivableAging,
   AccountingReceivableFollowUp,
   AccountingPeriod,
+  AccountingCloseChecklist,
+  AccountingCloseChecklistTask,
   AccountingCashFlowForecast,
   AccountingFinancialScenario,
+  AccountingFxRate,
+  AccountingFxRevaluationResult,
+  AccountingRecurringJournal,
   AccountingReport,
   AccountingReportType,
   AccountingParty,
@@ -31,12 +40,12 @@ import { UiFormField } from '../../../../shared/ui/form-field/ui-form-field';
 import { apiErrorMessage } from '../../../../shared/utils/api-error-message';
 import { downloadCsv } from '../../../../shared/utils/csv-export';
 import { formatMoney } from '../../../../shared/utils/format-money';
-import { downloadXlsx } from '../../../../shared/utils/spreadsheet';
+import { downloadXlsx, readSpreadsheetFile } from '../../../../shared/utils/spreadsheet';
 import { SpreadsheetImport, SpreadsheetImportColumn } from '../../../../shared/ui/spreadsheet-import/spreadsheet-import';
 import { SpreadsheetRecord } from '../../../../shared/utils/spreadsheet';
 import { importSpreadsheetRows } from '../../../../shared/utils/spreadsheet-import';
 
-type AccountingMappingKey = Exclude<keyof AccountingSettings, 'paymentMethods' | 'taxRate'>;
+type AccountingMappingKey = Exclude<keyof AccountingSettings, 'paymentMethods' | 'taxRate' | 'functionalCurrency'>;
 interface JournalLineDraft {
   accountId: string;
   description: string;
@@ -79,6 +88,7 @@ const sectionTitles: Record<string, { title: string; description: string }> = {
   assets: { title: 'Aset Tetap', description: 'Atur umur manfaat aset dan posting penyusutan bulanan.' },
   close: { title: 'Tutup Buku', description: 'Kunci periode akuntansi agar jurnal baru tidak dapat dicatat pada periode tersebut.' },
   'cash-flow-forecast': { title: 'Prakiraan Arus Kas', description: 'Estimasi saldo kas dari pola historis dan tagihan yang belum lunas.' },
+  'recurring-journals': { title: 'Jurnal Berulang', description: 'Jadwalkan jurnal bulanan dan tinjau status posting secara idempoten.' },
   settings: { title: 'Pengaturan Akuntansi', description: 'Petakan akun untuk penjualan, persediaan, pajak, dan metode pembayaran.' },
 };
 
@@ -126,7 +136,7 @@ const firstOfMonth = localDate(new Date(today.getFullYear(), today.getMonth(), 1
 
 @Component({
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [DatePipe, FormsModule, UiAdminShell, UiButton, UiFormField, UpperCasePipe, SpreadsheetImport],
+  imports: [DatePipe, FormsModule, JsonPipe, UiAdminShell, UiButton, UiFormField, UpperCasePipe, SpreadsheetImport],
   selector: 'app-accounting-page',
   styleUrl: './accounting-page.scss',
   templateUrl: './accounting-page.html',
@@ -147,9 +157,43 @@ export class AccountingPage implements OnInit {
   protected readonly journals = signal<AccountingJournal[]>([]);
   protected readonly report = signal<AccountingReport | null>(null);
   protected readonly settings = signal<AccountingSettings | null>(null);
+  protected readonly fxRates = signal<AccountingFxRate[]>([]);
+  protected readonly fxRateDraft = signal({
+    currencyCode: 'USD',
+    effectiveDate: localDate(),
+    functionalUnitsPerUnit: '',
+    source: 'manual'
+  });
+  protected readonly fxRevaluationDraft = signal({
+    asOf: localDate(),
+    gainAccountId: '',
+    lossAccountId: ''
+  });
+  protected readonly fxRevaluationResult = signal<AccountingFxRevaluationResult | null>(null);
   protected readonly periods = signal<AccountingPeriod[]>([]);
+  protected readonly closeChecklist = signal<AccountingCloseChecklist | null>(null);
+  protected readonly closeChecklistNotes = signal<Record<string, string>>({});
   protected readonly cashFlowForecast = signal<AccountingCashFlowForecast | null>(null);
   protected readonly financialScenario = signal<AccountingFinancialScenario | null>(null);
+  protected readonly recurringJournals = signal<AccountingRecurringJournal[]>([]);
+  protected readonly bankReconciliations = signal<AccountingBankReconciliation[]>([]);
+  protected readonly expandedBankReconciliationId = signal('');
+  protected readonly bankReconciliationLines = signal<AccountingBankReconciliationReviewLine[]>([]);
+  protected readonly bankMatchChoices = signal<Record<string, string>>({});
+  protected readonly bankReconciliationPreview = signal<AccountingBankReconciliationPreview | null>(null);
+  protected readonly bankStatementInput = signal({
+    accountId: '',
+    statementReference: '',
+    statementDate: localDate(),
+  });
+  protected readonly bankStatementLines = signal<AccountingBankStatementLine[]>([]);
+  protected readonly recurringJournalDraft = signal({
+    name: '',
+    description: '',
+    startDate: localDate(),
+    endDate: '',
+    dayOfMonth: 1,
+  });
   protected readonly parties = signal<AccountingParty[]>([]);
   protected readonly openItems = signal<AccountingOpenItem[]>([]);
   protected readonly receivablesAging = signal<AccountingReceivableAging | null>(null);
@@ -174,6 +218,8 @@ export class AccountingPage implements OnInit {
   });
   protected readonly journalDate = signal(localDate());
   protected readonly journalDescription = signal('');
+  protected readonly journalCurrencyCode = signal('IDR');
+  protected readonly journalExchangeRate = signal('');
   protected readonly journalLines = signal<JournalLineDraft[]>([emptyLine(), emptyLine()]);
   protected readonly closeStartDate = signal(firstOfMonth);
   protected readonly closeEndDate = signal(localDate());
@@ -302,10 +348,13 @@ export class AccountingPage implements OnInit {
       forkJoin({
         accounts: this.accounting.getAccounts(),
         journals: this.accounting.getJournals(this.fromDate(), this.toDate()),
+        settings: this.accounting.getSettings(),
       }).subscribe({
         next: (result) => {
           this.accounts.set(result.accounts);
           this.journals.set(result.journals);
+          this.settings.set(result.settings);
+          this.journalCurrencyCode.set(result.settings.functionalCurrency);
           this.loading.set(false);
         },
         error: (error: unknown) => this.fail(error, 'Jurnal akuntansi gagal dimuat.'),
@@ -315,31 +364,60 @@ export class AccountingPage implements OnInit {
       forkJoin({
         accounts: this.accounting.getAccounts(),
         settings: this.accounting.getSettings(),
+        fxRates: this.accounting.getFxRates(),
       }).subscribe({
         next: (result) => {
           this.accounts.set(result.accounts);
           this.settings.set(result.settings);
+          this.fxRates.set(result.fxRates.data);
+          this.journalCurrencyCode.set(result.settings.functionalCurrency);
           this.loading.set(false);
         },
         error: (error: unknown) => this.fail(error, 'Pengaturan akuntansi gagal dimuat.'),
       });
     } else if (section === 'close') {
       this.loading.set(true);
-      this.accounting.getPeriods().subscribe({
-        next: (result) => { this.periods.set(result); this.loading.set(false); },
-        error: (error: unknown) => this.fail(error, 'Periode akuntansi gagal dimuat.'),
+      forkJoin({
+        periods: this.accounting.getPeriods(),
+        checklist: this.accounting.getCloseChecklist({
+          startDate: this.closeStartDate(),
+          endDate: this.closeEndDate(),
+        }),
+      }).subscribe({
+        next: (result) => {
+          this.periods.set(result.periods);
+          this.setCloseChecklist(result.checklist);
+          this.loading.set(false);
+        },
+        error: (error: unknown) => this.fail(error, 'Periode dan checklist akuntansi gagal dimuat.'),
       });
     } else if (section === 'cash-flow-forecast') {
       this.loadCashFlowForecast();
-    } else if (section === 'cash-bank' || section === 'expenses') {
+    } else if (section === 'recurring-journals') {
       this.loading.set(true);
       forkJoin({
         accounts: this.accounting.getAccounts(),
-        journals: this.accounting.getJournals(this.fromDate(), this.toDate()),
+        templates: this.accounting.getRecurringJournals(),
       }).subscribe({
         next: (result) => {
           this.accounts.set(result.accounts);
+          this.recurringJournals.set(result.templates);
+          this.loading.set(false);
+        },
+        error: (error: unknown) => this.fail(error, 'Jurnal berulang gagal dimuat.'),
+      });
+    } else if (section === 'cash-bank' || section === 'expenses') {
+      this.loading.set(true);
+      const requests = {
+        accounts: this.accounting.getAccounts(),
+        journals: this.accounting.getJournals(this.fromDate(), this.toDate()),
+        ...(section === 'cash-bank' ? { bankReconciliations: this.accounting.listBankReconciliations() } : {}),
+      };
+      forkJoin(requests).subscribe({
+        next: (result) => {
+          this.accounts.set(result.accounts);
           this.journals.set(result.journals);
+          if ('bankReconciliations' in result) this.bankReconciliations.set(result.bankReconciliations ?? []);
           this.loading.set(false);
         },
         error: (error: unknown) => this.fail(error, 'Transaksi kas dan jurnal gagal dimuat.'),
@@ -495,6 +573,71 @@ export class AccountingPage implements OnInit {
     this.journalLines.update((lines) => lines.map((line, current) => current === index ? { ...line, [key]: value } : line));
   }
 
+  protected updateFxRateDraft(
+    key: 'currencyCode' | 'effectiveDate' | 'functionalUnitsPerUnit' | 'source',
+    value: string,
+  ): void {
+    this.fxRateDraft.update((draft) => ({ ...draft, [key]: value }));
+  }
+
+  protected updateFxRevaluationDraft(
+    key: 'asOf' | 'gainAccountId' | 'lossAccountId',
+    value: string,
+  ): void {
+    this.fxRevaluationDraft.update((draft) => ({ ...draft, [key]: value }));
+  }
+
+  protected setFunctionalCurrency(currencyCode: string): void {
+    this.settings.update((settings) => settings ? { ...settings, functionalCurrency: currencyCode } : settings);
+  }
+
+  protected saveFxRate(): void {
+    const draft = this.fxRateDraft();
+    const functionalUnitsPerUnit = Number(draft.functionalUnitsPerUnit);
+    if (!/^[A-Z]{3}$/.test(draft.currencyCode) || !draft.effectiveDate ||
+        !Number.isFinite(functionalUnitsPerUnit) || functionalUnitsPerUnit <= 0 ||
+        !draft.source.trim()) {
+      this.errorMessage.set('Lengkapi mata uang, tanggal efektif, kurs positif, dan sumber kurs.');
+      return;
+    }
+    this.saving.set(true);
+    this.errorMessage.set('');
+    this.accounting.saveFxRate({ ...draft, functionalUnitsPerUnit, source: draft.source.trim() })
+      .subscribe({
+        next: (rate) => {
+          this.fxRates.update((rates) => [
+            rate,
+            ...rates.filter((existing) =>
+              !(existing.currencyCode === rate.currencyCode && existing.effectiveDate === rate.effectiveDate)),
+          ].sort((a, b) => b.effectiveDate.localeCompare(a.effectiveDate)));
+          this.successMessage.set(`Kurs ${rate.currencyCode} berhasil disimpan.`);
+          this.saving.set(false);
+        },
+        error: (error: unknown) => this.fail(error, 'Kurs mata uang gagal disimpan.'),
+      });
+  }
+
+  protected revalueFx(): void {
+    const draft = this.fxRevaluationDraft();
+    if (!draft.asOf || !draft.gainAccountId || !draft.lossAccountId ||
+        draft.gainAccountId === draft.lossAccountId) {
+      this.errorMessage.set('Pilih tanggal revaluasi serta akun pendapatan dan beban selisih kurs yang berbeda.');
+      return;
+    }
+    this.saving.set(true);
+    this.errorMessage.set('');
+    this.accounting.revalueFx(draft).subscribe({
+      next: (result) => {
+        this.fxRevaluationResult.set(result);
+        this.successMessage.set(result.status === 'already_revalued'
+          ? `Revaluasi tanggal ${result.asOf} sudah pernah diposting ke jurnal ${result.journalId}.`
+          : `Revaluasi diposting ke jurnal ${result.journalId}.`);
+        this.saving.set(false);
+      },
+      error: (error: unknown) => this.fail(error, 'Revaluasi kurs gagal diproses.'),
+    });
+  }
+
   protected addJournalLine(): void {
     this.journalLines.update((lines) => [...lines, emptyLine()]);
   }
@@ -508,9 +651,20 @@ export class AccountingPage implements OnInit {
       this.errorMessage.set('Jurnal harus memiliki minimal dua baris dengan total debit dan kredit yang seimbang.');
       return;
     }
+    const enteredExchangeRate = this.journalExchangeRate().trim();
+    if (this.journalCurrencyCode() !== (this.settings()?.functionalCurrency ?? 'IDR') &&
+        enteredExchangeRate !== '' &&
+        (!Number.isFinite(Number(enteredExchangeRate)) || Number(enteredExchangeRate) <= 0)) {
+      this.errorMessage.set('Kurs manual harus berupa angka positif.');
+      return;
+    }
     const input: AccountingJournalRequest = {
       entryDate: this.journalDate(),
       description: this.journalDescription().trim(),
+      currencyCode: this.journalCurrencyCode(),
+      ...(this.journalCurrencyCode() !== (this.settings()?.functionalCurrency ?? 'IDR') && enteredExchangeRate
+        ? { exchangeRate: Number(enteredExchangeRate) }
+        : {}),
       lines: this.journalLines().map((line) => ({
         accountId: line.accountId,
         ...(line.description.trim() ? { description: line.description.trim() } : {}),
@@ -533,6 +687,76 @@ export class AccountingPage implements OnInit {
         this.loadSection();
       },
       error: (error: unknown) => this.fail(error, 'Jurnal gagal disimpan.'),
+    });
+  }
+
+  protected updateRecurringJournalDraft<K extends keyof ReturnType<typeof this.recurringJournalDraft>>(
+    field: K,
+    value: ReturnType<typeof this.recurringJournalDraft>[K],
+  ): void {
+    this.recurringJournalDraft.update((current) => ({ ...current, [field]: value }));
+  }
+
+  protected createRecurringJournal(): void {
+    const draft = this.recurringJournalDraft();
+    if (!draft.name.trim() || !draft.description.trim() || !draft.startDate ||
+        draft.dayOfMonth < 1 || draft.dayOfMonth > 28 || !this.journalBalanced()) {
+      this.errorMessage.set('Lengkapi template dengan tanggal dan jurnal yang seimbang.');
+      return;
+    }
+    const lines = this.journalLines().map((line) => ({
+      accountId: line.accountId,
+      ...(line.description.trim() ? { description: line.description.trim() } : {}),
+      debit: String(line.debit ?? 0),
+      credit: String(line.credit ?? 0),
+    }));
+    if (lines.some((line) => !line.accountId)) {
+      this.errorMessage.set('Pilih akun untuk setiap baris jurnal berulang.');
+      return;
+    }
+    this.saving.set(true);
+    this.errorMessage.set('');
+    this.accounting.createRecurringJournal({
+      name: draft.name.trim(),
+      description: draft.description.trim(),
+      startDate: draft.startDate,
+      endDate: draft.endDate || null,
+      dayOfMonth: draft.dayOfMonth,
+      lines,
+    }).subscribe({
+      next: () => {
+        this.saving.set(false);
+        this.successMessage.set('Template jurnal bulanan berhasil dibuat.');
+        this.recurringJournalDraft.update((current) => ({ ...current, name: '', description: '' }));
+        this.journalLines.set([emptyLine(), emptyLine()]);
+        this.loadSection();
+      },
+      error: (error: unknown) => this.fail(error, 'Template jurnal berulang tidak dapat disimpan.'),
+    });
+  }
+
+  protected toggleRecurringJournal(template: AccountingRecurringJournal): void {
+    this.saving.set(true);
+    this.accounting.setRecurringJournalActive(template.id, !template.active).subscribe({
+      next: () => {
+        this.saving.set(false);
+        this.successMessage.set(template.active ? 'Template jurnal dinonaktifkan.' : 'Template jurnal diaktifkan.');
+        this.loadSection();
+      },
+      error: (error: unknown) => this.fail(error, 'Status template jurnal gagal diperbarui.'),
+    });
+  }
+
+  protected processDueRecurringJournals(): void {
+    this.saving.set(true);
+    this.errorMessage.set('');
+    this.accounting.processDueRecurringJournals(localDate()).subscribe({
+      next: (result) => {
+        this.saving.set(false);
+        this.successMessage.set(`${result.posted.length} jurnal diposting, ${result.skipped.length} dilewati, ${result.failures.length} gagal.`);
+        this.loadSection();
+      },
+      error: (error: unknown) => this.fail(error, 'Jurnal jatuh tempo gagal diproses.'),
     });
   }
 
@@ -582,6 +806,7 @@ export class AccountingPage implements OnInit {
       this.errorMessage.set('Lengkapi keterangan, akun lawan, dan jumlah transaksi kas/bank.');
       return;
     }
+
     this.saving.set(true);
     this.errorMessage.set('');
     this.accounting.createCashTransaction({
@@ -596,6 +821,133 @@ export class AccountingPage implements OnInit {
         this.loadSection();
       },
       error: (error: unknown) => this.fail(error, 'Transaksi kas/bank gagal disimpan.'),
+    });
+  }
+
+  protected updateBankStatementInput<K extends keyof ReturnType<typeof this.bankStatementInput>>(
+    key: K,
+    value: ReturnType<typeof this.bankStatementInput>[K],
+  ): void {
+    this.bankStatementInput.update((input) => ({ ...input, [key]: value }));
+    this.bankReconciliationPreview.set(null);
+  }
+
+  protected async readBankStatement(event: Event): Promise<void> {
+    const inputElement = event.target as HTMLInputElement;
+    const file = inputElement.files?.[0];
+    if (!file) return;
+    this.bankStatementLines.set([]);
+    this.bankReconciliationPreview.set(null);
+    try {
+      const table = await readSpreadsheetFile(file);
+      if (table.rows.length > 1000) throw new Error('Statement maksimal berisi 1.000 baris mutasi.');
+      const headers = table.headers.map((header) => header.trim().toLocaleLowerCase().replace(/[\s_-]+/g, ''));
+      const findColumn = (...names: string[]) => headers.findIndex((header) => names.includes(header));
+      const dateColumn = findColumn('date', 'tanggal', 'transactiondate', 'tgl');
+      const descriptionColumn = findColumn('description', 'keterangan', 'deskripsi', 'detail');
+      const directionColumn = findColumn('direction', 'arah', 'jenis', 'type');
+      const amountColumn = findColumn('amount', 'jumlah', 'nominal');
+      const referenceColumn = findColumn('reference', 'referensi', 'ref');
+      if ([dateColumn, descriptionColumn, directionColumn, amountColumn].some((column) => column < 0)) {
+        throw new Error('CSV harus memiliki kolom tanggal, keterangan, arah, dan jumlah.');
+      }
+
+      const lines = table.rows.map((row, index) => {
+        const transactionDate = this.statementDateValue(row[dateColumn]);
+        const description = String(row[descriptionColumn] ?? '').trim();
+        const direction = this.statementDirection(row[directionColumn]);
+        const amount = this.statementAmount(row[amountColumn]);
+        if (!transactionDate || !description || !direction || !amount) {
+          throw new Error(`Data mutasi pada baris ${index + 2} tidak valid.`);
+        }
+        const reference = referenceColumn >= 0 ? String(row[referenceColumn] ?? '').trim() : '';
+        return { transactionDate, description, direction, amount, ...(reference ? { reference } : {}) };
+      });
+      this.bankStatementLines.set(lines);
+      this.bankReconciliationPreview.set(null);
+      this.errorMessage.set('');
+      this.successMessage.set(`${lines.length} mutasi siap dicocokkan.`);
+    } catch (error) {
+      this.errorMessage.set(error instanceof Error ? error.message : 'Berkas statement tidak dapat dibaca.');
+    } finally {
+      inputElement.value = '';
+    }
+  }
+
+  protected previewBankStatement(): void {
+    const input = this.bankReconciliationInput();
+    if (!input) return;
+    this.saving.set(true);
+    this.accounting.previewBankReconciliation(input).subscribe({
+      next: (result) => {
+        this.bankReconciliationPreview.set(result);
+        this.successMessage.set(`${result.matchedCount} mutasi cocok; ${result.reviewCount} perlu ditinjau.`);
+        this.saving.set(false);
+      },
+      error: (error: unknown) => this.fail(error, 'Pencocokan mutasi bank gagal.'),
+    });
+  }
+
+  protected saveBankStatement(): void {
+    const input = this.bankReconciliationInput();
+    if (!input || !this.bankReconciliationPreview()) return;
+    this.saving.set(true);
+    this.accounting.saveBankReconciliation(input).subscribe({
+      next: () => {
+        this.bankReconciliationPreview.set(null);
+        this.bankStatementLines.set([]);
+        this.successMessage.set('Riwayat rekonsiliasi mutasi bank tersimpan.');
+        this.saving.set(false);
+        this.loadSection();
+      },
+      error: (error: unknown) => this.fail(error, 'Rekonsiliasi mutasi bank gagal disimpan.'),
+    });
+  }
+
+  protected toggleBankReconciliation(reconciliationId: string): void {
+    if (this.expandedBankReconciliationId() === reconciliationId) {
+      this.expandedBankReconciliationId.set('');
+      this.bankReconciliationLines.set([]);
+      return;
+    }
+    this.expandedBankReconciliationId.set(reconciliationId);
+    this.loading.set(true);
+    this.accounting.listBankReconciliationLines(reconciliationId).subscribe({
+      next: (lines) => {
+        this.bankReconciliationLines.set(lines);
+        this.bankMatchChoices.set({});
+        this.loading.set(false);
+      },
+      error: (error: unknown) => this.fail(error, 'Rincian rekonsiliasi tidak dapat dimuat.'),
+    });
+  }
+
+  protected chooseBankMatch(lineId: string, journalLineId: string): void {
+    this.bankMatchChoices.update((choices) => ({ ...choices, [lineId]: journalLineId }));
+  }
+
+  protected matchBankLine(line: AccountingBankReconciliationReviewLine): void {
+    const journalLineId = this.bankMatchChoices()[line.id];
+    const reconciliationId = this.expandedBankReconciliationId();
+    if (!journalLineId || !reconciliationId) {
+      this.errorMessage.set('Pilih jurnal yang akan dicocokkan.');
+      return;
+    }
+    this.saving.set(true);
+    this.accounting.matchBankReconciliationLine(reconciliationId, line.id, journalLineId).subscribe({
+      next: () => {
+        this.successMessage.set('Mutasi berhasil dicocokkan dengan jurnal.');
+        this.saving.set(false);
+        this.accounting.listBankReconciliationLines(reconciliationId).subscribe({
+          next: (lines) => this.bankReconciliationLines.set(lines),
+          error: (error: unknown) => this.fail(error, 'Rincian rekonsiliasi tidak dapat dimuat.'),
+        });
+        this.accounting.listBankReconciliations().subscribe({
+          next: (rows) => this.bankReconciliations.set(rows),
+          error: (error: unknown) => this.fail(error, 'Riwayat rekonsiliasi tidak dapat dimuat.'),
+        });
+      },
+      error: (error: unknown) => this.fail(error, 'Mutasi tidak dapat dicocokkan dengan jurnal tersebut.'),
     });
   }
 
@@ -958,6 +1310,63 @@ export class AccountingPage implements OnInit {
     this.settings.update((settings) => settings ? { ...settings, [key]: code } : settings);
   }
 
+  private bankReconciliationInput() {
+    const draft = this.bankStatementInput();
+    const lines = this.bankStatementLines();
+    if (!draft.accountId || !draft.statementReference.trim() || !draft.statementDate || !lines.length) {
+      this.errorMessage.set('Pilih akun bank, isi referensi dan tanggal statement, lalu muat CSV yang valid.');
+      return null;
+    }
+    this.errorMessage.set('');
+    return {
+      ...draft,
+      statementReference: draft.statementReference.trim(),
+      lines,
+    };
+  }
+
+  private statementDateValue(value: unknown): string | null {
+    if (value instanceof Date && !Number.isNaN(value.getTime())) return localDate(new Date(value));
+    const text = String(value ?? '').trim();
+    const isoDate = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text);
+    const slashDate = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(text);
+    const normalized = isoDate
+      ? text
+      : slashDate
+        ? `${slashDate[3]}-${slashDate[2].padStart(2, '0')}-${slashDate[1].padStart(2, '0')}`
+        : '';
+    if (!normalized) return null;
+    const parsed = new Date(`${normalized}T00:00:00.000Z`);
+    return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === normalized ? normalized : null;
+  }
+
+  private statementDirection(value: unknown): AccountingBankStatementLine['direction'] | null {
+    const direction = String(value ?? '').trim().toLocaleLowerCase();
+    if (['in', 'credit', 'cr', 'masuk', 'kredit', 'deposit'].includes(direction)) return 'in';
+    if (['out', 'debit', 'dr', 'keluar', 'withdrawal'].includes(direction)) return 'out';
+    return null;
+  }
+
+  private statementAmount(value: unknown): string | null {
+    if (typeof value === 'number') return Number.isFinite(value) && value > 0 ? value.toFixed(2) : null;
+    let text = String(value ?? '').trim().replace(/[^\d.,+-]/g, '');
+    if (!text || /[+-]/.test(text)) return null;
+    const comma = text.lastIndexOf(',');
+    const dot = text.lastIndexOf('.');
+    if (comma >= 0 && dot >= 0) {
+      const decimalSeparator = comma > dot ? ',' : '.';
+      const thousandsSeparator = decimalSeparator === ',' ? /\./g : /,/g;
+      text = text.replace(thousandsSeparator, '').replace(decimalSeparator, '.');
+    } else if (comma >= 0) {
+      const decimals = text.length - comma - 1;
+      text = decimals > 0 && decimals <= 2 ? text.replace(',', '.') : text.replace(/,/g, '');
+    } else if (dot >= 0 && text.length - dot - 1 === 3) {
+      text = text.replace(/\./g, '');
+    }
+    const parsed = Number(text);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed.toFixed(2) : null;
+  }
+
   protected updatePaymentMethod(key: AccountingPaymentMethod, code: string): void {
     this.settings.update((settings) => settings
       ? { ...settings, paymentMethods: { ...settings.paymentMethods, [key]: code } }
@@ -1016,6 +1425,105 @@ export class AccountingPage implements OnInit {
       },
       error: (error: unknown) => this.fail(error, 'Periode gagal ditutup.'),
     });
+  }
+
+  protected updateCloseChecklistNote(taskId: string, value: string): void {
+    this.closeChecklistNotes.update((notes) => ({ ...notes, [taskId]: value }));
+  }
+
+  protected approvedCloseTaskCount(): number {
+    return this.closeChecklist()?.tasks.filter((task) => task.status === 'approved').length ?? 0;
+  }
+
+  protected loadCloseChecklist(): void {
+    const range = this.closeChecklistRange();
+    if (!range) return;
+    this.loading.set(true);
+    this.accounting.getCloseChecklist(range).subscribe({
+      next: (checklist) => {
+        this.setCloseChecklist(checklist);
+        this.loading.set(false);
+      },
+      error: (error: unknown) => this.fail(error, 'Checklist tutup buku gagal dimuat.'),
+    });
+  }
+
+  protected createCloseChecklist(): void {
+    const range = this.closeChecklistRange();
+    if (!range) return;
+    this.saving.set(true);
+    this.errorMessage.set('');
+    this.accounting.createCloseChecklist(range).subscribe({
+      next: (checklist) => {
+        this.setCloseChecklist(checklist);
+        this.successMessage.set('Checklist tutup buku berhasil disiapkan.');
+        this.saving.set(false);
+      },
+      error: (error: unknown) => this.fail(error, 'Checklist tutup buku gagal dibuat.'),
+    });
+  }
+
+  protected completeCloseChecklistTask(task: AccountingCloseChecklistTask): void {
+    const checklist = this.closeChecklist();
+    if (!checklist) return;
+    this.saving.set(true);
+    this.errorMessage.set('');
+    this.accounting.completeCloseChecklistTask(
+      checklist.id,
+      task.id,
+      this.closeChecklistNotes()[task.id] ?? '',
+    ).subscribe({
+      next: (updated) => {
+        this.setCloseChecklist(updated);
+        this.successMessage.set(`Tugas "${task.title}" ditandai selesai dan menunggu peninjauan.`);
+        this.saving.set(false);
+      },
+      error: (error: unknown) => this.fail(error, 'Tugas checklist gagal diselesaikan.'),
+    });
+  }
+
+  protected reviewCloseChecklistTask(
+    task: AccountingCloseChecklistTask,
+    decision: 'approve' | 'reject',
+  ): void {
+    const checklist = this.closeChecklist();
+    if (!checklist) return;
+    this.saving.set(true);
+    this.errorMessage.set('');
+    this.accounting.reviewCloseChecklistTask(checklist.id, task.id, {
+      decision,
+      note: this.closeChecklistNotes()[task.id] ?? '',
+    }).subscribe({
+      next: (updated) => {
+        this.setCloseChecklist(updated);
+        this.successMessage.set(decision === 'approve'
+          ? `Tugas "${task.title}" disetujui.`
+          : `Tugas "${task.title}" ditolak dan dikembalikan untuk diperbaiki.`);
+        this.saving.set(false);
+      },
+      error: (error: unknown) => this.fail(error, 'Peninjauan tugas checklist gagal disimpan.'),
+    });
+  }
+
+  private closeChecklistRange(): { startDate: string; endDate: string } | null {
+    const startDate = this.closeStartDate();
+    const endDate = this.closeEndDate();
+    if (startDate > endDate) {
+      this.errorMessage.set('Tanggal awal periode tidak boleh melewati tanggal akhir.');
+      return null;
+    }
+    this.errorMessage.set('');
+    return { startDate, endDate };
+  }
+
+  private setCloseChecklist(checklist: AccountingCloseChecklist | null): void {
+    this.closeChecklist.set(checklist);
+    this.closeChecklistNotes.set(Object.fromEntries(
+      (checklist?.tasks ?? []).map((task) => [
+        task.id,
+        task.status === 'completed' ? task.reviewNote ?? '' : task.completionNote ?? '',
+      ]),
+    ));
   }
 
   protected reopenPeriod(period: AccountingPeriod): void {

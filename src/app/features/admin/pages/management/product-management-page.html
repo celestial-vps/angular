@@ -226,7 +226,7 @@
           </div>
           <app-search-field
             label="Cari produk"
-            placeholder="Nama, SKU, atau kategori"
+            placeholder="Nama, SKU, kategori, atau barcode"
             [value]="productSearch()"
             (valueChange)="searchProducts($event)"
           />
@@ -240,6 +240,45 @@
             ↻
           </button>
         </div>
+        @if (barcodeAliasProduct(); as aliasProduct) {
+          <section class="admin-form-card" aria-label="Kelola barcode alternatif">
+            <div class="form-card-heading">
+              <div>
+                <h3>Barcode alternatif · {{ aliasProduct.name }}</h3>
+                <p>Barcode ini akan mengarah ke produk yang sama saat dicari atau dipindai.</p>
+              </div>
+              <button class="text-button" type="button" (click)="closeBarcodeAliases()">Tutup</button>
+            </div>
+            <form class="form-grid" (ngSubmit)="saveBarcodeAlias()">
+              <app-form-field label="Barcode" forId="productAliasBarcode" [required]="true">
+                <input id="productAliasBarcode" name="productAliasBarcode" required maxlength="120" [ngModel]="barcodeAliasDraft().barcode" (ngModelChange)="updateBarcodeAliasDraft('barcode', $event)" />
+              </app-form-field>
+              <app-form-field label="Label (opsional)" forId="productAliasLabel">
+                <input id="productAliasLabel" name="productAliasLabel" maxlength="80" placeholder="Contoh: Kemasan lama" [ngModel]="barcodeAliasDraft().label" (ngModelChange)="updateBarcodeAliasDraft('label', $event)" />
+              </app-form-field>
+              <div class="product-actions">
+                <app-button buttonClass="admin-primary-button" type="submit" [disabled]="savingBarcodeAlias()" [loading]="savingBarcodeAlias()">
+                  Tambah barcode
+                </app-button>
+              </div>
+            </form>
+            @if (loadingBarcodeAliases()) {
+              <div class="admin-empty">Memuat barcode...</div>
+            } @else if (barcodeAliases().length) {
+              <ul>
+                @for (alias of barcodeAliases(); track alias.id) {
+                  <li>
+                    <strong>{{ alias.barcode }}</strong>
+                    <span>{{ alias.label || 'Tanpa label' }}</span>
+                    <button class="table-deactivate-button" type="button" (click)="removeBarcodeAlias(alias)">Nonaktifkan</button>
+                  </li>
+                }
+              </ul>
+            } @else {
+              <div class="admin-empty">Belum ada barcode alternatif untuk produk ini.</div>
+            }
+          </section>
+        }
         @if (loadingProducts()) {
           <div class="admin-empty">Memuat produk...</div>
         } @else if (products().length) {
@@ -287,6 +326,13 @@
                           (click)="printProductLabel(product)"
                         >
                           Cetak label
+                        </button>
+                        <button
+                          class="table-edit-button"
+                          type="button"
+                          (click)="manageBarcodeAliases(product)"
+                        >
+                          Barcode alternatif
                         </button>
                         <button
                           class="table-deactivate-button"

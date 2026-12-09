@@ -8,7 +8,7 @@ import {
   UserRoleUpdateRequest,
   UserUpdateRequest,
 } from '../../../shared/models/identity.models';
-import { Product, ProductRequest } from '../../../shared/models/product.models';
+import { Product, ProductBarcodeAlias, ProductRequest } from '../../../shared/models/product.models';
 import { CheckoutRequest, Sale } from '../../../shared/models/sales.models';
 
 export interface PosRepository {
@@ -25,6 +25,9 @@ export interface PosRepository {
   previewProductImport(skus: string[]): Observable<{ existingSkus: Array<{ id: string; sku: string }> }>;
   createProduct(request: ProductRequest): Observable<Product>;
   updateProduct(id: string, request: Omit<ProductRequest, 'stock'>): Observable<Product>;
+  getProductBarcodeAliases(id: string): Observable<ProductBarcodeAlias[]>;
+  createProductBarcodeAlias(id: string, request: { barcode: string; label?: string }): Observable<ProductBarcodeAlias>;
+  deactivateProductBarcodeAlias(id: string, aliasId: string): Observable<void>;
   changeProductStock(id: string, adjustment: number): Observable<Product>;
   deleteProduct(id: string): Observable<void>;
   uploadProductImage(id: string, image: File): Observable<Product>;

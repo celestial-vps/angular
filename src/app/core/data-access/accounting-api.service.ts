@@ -4,6 +4,10 @@ import { Observable } from 'rxjs';
 import {
   AccountingAccount,
   AccountingAsset,
+  AccountingBankReconciliation,
+  AccountingBankReconciliationReviewLine,
+  AccountingBankReconciliationPreview,
+  AccountingBankStatementLine,
   AccountingDashboard,
   AccountingJournal,
   AccountingJournalRequest,
@@ -12,8 +16,12 @@ import {
   AccountingReceivableAging,
   AccountingReceivableFollowUp,
   AccountingPeriod,
+  AccountingCloseChecklist,
   AccountingCashFlowForecast,
   AccountingFinancialScenario,
+  AccountingFxRatesResponse,
+  AccountingFxRevaluationResult,
+  AccountingRecurringJournal,
   AccountingReport,
   AccountingReportType,
   AccountingParty,
@@ -34,6 +42,49 @@ export class AccountingApiService implements AccountingRepository {
     return this.http.get<AccountingDashboard>(`${this.baseUrl}/dashboard`, { params: this.range(from, to) });
   }
 
+  listBankReconciliations(): Observable<AccountingBankReconciliation[]> {
+    return this.http.get<AccountingBankReconciliation[]>(`${this.baseUrl}/bank-reconciliations`);
+  }
+
+  listBankReconciliationLines(reconciliationId: string): Observable<AccountingBankReconciliationReviewLine[]> {
+    return this.http.get<AccountingBankReconciliationReviewLine[]>(
+      `${this.baseUrl}/bank-reconciliations/${reconciliationId}/lines`
+    );
+  }
+
+  matchBankReconciliationLine(reconciliationId: string, lineId: string, journalLineId: string): Observable<{
+    reconciliationId: string;
+    lineId: string;
+    journalLineId: string;
+    matchStatus: 'matched';
+  }> {
+    return this.http.post<{ reconciliationId: string; lineId: string; journalLineId: string; matchStatus: 'matched' }>(
+      `${this.baseUrl}/bank-reconciliations/${reconciliationId}/lines/${lineId}/match`,
+      { journalLineId }
+    );
+  }
+
+  previewBankReconciliation(input: {
+    accountId: string;
+    statementReference: string;
+    statementDate: string;
+    lines: AccountingBankStatementLine[];
+  }): Observable<AccountingBankReconciliationPreview> {
+    return this.http.post<AccountingBankReconciliationPreview>(`${this.baseUrl}/bank-reconciliations/preview`, input);
+  }
+
+  saveBankReconciliation(input: {
+    accountId: string;
+    statementReference: string;
+    statementDate: string;
+    lines: AccountingBankStatementLine[];
+  }): Observable<AccountingBankReconciliationPreview & { id: string; status: 'saved' }> {
+    return this.http.post<AccountingBankReconciliationPreview & { id: string; status: 'saved' }>(
+      `${this.baseUrl}/bank-reconciliations`,
+      input
+    );
+  }
+
   getAccounts(): Observable<AccountingAccount[]> {
     return this.http.get<AccountingAccount[]>(`${this.baseUrl}/accounts`);
   }
@@ -52,6 +103,39 @@ export class AccountingApiService implements AccountingRepository {
 
   createJournal(input: AccountingJournalRequest): Observable<AccountingJournal> {
     return this.http.post<AccountingJournal>(`${this.baseUrl}/journals`, input);
+  }
+
+  getRecurringJournals(): Observable<AccountingRecurringJournal[]> {
+    return this.http.get<AccountingRecurringJournal[]>(`${this.baseUrl}/recurring-journals`);
+  }
+
+  createRecurringJournal(input: {
+    name: string;
+    description: string;
+    startDate: string;
+    endDate: string | null;
+    dayOfMonth: number;
+    lines: AccountingJournalRequest['lines'];
+  }): Observable<AccountingRecurringJournal> {
+    return this.http.post<AccountingRecurringJournal>(`${this.baseUrl}/recurring-journals`, input);
+  }
+
+  setRecurringJournalActive(id: string, active: boolean): Observable<AccountingRecurringJournal> {
+    return this.http.patch<AccountingRecurringJournal>(`${this.baseUrl}/recurring-journals/${id}`, { active });
+  }
+
+  processDueRecurringJournals(asOf?: string): Observable<{
+    asOf: string;
+    posted: Array<{ templateId: string; periodDate: string; journalId: string }>;
+    skipped: Array<{ templateId: string; periodDate: string; reason: string }>;
+    failures: Array<{ templateId: string; periodDate: string; error: string }>;
+  }> {
+    return this.http.post<{
+      asOf: string;
+      posted: Array<{ templateId: string; periodDate: string; journalId: string }>;
+      skipped: Array<{ templateId: string; periodDate: string; reason: string }>;
+      failures: Array<{ templateId: string; periodDate: string; error: string }>;
+    }>(`${this.baseUrl}/recurring-journals/process-due`, { asOf });
   }
 
   createOpeningBalance(input: AccountingJournalRequest): Observable<AccountingJournal> {
@@ -137,8 +221,56 @@ export class AccountingApiService implements AccountingRepository {
     return this.http.patch<AccountingSettings>(`${this.baseUrl}/settings`, input);
   }
 
+  getFxRates(currencyCode?: string): Observable<AccountingFxRatesResponse> {
+    const params = currencyCode ? new HttpParams().set('currencyCode', currencyCode) : undefined;
+    return this.http.get<AccountingFxRatesResponse>(`${this.baseUrl}/fx-rates`, { params });
+  }
+
+  saveFxRate(input: {
+    currencyCode: string; effectiveDate: string; functionalUnitsPerUnit: number; source: string;
+  }): Observable<AccountingFxRatesResponse['data'][number]> {
+    return this.http.put<AccountingFxRatesResponse['data'][number]>(`${this.baseUrl}/fx-rates`, input);
+  }
+
+  revalueFx(input: {
+    asOf: string; gainAccountId: string; lossAccountId: string;
+  }): Observable<AccountingFxRevaluationResult> {
+    return this.http.post<AccountingFxRevaluationResult>(`${this.baseUrl}/fx-revaluations`, input);
+  }
+
   getPeriods(): Observable<AccountingPeriod[]> {
     return this.http.get<AccountingPeriod[]>(`${this.baseUrl}/periods`);
+  }
+
+  getCloseChecklist(input: { startDate: string; endDate: string }): Observable<AccountingCloseChecklist | null> {
+    const params = new HttpParams().set('startDate', input.startDate).set('endDate', input.endDate);
+    return this.http.get<AccountingCloseChecklist | null>(`${this.baseUrl}/periods/close-checklists`, { params });
+  }
+
+  createCloseChecklist(input: { startDate: string; endDate: string }): Observable<AccountingCloseChecklist> {
+    return this.http.post<AccountingCloseChecklist>(`${this.baseUrl}/periods/close-checklists`, input);
+  }
+
+  completeCloseChecklistTask(
+    checklistId: string,
+    taskId: string,
+    note: string,
+  ): Observable<AccountingCloseChecklist> {
+    return this.http.patch<AccountingCloseChecklist>(
+      `${this.baseUrl}/periods/close-checklists/${checklistId}/tasks/${taskId}/complete`,
+      { note },
+    );
+  }
+
+  reviewCloseChecklistTask(
+    checklistId: string,
+    taskId: string,
+    input: { decision: 'approve' | 'reject'; note: string },
+  ): Observable<AccountingCloseChecklist> {
+    return this.http.post<AccountingCloseChecklist>(
+      `${this.baseUrl}/periods/close-checklists/${checklistId}/tasks/${taskId}/review`,
+      input,
+    );
   }
 
   closePeriod(input: { startDate: string; endDate: string }): Observable<AccountingPeriod> {

@@ -22,6 +22,14 @@ export interface Product {
   imageUrl?: string | null;
 }
 
+export interface ProductBarcodeAlias {
+  id: string;
+  productId: string;
+  barcode: string;
+  label: string | null;
+  active: boolean;
+}
+
 export interface ProductRequest {
   name: string;
   sku: string;

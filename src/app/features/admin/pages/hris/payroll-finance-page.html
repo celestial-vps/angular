@@ -1,0 +1,141 @@
+<main class="payroll-finance">
+  <header><p class="eyebrow">HRIS · KEUANGAN</p><h1>Integrasi Payroll & Akuntansi</h1><p>Atur akun COA, tinjau jurnal payroll, lalu posting ke buku besar setelah payroll disetujui.</p></header>
+  @if (message()) { <p class="notice">{{ message() }}</p> }
+  @if (error()) { <p class="error">{{ error() }}</p> }
+
+  <section class="panel"><h2>Pemetaan komponen ke COA</h2><p>Gunakan kode akun aktif dari bagan akun. Posting ditolak jika akun tidak ditemukan atau periode sudah ditutup.</p>
+    <div class="mapping-grid">
+      @for (item of [
+        {key:'salary', label:'Gaji pokok'}, {key:'allowance', label:'Tunjangan'}, {key:'overtime', label:'Lembur'},
+        {key:'employer_contribution', label:'Beban iuran pemberi kerja'}, {key:'employer_contribution_payable', label:'Utang iuran pemberi kerja'},
+        {key:'employee_deductions', label:'Utang potongan karyawan'}, {key:'net_payable', label:'Utang gaji bersih'}
+      ]; track item.key) {
+        <label>{{ item.label }}<input [name]="item.key" [ngModel]="accounts()[item.key]" (ngModelChange)="setAccount(item.key, $event)" /></label>
+      }
+    </div>
+    <button type="button" (click)="saveSettings()" [disabled]="busy()">Simpan pemetaan</button>
+  </section>
+
+  <section class="panel"><h2>Pratinjau dan posting</h2><div class="toolbar"><label>Payroll disetujui<select [ngModel]="selectedRunId()" (ngModelChange)="selectedRunId.set($event)"><option value="">Pilih periode payroll</option>@for (run of runs(); track run.id) { <option [value]="run.id">{{ run.payrollMonth | slice:0:7 }} · {{ run.status }} · {{ money(run.netTotal) }}</option> }</select></label><button type="button" (click)="loadPreview()" [disabled]="busy() || !selectedRunId()">Buat pratinjau</button><button type="button" (click)="postJournal()" [disabled]="busy() || !preview()">Posting jurnal</button></div>
+    @if (preview(); as item) {
+      <p>Periode {{ month(item['payrollMonth']) }} · {{ item['employeeCount'] }} karyawan · Debit {{ money(item['debitTotal']) }} · Kredit {{ money(item['creditTotal']) }}</p>
+      <div class="table-wrap"><table><thead><tr><th>Komponen</th><th>COA</th><th>Cabang</th><th>Cost center</th><th>Arah</th><th>Nilai</th></tr></thead><tbody>
+        @for (line of $any(item['lines']); track $index) { <tr><td>{{ line.component }}</td><td>{{ line.accountCode }}</td><td>{{ line.branchCode }}</td><td>{{ line.costCenterCode }}</td><td>{{ line.direction }}</td><td>{{ money(line.amount) }}</td></tr> }
+      </tbody></table></div>
+    }
+    <div class="toolbar reversal"><label>Alasan pembatalan jurnal<input [ngModel]="reversalReason()" (ngModelChange)="reversalReason.set($event)" minlength="5" maxlength="1000" /></label><button type="button" (click)="reverseJournal()" [disabled]="busy() || reversalReason().trim().length < 5">Buat jurnal pembalik</button></div>
+  </section>
+
+  <section class="panel"><h2>Rekonsiliasi bank dan status pembayaran</h2>
+    <div class="toolbar"><label>Total pada mutasi bank<input type="number" min="0" step="0.01" [ngModel]="statementTotal()" (ngModelChange)="statementTotal.set($event)" /></label><label>Referensi mutasi<input [ngModel]="bankReference()" (ngModelChange)="bankReference.set($event)" /></label><button type="button" (click)="reconcileBank()" [disabled]="busy() || !selectedRunId() || statementTotal() === null">Rekonsiliasi</button></div>
+    <div class="table-wrap"><table><thead><tr><th>Karyawan</th><th>Nilai bersih</th><th>Nilai mutasi</th><th>Status</th><th>Aksi</th></tr></thead><tbody>
+      @for (payment of payments(); track payment['employee_id']) { <tr><td>{{ payment['employee_code'] }} · {{ payment['full_name'] }}</td><td>{{ money(payment['net_pay']) }}</td><td><input type="number" min="0" step="0.01" [ngModel]="statementAmounts()[$any(payment['employee_id'])]" (ngModelChange)="setStatementAmount($any(payment['employee_id']),$event)" /></td><td>{{ payment['status'] }}</td><td><button type="button" (click)="setPaid($any(payment['employee_id']))" [disabled]="payment['status'] === 'paid'">Tandai dibayar</button></td></tr> } @empty { <tr><td colspan="5">Pilih payroll dan buat pratinjau untuk memuat rincian pembayaran.</td></tr> }
+    </tbody></table></div>
+    <button type="button" (click)="reconcileBankPerEmployee()" [disabled]="busy() || !payments().length">Rekonsiliasi semua karyawan per baris</button>
+  </section>
+
+  <section class="panel"><h2>Jurnal payroll</h2><div class="table-wrap"><table><thead><tr><th>Periode</th><th>Status</th><th>Jurnal</th><th>Jurnal pembalik</th></tr></thead><tbody>
+    @for (entry of entries(); track entry['id']) { <tr><td>{{ month(entry['payroll_month']) }}</td><td>{{ entry['status'] }}</td><td>{{ entry['journal_id'] || '—' }}</td><td>{{ entry['reversal_journal_id'] || '—' }}</td></tr> } @empty { <tr><td colspan="4">Belum ada jurnal payroll.</td></tr> }
+  </tbody></table></div></section>
+
+  <section class="panel"><h2>Perubahan kompensasi dengan persetujuan</h2><div class="mapping-grid">
+    <label>Karyawan<select [ngModel]="compensationDraft().employeeId" (ngModelChange)="updateCompensation('employeeId',$event)"><option value="">Pilih karyawan</option>@for (employee of employees(); track employee.id) { <option [value]="employee.id">{{ employee.employeeCode }} · {{ employee.fullName }}</option> }</select></label>
+    <label>Gaji pokok baru<input type="number" min="0" [ngModel]="compensationDraft().newSalary" (ngModelChange)="updateCompensation('newSalary',$event)" /></label>
+    <label>Tunjangan baru<input type="number" min="0" [ngModel]="compensationDraft().newAllowance" (ngModelChange)="updateCompensation('newAllowance',$event)" /></label>
+    <label>Berlaku mulai<input type="month" [ngModel]="compensationDraft().effectiveDate.slice(0,7)" (ngModelChange)="updateCompensation('effectiveDate',$event + '-01')" /></label>
+    <label>Alasan<input required minlength="5" [ngModel]="compensationDraft().reason" (ngModelChange)="updateCompensation('reason',$event)" /></label>
+  </div><button type="button" (click)="submitCompensation()">Ajukan perubahan</button>
+    <div class="table-wrap"><table><thead><tr><th>Karyawan</th><th>Perubahan</th><th>Efektif</th><th>Alasan</th><th>Status</th><th>Aksi</th></tr></thead><tbody>
+      @for (change of compensationChanges(); track change['id']) { <tr><td>{{ change['employee_code'] }} · {{ change['full_name'] }}</td><td>{{ money(change['old_salary']) }} → {{ money(change['new_salary']) }}</td><td>{{ change['effective_date'] }}</td><td>{{ change['reason'] }}</td><td>{{ change['status'] }}</td><td>@if (change['status'] === 'pending') { <button type="button" (click)="decideCompensation(change,'approved')">Setujui</button><button type="button" (click)="decideCompensation(change,'rejected')">Tolak</button> }</td></tr> } @empty { <tr><td colspan="6">Belum ada permintaan perubahan kompensasi.</td></tr> }
+    </tbody></table></div>
+    <div class="toolbar"><label>Simulasi kenaikan (%)<input type="number" min="0" max="500" step="0.1" [ngModel]="raisePercent()" (ngModelChange)="raisePercent.set($event)" /></label><button type="button" (click)="runRaiseSimulation()">Hitung dampak biaya</button></div>
+    @if (raiseSimulation(); as simulation) { <p>{{ simulation['headcount'] }} karyawan · biaya sekarang {{ money(simulation['currentMonthlyCost']) }} · proyeksi {{ money(simulation['projectedMonthlyCost']) }} / bulan · dampak tahunan {{ money(simulation['annualizedImpact']) }}</p> }
+  </section>
+
+  <section class="panel"><h2>Peringatan payroll dan rekening pembayaran</h2>
+    @if (selectedRunId()) { <h3>Anomali payroll terpilih</h3><ul>@for (anomaly of anomalies(); track anomaly['employee_id']) { <li>{{ anomaly['employee_code'] }} · {{ anomaly['full_name'] }} — {{ $any(anomaly['flags']).join(', ') }}</li> } @empty { <li>Tidak ditemukan anomali berdasarkan perbandingan historis.</li> }</ul> }
+    <h3>Rekening bank yang digunakan bersama</h3><ul>@for (duplicate of duplicatePayouts(); track duplicate['account_fingerprint']) { <li>{{ $any(duplicate['employee_codes']).join(', ') }} menggunakan rekening yang sama.</li> } @empty { <li>Tidak ditemukan rekening terduplikasi.</li> }</ul>
+  </section>
+
+  <section class="panel"><h2>Koreksi jurnal payroll</h2><div class="mapping-grid">
+    <label>Deskripsi<input [ngModel]="correctionDraft().description" (ngModelChange)="updateCorrection('description',$event)" /></label>
+    <label>Alasan wajib<input required minlength="5" [ngModel]="correctionDraft().reason" (ngModelChange)="updateCorrection('reason',$event)" /></label>
+    <label>Akun beban (COA)<input [ngModel]="correctionDraft().expenseAccountCode" (ngModelChange)="updateCorrection('expenseAccountCode',$event)" /></label>
+    <label>Akun lawan (COA)<input [ngModel]="correctionDraft().payableAccountCode" (ngModelChange)="updateCorrection('payableAccountCode',$event)" /></label>
+    <label>Nilai koreksi<input type="number" min="0.01" step="0.01" [ngModel]="correctionDraft().amount" (ngModelChange)="updateCorrection('amount',$event)" /></label>
+  </div><button type="button" (click)="createCorrection()" [disabled]="!selectedRunId() || correctionDraft().amount <= 0">Ajukan koreksi untuk payroll terpilih</button>
+    <div class="table-wrap"><table><thead><tr><th>Periode</th><th>Deskripsi</th><th>Alasan</th><th>Status</th><th>Aksi</th></tr></thead><tbody>
+      @for (correction of corrections(); track correction['id']) { <tr><td>{{ month(correction['payroll_month']) }}</td><td>{{ correction['description'] }}</td><td>{{ correction['reason'] }}</td><td>{{ correction['status'] }}</td><td>@if (correction['status'] === 'pending') { <button type="button" (click)="decideCorrection(correction,'approved')">Setujui</button><button type="button" (click)="decideCorrection(correction,'rejected')">Tolak</button> } @if (correction['status'] === 'approved') { <button type="button" (click)="postCorrection(correction)">Posting</button> }</td></tr> } @empty { <tr><td colspan="5">Belum ada koreksi payroll.</td></tr> }
+    </tbody></table></div>
+  </section>
+
+  <section class="panel"><h2>Kewajiban payroll</h2><div class="table-wrap"><table><thead><tr><th>Periode</th><th>Jenis</th><th>Nilai</th><th>Terbayar</th><th>Jatuh tempo</th><th></th></tr></thead><tbody>
+    @for (liability of liabilities(); track liability['id']) { <tr><td>{{ month(liability['payroll_month']) }}</td><td>{{ liability['liability_type'] }}</td><td>{{ money(liability['amount']) }}</td><td>{{ money(liability['settled_amount']) }}</td><td>{{ liability['due_date'] || '—' }}</td><td><button type="button" (click)="settleLiability(liability)">Tandai lunas</button></td></tr> } @empty { <tr><td colspan="6">Belum ada kewajiban payroll terbuka.</td></tr> }
+  </tbody></table></div><h3>Prakiraan kewajiban terbuka</h3><p>@for (forecast of liabilityForecast(); track forecast['liability_type']) { <span>{{ forecast['liability_type'] }}: {{ money(forecast['outstanding_total']) }} · {{ forecast['item_count'] }} item; </span> } @empty { Tidak ada kewajiban terbuka. }</p></section>
+
+  <section class="panel"><h2>Checklist dan penguncian payroll</h2><button type="button" (click)="loadCloseChecklist()" [disabled]="!selectedRunId()">Muat checklist periode terpilih</button>
+    @if (closeChecklist(); as checklist) { <ul>@for (task of $any(checklist['tasks']); track task.key) { <li><label><input type="checkbox" [checked]="task.complete" [disabled]="checklist['status'] === 'locked'" (change)="setChecklistTask(task,$any($event.target).checked)" />{{ task.label }}</label></li> }</ul><p>Status: {{ checklist['status'] }}</p><button type="button" (click)="lockChecklist()" [disabled]="checklist['status'] !== 'complete'">Kunci periode payroll</button> }
+  </section>
+
+  <section class="panel"><h2>Permintaan buka kembali periode payroll</h2><div class="toolbar"><label>Bulan payroll<input type="month" [ngModel]="reopenDraft().month" (ngModelChange)="updateReopenDraft('month',$event)" /></label><label>Alasan<input minlength="5" [ngModel]="reopenDraft().reason" (ngModelChange)="updateReopenDraft('reason',$event)" /></label><button type="button" (click)="requestReopen()">Ajukan pembukaan kembali</button></div>
+    <div class="table-wrap"><table><thead><tr><th>Periode</th><th>Pemohon</th><th>Alasan</th><th>Status</th><th>Aksi</th></tr></thead><tbody>@for (item of reopenRequests(); track item['id']) { <tr><td>{{ month(item['payroll_month']) }}</td><td>{{ item['requester_name'] }}</td><td>{{ item['reason'] }}</td><td>{{ item['status'] }}</td><td>@if (item['status'] === 'pending') { <button type="button" (click)="decideReopen(item,'approved')">Setujui</button><button type="button" (click)="decideReopen(item,'rejected')">Tolak</button> }</td></tr> } @empty { <tr><td colspan="5">Tidak ada permintaan pembukaan kembali.</td></tr> }</tbody></table></div>
+  </section>
+
+  <section class="panel"><h2>Perubahan rekening gaji</h2><p>Karyawan mengajukan perubahan dari profilnya. Data rekening baru menunggu persetujuan dan tersimpan dalam bentuk terenkripsi.</p>
+    <div class="table-wrap"><table><thead><tr><th>Karyawan</th><th>Bank</th><th>Pemilik</th><th>Alasan</th><th>Status</th><th>Aksi</th></tr></thead><tbody>
+      @for (item of payoutChangeRequests(); track item['id']) { <tr><td>{{ item['employee_code'] }} · {{ item['full_name'] }}</td><td>{{ item['bank_name'] }}</td><td>{{ item['account_holder'] }}</td><td>{{ item['reason'] }}</td><td>{{ item['status'] }}</td><td>@if (item['status'] === 'pending') { <button type="button" (click)="decidePayoutChange(item,'approved')">Setujui</button><button type="button" (click)="decidePayoutChange(item,'rejected')">Tolak</button> }</td></tr> } @empty { <tr><td colspan="6">Tidak ada permintaan perubahan rekening yang menunggu.</td></tr> }
+    </tbody></table></div>
+  </section>
+
+  <section class="panel"><h2>Uang muka perjalanan dan pinjaman karyawan</h2>
+    <h3>Permintaan perjalanan dinas</h3><div class="table-wrap"><table><thead><tr><th>Karyawan</th><th>Tujuan</th><th>Tanggal</th><th>Nilai</th><th>Status</th><th>Aksi</th></tr></thead><tbody>
+      @for (item of travelAdvances(); track item['id']) { <tr><td>{{ item['employee_code'] }} · {{ item['full_name'] }}</td><td>{{ item['destination'] }}</td><td>{{ item['start_date'] }} – {{ item['end_date'] }}</td><td>{{ money(item['amount']) }}</td><td>{{ item['status'] }}</td><td>@if (item['status'] === 'pending') { <button type="button" (click)="decideAdvance(item,'approved')">Setujui</button><button type="button" (click)="decideAdvance(item,'rejected')">Tolak</button> } @if (item['status'] === 'approved') { <button type="button" (click)="decideAdvance(item,'paid')">Tandai dibayar</button> }</td></tr> } @empty { <tr><td colspan="6">Belum ada uang muka perjalanan.</td></tr> }
+    </tbody></table></div>
+    <h3>Pinjaman dan cicilan payroll</h3><div class="table-wrap"><table><thead><tr><th>Karyawan</th><th>Pokok</th><th>Sisa</th><th>Cicilan</th><th>Status</th><th>Aksi</th></tr></thead><tbody>
+      @for (item of employeeLoans(); track item['id']) { <tr><td>{{ item['employee_code'] }} · {{ item['full_name'] }}</td><td>{{ money(item['principal']) }}</td><td>{{ money(item['balance']) }}</td><td>{{ money(item['installment_amount']) }}</td><td>{{ item['status'] }}</td><td>@if (item['status'] === 'pending') { <button type="button" (click)="decideLoan(item,'approved')">Setujui</button><button type="button" (click)="decideLoan(item,'rejected')">Tolak</button> }</td></tr> } @empty { <tr><td colspan="6">Belum ada pinjaman karyawan.</td></tr> }
+    </tbody></table></div>
+  </section>
+
+  <section class="panel"><h2>Benefit dan kebijakan reimbursement</h2><h3>Benefit karyawan yang tersedia</h3><ul>@for (item of benefitPlans(); track item['id']) { <li>{{ item['name'] }} · {{ item['category'] }} · biaya pemberi kerja {{ money(item['employer_cost']) }} / biaya karyawan {{ money(item['employee_cost']) }}</li> } @empty { <li>Belum ada benefit yang dikonfigurasi.</li> }</ul>
+    <h3>Rekonsiliasi tagihan benefit</h3><div class="table-wrap"><table><thead><tr><th>Benefit</th><th>Periode</th><th>Referensi</th><th>Estimasi</th><th>Ditagihkan</th><th>Status</th><th></th></tr></thead><tbody>@for (item of benefitInvoices(); track item['id']) { <tr><td>{{ item['plan_name'] }}</td><td>{{ item['period_start'] }} – {{ item['period_end'] }}</td><td>{{ item['vendor_reference'] }}</td><td>{{ money(item['expected_amount']) }}</td><td>{{ money(item['billed_amount']) }}</td><td>{{ item['status'] }} · {{ item['paid'] ? 'lunas' : 'belum dibayar' }}</td><td>@if (item['status'] === 'matched' && !item['paid']) { <button type="button" (click)="markBenefitInvoicePaid(item)">Tandai lunas</button> }</td></tr> } @empty { <tr><td colspan="7">Belum ada tagihan benefit yang direkonsiliasi.</td></tr> }</tbody></table></div>
+    <h3>Kebijakan klaim</h3><div class="table-wrap"><table><thead><tr><th>Kategori</th><th>Departemen</th><th>Batas per klaim</th><th>Batas bulanan</th><th>Bukti wajib</th><th>COA</th></tr></thead><tbody>@for (item of expensePolicies(); track item['id']) { <tr><td>{{ item['category'] }}</td><td>{{ item['department'] || 'Semua' }}</td><td>{{ money(item['max_amount']) }}</td><td>{{ item['monthly_limit'] ? money(item['monthly_limit']) : '—' }}</td><td>{{ item['requires_receipt'] ? 'Ya' : 'Tidak' }}</td><td>{{ item['expense_account_code'] || '—' }}</td></tr> } @empty { <tr><td colspan="6">Belum ada kebijakan reimbursement khusus.</td></tr> }</tbody></table></div>
+  </section>
+
+  <section class="panel"><h2>Rekonsiliasi buku besar dan paket penutupan</h2><div class="toolbar"><button type="button" (click)="loadClosePackage()" [disabled]="!selectedRunId()">Muat paket penutupan</button><button type="button" (click)="downloadFinanceAudit()" [disabled]="!selectedRunId()">Ekspor audit CSV</button></div>
+    @if (journalReconciliation(); as reconciliation) { <p>Jurnal {{ reconciliation['journalId'] }} — {{ reconciliation['matches'] ? 'Sesuai dengan pratinjau payroll' : 'Ada selisih; tinjau rincian' }}</p> }
+    @if (closePackage(); as report) { <p>Payroll {{ month($any(report['run'])['payroll_month']) }} · {{ $any(report['payments']).length }} status pembayaran · {{ $any(report['audit']).length }} peristiwa audit · checklist {{ $any(report['checklist'])?.status || 'belum dibuat' }}</p> }
+  </section>
+
+  <section class="panel"><h2>Analitik biaya dan produktivitas HR</h2><div class="toolbar"><label>Dari<input type="date" [ngModel]="periodFrom()" (ngModelChange)="periodFrom.set($event)" /></label><label>Sampai<input type="date" [ngModel]="periodTo()" (ngModelChange)="periodTo.set($event)" /></label><button type="button" (click)="loadPeriodAnalytics()">Perbarui analitik</button></div>
+    @if (payrollForecast(); as forecast) { <p>Prakiraan periode berikutnya berdasarkan {{ forecast['history_months'] }} payroll: {{ money(forecast['projected_labor_cost']) }} biaya tenaga kerja · {{ numberValue(forecast['projected_headcount']) | number:'1.0-1' }} karyawan · payroll bersih {{ money(forecast['projected_net_pay']) }}.</p> }
+    <h3>Biaya tenaga kerja per jam dan lembur</h3><div class="table-wrap"><table><thead><tr><th>Bulan</th><th>Cabang / departemen</th><th>Biaya tenaga kerja</th><th>Biaya lembur</th><th>Absen</th><th>Jam</th><th>Biaya/jam</th></tr></thead><tbody>@for (item of laborAnalytics(); track $index) { <tr><td>{{ month(item['payroll_month']) }}</td><td>{{ item['branch_code'] }} / {{ item['department'] }}</td><td>{{ money(item['labor_cost']) }}</td><td>{{ money(item['overtime_cost']) }}</td><td>{{ item['absence_days'] }}</td><td>{{ numberValue(item['worked_hours']) | number:'1.0-1' }}</td><td>{{ money(item['labor_cost_per_hour']) }}</td></tr> } @empty { <tr><td colspan="7">Belum ada data payroll aktual.</td></tr> }</tbody></table></div>
+    <h3>Perbandingan payroll antarperiode</h3><div class="table-wrap"><table><thead><tr><th>Bulan</th><th>Karyawan</th><th>Gross</th><th>Potongan</th><th>Net</th></tr></thead><tbody>@for (item of periodComparison(); track item['payroll_month']) { <tr><td>{{ month(item['payroll_month']) }}</td><td>{{ item['employee_count'] }}</td><td>{{ money(item['gross_total']) }}</td><td>{{ money(item['deduction_total']) }}</td><td>{{ money(item['net_total']) }}</td></tr> } @empty { <tr><td colspan="5">Belum ada payroll disetujui dalam rentang ini.</td></tr> }</tbody></table></div>
+    <h3>Peringatan anggaran jadwal shift</h3><div class="table-wrap"><table><thead><tr><th>Bulan</th><th>Cabang / departemen</th><th>Shift terjadwal</th><th>Estimasi biaya</th><th>Anggaran payroll</th><th>Status</th></tr></thead><tbody>@for (item of shiftWarnings(); track $index) { <tr><td>{{ month(item['payroll_month']) }}</td><td>{{ item['branch_code'] }} / {{ item['department'] }}</td><td>{{ item['planned_shifts'] }}</td><td>{{ money(item['estimated_shift_cost']) }}</td><td>{{ item['payroll_budget'] === null ? '—' : money(item['payroll_budget']) }}</td><td>{{ item['over_budget'] ? 'Melebihi anggaran' : 'Dalam batas' }}</td></tr> } @empty { <tr><td colspan="6">Tidak ada jadwal shift dalam periode ini.</td></tr> }</tbody></table></div>
+    <h3>Turnover, rekrutmen, dan pelatihan</h3><p>@for (item of turnoverAnalytics(); track item['department']) { <span>{{ item['department'] }}: {{ item['hires'] }} masuk / {{ item['terminations'] }} keluar · aktif {{ item['current_headcount'] }}; </span> }</p>
+    <div class="table-wrap"><table><thead><tr><th>Lowongan</th><th>Departemen</th><th>Kandidat</th><th>Direkrut</th><th>Anggaran</th><th>Rata-rata hari</th></tr></thead><tbody>@for (item of recruitmentAnalytics(); track item['id']) { <tr><td>{{ item['title'] }}</td><td>{{ item['department'] }}</td><td>{{ item['candidates'] }}</td><td>{{ item['hired'] }}</td><td>{{ money(item['approved_budget']) }}</td><td>{{ numberValue(item['average_days_to_fill']) | number:'1.0-1' }}</td></tr> } @empty { <tr><td colspan="6">Belum ada lowongan di periode ini.</td></tr> }</tbody></table></div>
+    <div class="table-wrap"><table><thead><tr><th>Pelatihan</th><th>Peserta</th><th>Selesai</th><th>Anggaran</th><th>Biaya aktual</th><th>Biaya/peserta</th></tr></thead><tbody>@for (item of trainingAnalytics(); track item['id']) { <tr><td>{{ item['title'] }}</td><td>{{ item['enrollment_count'] }}</td><td>{{ item['completed_count'] }}</td><td>{{ money(item['budget_amount']) }}</td><td>{{ money(item['actual_cost']) }}</td><td>{{ money(item['cost_per_employee']) }}</td></tr> } @empty { <tr><td colspan="6">Belum ada program di periode ini.</td></tr> }</tbody></table></div>
+    <h3>Perubahan KPI setelah pelatihan</h3><p>@for (item of trainingImpact(); track item['id']) { <span>{{ item['title'] }}: {{ numberValue(item['average_kpi_before']) | number:'1.0-1' }} → {{ numberValue(item['average_kpi_after']) | number:'1.0-1' }} ({{ numberValue(item['average_score_change']) | number:'1.0-1' }} poin); </span> } @empty { Belum cukup data KPI sebelum dan setelah pelatihan. }</p>
+    <h3>Pola lembur berulang</h3><p>@for (item of overtimePatterns(); track item['employee_id']) { <span>{{ item['employee_code'] }} · {{ item['full_name'] }}: {{ item['overtime_hours'] }} jam dalam {{ item['months_with_overtime'] }} bulan; </span> } @empty { Tidak ada pola lembur berulang dalam rentang ini. }</p>
+    <h3>Klaim pengeluaran dan dokumen segera kedaluwarsa</h3><p>@for (item of expenseAnalytics(); track $index) { <span>{{ item['period'] }} · {{ item['category'] }}: {{ money(item['total_amount']) }}; </span> } @empty { Tidak ada klaim pada rentang ini. }</p>
+    <ul>@for (item of expiringDocuments(); track recordKey(item['source'], item['id'])) { <li>{{ item['employee_code'] }} · {{ item['name'] }} kedaluwarsa {{ item['expires_at'] }}</li> } @empty { <li>Tidak ada dokumen yang segera kedaluwarsa.</li> }</ul>
+  </section>
+
+  <section class="panel"><h2>Anggaran dan biaya tenaga kerja</h2><div class="mapping-grid">
+    <label>Mulai periode<input type="date" [ngModel]="budgetDraft().periodStart" (ngModelChange)="updateBudget('periodStart',$event)" /></label>
+    <label>Akhir periode<input type="date" [ngModel]="budgetDraft().periodEnd" (ngModelChange)="updateBudget('periodEnd',$event)" /></label>
+    <label>Kode cabang<input [ngModel]="budgetDraft().branchCode" (ngModelChange)="updateBudget('branchCode',$event)" /></label>
+    <label>Departemen<input required [ngModel]="budgetDraft().department" (ngModelChange)="updateBudget('department',$event)" /></label>
+    <label>Cost center<input [ngModel]="budgetDraft().costCenterCode" (ngModelChange)="updateBudget('costCenterCode',$event)" /></label>
+    <label>Anggaran payroll<input type="number" min="0" step="0.01" [ngModel]="budgetDraft().payrollBudget" (ngModelChange)="updateBudget('payrollBudget',$event)" /></label>
+    <label>Batas karyawan<input type="number" min="0" step="1" [ngModel]="budgetDraft().headcountBudget" (ngModelChange)="updateBudget('headcountBudget',$event)" /></label>
+    <label>Anggaran pelatihan<input type="number" min="0" step="0.01" [ngModel]="budgetDraft().trainingBudget" (ngModelChange)="updateBudget('trainingBudget',$event)" /></label>
+    <label>Anggaran rekrutmen<input type="number" min="0" step="0.01" [ngModel]="budgetDraft().recruitmentBudget" (ngModelChange)="updateBudget('recruitmentBudget',$event)" /></label>
+  </div><button type="button" (click)="saveBudget()" [disabled]="busy()">Simpan anggaran</button>
+    <div class="table-wrap"><table><thead><tr><th>Periode</th><th>Cabang / departemen</th><th>Anggaran</th><th>Karyawan</th><th>Status</th><th></th></tr></thead><tbody>
+      @for (budget of budgets(); track budget['id']) { <tr><td>{{ budget['period_start'] }} – {{ budget['period_end'] }}</td><td>{{ budget['branch_code'] }} / {{ budget['department'] }}</td><td>{{ money(budget['payroll_budget']) }}</td><td>{{ budget['headcount_budget'] }}</td><td>{{ budget['approved'] ? 'Disetujui' : 'Draft' }}</td><td>@if (!budget['approved']) { <button type="button" (click)="approveBudget($any(budget['id']))">Setujui</button> }</td></tr> } @empty { <tr><td colspan="6">Belum ada anggaran pada periode ini.</td></tr> }
+    </tbody></table></div>
+    <h3>Biaya aktual dan selisih anggaran</h3><div class="table-wrap"><table><thead><tr><th>Bulan</th><th>Cabang / departemen</th><th>Aktual</th><th>Anggaran</th><th>Selisih</th><th>Jumlah karyawan</th></tr></thead><tbody>
+      @for (actual of budgetActuals(); track $index) { <tr><td>{{ month(actual['payroll_month']) }}</td><td>{{ actual['branch_code'] }} / {{ actual['department'] }}</td><td>{{ money(actual['labor_cost']) }}</td><td>{{ actual['payroll_budget'] === null ? '—' : money(actual['payroll_budget']) }}</td><td>{{ actual['variance'] === null ? '—' : money(actual['variance']) }}</td><td>{{ actual['headcount'] }} / {{ actual['headcount_budget'] ?? '—' }}</td></tr> } @empty { <tr><td colspan="6">Belum ada payroll disetujui untuk periode yang dipilih.</td></tr> }
+    </tbody></table></div>
+  </section>
+</main>

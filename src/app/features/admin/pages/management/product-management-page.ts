@@ -11,7 +11,7 @@ import { Router } from '@angular/router';
 import { of, switchMap } from 'rxjs';
 import { AuthService } from '../../../../core/auth/auth.service';
 import { POS_REPOSITORY } from '../../../pos/application/pos-repository.token';
-import { PageResponse, Product, ProductRequest } from '../../../../shared/models/pos.models';
+import { PageResponse, Product, ProductBarcodeAlias, ProductRequest } from '../../../../shared/models/pos.models';
 import { PRODUCT_CATEGORY_REPOSITORY } from '../../application/product-category-repository.token';
 import { ProductCategory } from '../../domain/models/product-category.models';
 import { VENDOR_REPOSITORY } from '../../application/vendor-repository.token';
@@ -120,6 +120,11 @@ export class ProductManagementPage implements OnDestroy, OnInit {
   protected readonly formatMoney = formatMoney;
 
   protected readonly products = signal<Product[]>([]);
+  protected readonly barcodeAliasProduct = signal<Product | null>(null);
+  protected readonly barcodeAliases = signal<ProductBarcodeAlias[]>([]);
+  protected readonly barcodeAliasDraft = signal({ barcode: '', label: '' });
+  protected readonly loadingBarcodeAliases = signal(false);
+  protected readonly savingBarcodeAlias = signal(false);
   protected readonly parentProducts = signal<Product[]>([]);
   protected readonly loadingParentProducts = signal(false);
   protected readonly categories = signal<ProductCategory[]>([]);
@@ -179,6 +184,66 @@ export class ProductManagementPage implements OnDestroy, OnInit {
     this.productSearch.set(search);
     this.productPage.set(1);
     this.loadProducts();
+  }
+
+  protected manageBarcodeAliases(product: Product): void {
+    this.barcodeAliasProduct.set(product);
+    this.barcodeAliases.set([]);
+    this.loadingBarcodeAliases.set(true);
+    this.api.getProductBarcodeAliases(product.id).subscribe({
+      next: (aliases) => {
+        this.barcodeAliases.set(aliases);
+        this.loadingBarcodeAliases.set(false);
+      },
+      error: (error: unknown) => {
+        this.loadingBarcodeAliases.set(false);
+        this.setError(error, 'Barcode alternatif gagal dimuat.');
+      },
+    });
+  }
+
+  protected updateBarcodeAliasDraft(field: 'barcode' | 'label', value: string): void {
+    this.barcodeAliasDraft.update((draft) => ({ ...draft, [field]: value }));
+  }
+
+  protected saveBarcodeAlias(): void {
+    const product = this.barcodeAliasProduct();
+    const draft = this.barcodeAliasDraft();
+    if (!product || !draft.barcode.trim() || this.savingBarcodeAlias()) return;
+    this.savingBarcodeAlias.set(true);
+    this.api.createProductBarcodeAlias(product.id, {
+      barcode: draft.barcode.trim(),
+      ...(draft.label.trim() ? { label: draft.label.trim() } : {}),
+    }).subscribe({
+      next: (alias) => {
+        this.barcodeAliases.update((aliases) => [...aliases, alias].sort((a, b) => a.barcode.localeCompare(b.barcode)));
+        this.barcodeAliasDraft.set({ barcode: '', label: '' });
+        this.savingBarcodeAlias.set(false);
+        this.successMessage.set('Barcode alternatif berhasil ditambahkan.');
+      },
+      error: (error: unknown) => {
+        this.savingBarcodeAlias.set(false);
+        this.setError(error, 'Barcode alternatif gagal disimpan.');
+      },
+    });
+  }
+
+  protected removeBarcodeAlias(alias: ProductBarcodeAlias): void {
+    const product = this.barcodeAliasProduct();
+    if (!product) return;
+    this.api.deactivateProductBarcodeAlias(product.id, alias.id).subscribe({
+      next: () => {
+        this.barcodeAliases.update((aliases) => aliases.filter((item) => item.id !== alias.id));
+        this.successMessage.set('Barcode alternatif dinonaktifkan.');
+      },
+      error: (error: unknown) => this.setError(error, 'Barcode alternatif gagal dinonaktifkan.'),
+    });
+  }
+
+  protected closeBarcodeAliases(): void {
+    this.barcodeAliasProduct.set(null);
+    this.barcodeAliases.set([]);
+    this.barcodeAliasDraft.set({ barcode: '', label: '' });
   }
 
   protected setProductPage(page: number): void {

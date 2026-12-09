@@ -116,6 +116,17 @@
         <app-form-field label="Tanggal jurnal" forId="journalDate" [required]="true">
           <input id="journalDate" name="journalDate" type="date" required [ngModel]="journalDate()" (ngModelChange)="journalDate.set($event)" />
         </app-form-field>
+        <app-form-field label="Mata uang" forId="journalCurrency">
+          <input id="journalCurrency" name="journalCurrency" maxlength="3" pattern="[A-Za-z]{3}"
+            [ngModel]="journalCurrencyCode()" (ngModelChange)="journalCurrencyCode.set($event.toUpperCase())" />
+        </app-form-field>
+        @if (journalCurrencyCode() !== (settings()?.functionalCurrency ?? 'IDR')) {
+          <app-form-field label="Kurs ke mata uang fungsional" forId="journalExchangeRate">
+            <input id="journalExchangeRate" name="journalExchangeRate" type="number" min="0.00000001"
+              step="0.00000001" [ngModel]="journalExchangeRate()" (ngModelChange)="journalExchangeRate.set($event)" />
+          </app-form-field>
+          <p class="accounting-note">Kosongkan untuk memakai kurs tersimpan yang berlaku pada tanggal jurnal.</p>
+        }
         <app-form-field label="Keterangan" forId="journalDescription" [required]="true">
           <input id="journalDescription" name="journalDescription" maxlength="500" required [ngModel]="journalDescription()" (ngModelChange)="journalDescription.set($event)" />
         </app-form-field>
@@ -169,6 +180,100 @@
     </section>
   } @else if (section() === 'cash-bank') {
     <section class="admin-section accounting-panel" aria-label="Transaksi kas dan bank">
+      <section class="accounting-panel" aria-label="Rekonsiliasi mutasi bank dari berkas">
+        <h2>Rekonsiliasi mutasi bank dari CSV</h2>
+        <p class="accounting-note">Impor berkas dengan kolom tanggal, keterangan, arah, jumlah, dan referensi opsional. Pencocokan otomatis memakai akun, nilai, dan tanggal dalam rentang tiga hari. Hasil ambigu atau tidak cocok ditandai untuk tindak lanjut dan tidak mengubah jurnal.</p>
+        <div class="accounting-form">
+          <app-form-field label="Akun bank" forId="bankStatementAccount" [required]="true">
+            <select id="bankStatementAccount" name="bankStatementAccount" required [ngModel]="bankStatementInput().accountId" (ngModelChange)="updateBankStatementInput('accountId', $event)">
+              <option value="" disabled>Pilih akun bank</option>
+              @for (account of accounts(); track account.id) {
+                @if (account.active && account.type === 'asset') { <option [value]="account.id">{{ account.code }} · {{ account.name }}</option> }
+              }
+            </select>
+          </app-form-field>
+          <app-form-field label="Referensi statement" forId="bankStatementReference" [required]="true">
+            <input id="bankStatementReference" name="bankStatementReference" required maxlength="120" [ngModel]="bankStatementInput().statementReference" (ngModelChange)="updateBankStatementInput('statementReference', $event)" />
+          </app-form-field>
+          <app-form-field label="Tanggal statement" forId="bankStatementDate" [required]="true">
+            <input id="bankStatementDate" name="bankStatementDate" type="date" required [ngModel]="bankStatementInput().statementDate" (ngModelChange)="updateBankStatementInput('statementDate', $event)" />
+          </app-form-field>
+          <app-form-field label="Berkas CSV/XLSX" forId="bankStatementFile" [required]="true">
+            <input id="bankStatementFile" name="bankStatementFile" type="file" accept=".csv,.xlsx" (change)="readBankStatement($event)" />
+          </app-form-field>
+        </div>
+        @if (bankStatementLines().length) {
+          <p>{{ bankStatementLines().length }} mutasi dimuat.</p>
+          <div class="accounting-actions">
+            <app-button buttonClass="admin-secondary-button" type="button" [disabled]="saving()" (click)="previewBankStatement()">Pratinjau pencocokan</app-button>
+          </div>
+        }
+        @if (bankReconciliationPreview(); as preview) {
+          <div class="accounting-metrics">
+            <article><span>Cocok otomatis</span><strong>{{ preview.matchedCount }}</strong></article>
+            <article><span>Perlu ditinjau</span><strong>{{ preview.reviewCount }}</strong></article>
+          </div>
+          <div class="admin-table-scroll">
+            <table class="admin-table">
+              <thead><tr><th>Tanggal</th><th>Keterangan</th><th>Arus</th><th>Jumlah</th><th>Jurnal kandidat</th><th>Status</th></tr></thead>
+              <tbody>
+                @for (line of preview.lines; track $index) {
+                  <tr>
+                    <td>{{ line.transactionDate | date: 'mediumDate' }}</td>
+                    <td>{{ line.description }}</td>
+                    <td>{{ line.direction === 'in' ? 'Masuk' : 'Keluar' }}</td>
+                    <td>{{ formatMoney(line.amount) }}</td>
+                    <td>{{ line.journalDate ? (line.journalDate | date: 'mediumDate') + ' · ' + line.journalDescription : '—' }}</td>
+                    <td>{{ line.matchStatus === 'matched' ? 'Cocok' : line.matchStatus === 'ambiguous' ? 'Ambigu' : 'Tidak cocok' }}</td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+          <app-button buttonClass="admin-primary-button" type="button" [disabled]="saving()" [loading]="saving()" (click)="saveBankStatement()">Simpan hasil rekonsiliasi</app-button>
+        }
+        <h3>Riwayat impor statement bank</h3>
+        <div class="admin-table-scroll">
+          <table class="admin-table">
+            <thead><tr><th>Akun / tanggal</th><th>Statement</th><th>Tanggal</th><th>Cocok</th><th>Perlu ditinjau</th><th>Aksi</th></tr></thead>
+            <tbody>
+              @for (row of bankReconciliations(); track row.id) {
+                <tr>
+                  <td>{{ row.accountCode }} · {{ row.accountName }}</td>
+                  <td>{{ row.statementReference }}</td>
+                  <td>{{ row.statementDate | date: 'mediumDate' }}</td>
+                  <td>{{ row.matchedCount }} / {{ row.lineCount }}</td>
+                  <td>{{ row.reviewCount }}</td>
+                  <td><button type="button" class="admin-secondary-button" (click)="toggleBankReconciliation(row.id)">{{ expandedBankReconciliationId() === row.id ? 'Tutup rincian' : 'Tinjau rincian' }}</button></td>
+                </tr>
+                @if (expandedBankReconciliationId() === row.id) {
+                  @for (line of bankReconciliationLines(); track line.id) {
+                    <tr>
+                      <td>{{ line.transactionDate | date: 'mediumDate' }}</td>
+                      <td>{{ line.description }} @if (line.reference) { · {{ line.reference }} }</td>
+                      <td>{{ line.direction === 'in' ? 'Masuk' : 'Keluar' }} · {{ formatMoney(line.amount) }}</td>
+                      @if (line.matchStatus === 'matched') {
+                        <td colspan="3">Cocok dengan {{ line.journalDate | date: 'mediumDate' }} · {{ line.journalDescription }}</td>
+                      } @else {
+                        <td>
+                          <select [attr.aria-label]="'Pilih jurnal untuk mutasi ' + line.description" [ngModel]="bankMatchChoices()[line.id] ?? ''" (ngModelChange)="chooseBankMatch(line.id, $event)">
+                            <option value="">Pilih jurnal yang sesuai</option>
+                            @for (candidate of line.candidates; track candidate.journalLineId) {
+                              <option [value]="candidate.journalLineId">{{ candidate.entryDate | date: 'mediumDate' }} · {{ candidate.description }}</option>
+                            }
+                          </select>
+                        </td>
+                        <td>{{ line.matchStatus === 'ambiguous' ? 'Ambigu' : 'Belum cocok' }}</td>
+                        <td><button type="button" [disabled]="saving() || !line.candidates.length" (click)="matchBankLine(line)">Cocokkan</button></td>
+                      }
+                    </tr>
+                  }
+                }
+              } @empty { <tr><td colspan="6">Belum ada statement yang diimpor.</td></tr> }
+            </tbody>
+          </table>
+        </div>
+      </section>
       <app-spreadsheet-import [columns]="cashImportColumns" [busy]="importing()" (importRows)="importCashTransactions($event)" />
       <form class="accounting-form" (ngSubmit)="createCashTransaction()">
         <app-form-field label="Tanggal" forId="cashDate" [required]="true"><input id="cashDate" name="cashDate" type="date" required [ngModel]="cashDraft().entryDate" (ngModelChange)="updateCashDraft('entryDate', $event)" /></app-form-field>
@@ -309,9 +414,90 @@
       </div>
       <p class="accounting-note">Catat perolehan aset ke akun aset tetap dengan mengkredit akun pembayaran yang dipilih. Penyusutan garis lurus harus diposting berurutan setiap bulan dan hanya tersedia setelah perolehan dicatat.</p>
     </section>
+  } @else if (section() === 'recurring-journals') {
+    <section class="admin-section accounting-panel" aria-label="Jurnal berulang">
+      <div class="accounting-toolbar">
+        <p class="accounting-note">Template akan diposting setiap bulan pada tanggal 1–28 yang dipilih. Pemrosesan aman diulang dan jurnal yang gagal dapat dicoba kembali.</p>
+        <app-button buttonClass="admin-primary-button" [disabled]="saving()" [loading]="saving()" (click)="processDueRecurringJournals()">Proses yang jatuh tempo</app-button>
+      </div>
+      <form class="accounting-form accounting-journal-form" (ngSubmit)="createRecurringJournal()">
+        <app-form-field label="Nama template" forId="recurringName" [required]="true">
+          <input id="recurringName" name="recurringName" required maxlength="160" [ngModel]="recurringJournalDraft().name" (ngModelChange)="updateRecurringJournalDraft('name', $event)" />
+        </app-form-field>
+        <app-form-field label="Keterangan jurnal" forId="recurringDescription" [required]="true">
+          <input id="recurringDescription" name="recurringDescription" required maxlength="500" [ngModel]="recurringJournalDraft().description" (ngModelChange)="updateRecurringJournalDraft('description', $event)" />
+        </app-form-field>
+        <app-form-field label="Mulai berlaku" forId="recurringStartDate" [required]="true">
+          <input id="recurringStartDate" name="recurringStartDate" type="date" required [ngModel]="recurringJournalDraft().startDate" (ngModelChange)="updateRecurringJournalDraft('startDate', $event)" />
+        </app-form-field>
+        <app-form-field label="Berakhir (opsional)" forId="recurringEndDate">
+          <input id="recurringEndDate" name="recurringEndDate" type="date" [ngModel]="recurringJournalDraft().endDate" (ngModelChange)="updateRecurringJournalDraft('endDate', $event)" />
+        </app-form-field>
+        <app-form-field label="Tanggal posting bulanan (1–28)" forId="recurringDay" [required]="true">
+          <input id="recurringDay" name="recurringDay" type="number" min="1" max="28" required [ngModel]="recurringJournalDraft().dayOfMonth" (ngModelChange)="updateRecurringJournalDraft('dayOfMonth', +$event)" />
+        </app-form-field>
+        @for (line of journalLines(); track $index; let i = $index) {
+          <div class="accounting-journal-line">
+            <app-form-field label="Akun" [forId]="'recurringAccount-' + i" [required]="true">
+              <select [id]="'recurringAccount-' + i" [name]="'recurringAccount-' + i" required [ngModel]="line.accountId" (ngModelChange)="updateJournalLine(i, 'accountId', $event)">
+                <option value="" disabled>Pilih akun</option>
+                @for (account of accounts(); track account.id) { @if (account.active) { <option [value]="account.id">{{ account.code }} · {{ account.name }}</option> } }
+              </select>
+            </app-form-field>
+            <app-form-field label="Keterangan baris" [forId]="'recurringLineDescription-' + i">
+              <input [id]="'recurringLineDescription-' + i" [name]="'recurringLineDescription-' + i" maxlength="300" [ngModel]="line.description" (ngModelChange)="updateJournalLine(i, 'description', $event)" />
+            </app-form-field>
+            <app-form-field label="Debit" [forId]="'recurringDebit-' + i">
+              <input [id]="'recurringDebit-' + i" [name]="'recurringDebit-' + i" type="number" min="0" step="0.01" [ngModel]="line.debit" (ngModelChange)="updateJournalLine(i, 'debit', $event === null ? null : +$event)" />
+            </app-form-field>
+            <app-form-field label="Kredit" [forId]="'recurringCredit-' + i">
+              <input [id]="'recurringCredit-' + i" [name]="'recurringCredit-' + i" type="number" min="0" step="0.01" [ngModel]="line.credit" (ngModelChange)="updateJournalLine(i, 'credit', $event === null ? null : +$event)" />
+            </app-form-field>
+            <button class="accounting-remove-line" type="button" [disabled]="journalLines().length <= 2" (click)="removeJournalLine(i)" aria-label="Hapus baris">×</button>
+          </div>
+        }
+        <div class="accounting-form-actions">
+          <button class="table-edit-button" type="button" (click)="addJournalLine()">Tambah baris</button>
+          <span [class.accounting-unbalanced]="!journalBalanced()">{{ journalBalanced() ? 'Debit dan kredit seimbang' : 'Jurnal belum seimbang' }}</span>
+          <app-button buttonClass="admin-primary-button" type="submit" [disabled]="saving()" [loading]="saving()">Simpan template</app-button>
+        </div>
+      </form>
+      @if (loading()) { <div class="admin-empty">Memuat template jurnal...</div> }
+      @else if (recurringJournals().length) {
+        <div class="accounting-journal-list">
+          @for (template of recurringJournals(); track template.id) {
+            <article class="accounting-journal-card">
+              <header>
+                <div><strong>{{ template.name }}</strong><small>{{ template.description }} · Setiap tanggal {{ template.dayOfMonth }} mulai {{ template.startDate }}{{ template.endDate ? ' sampai ' + template.endDate : '' }}</small></div>
+                <button class="table-edit-button" type="button" [disabled]="saving()" (click)="toggleRecurringJournal(template)">{{ template.active ? 'Nonaktifkan' : 'Aktifkan' }}</button>
+              </header>
+              @if (template.recentRuns?.length) {
+                <div class="admin-table-scroll">
+                  <table class="admin-table"><thead><tr><th>PERIODE</th><th>STATUS</th><th>JURNAL</th><th>CATATAN</th></tr></thead>
+                    <tbody>@for (run of template.recentRuns ?? []; track run.id) {
+                      <tr><td>{{ run.periodDate }}</td><td>{{ run.status }}</td><td>{{ run.journalId || '—' }}</td><td>{{ run.errorMessage || '—' }}</td></tr>
+                    }</tbody>
+                  </table>
+                </div>
+              } @else { <p class="accounting-note">Belum ada riwayat posting.</p> }
+            </article>
+          }
+        </div>
+      } @else { <div class="admin-empty">Belum ada template jurnal berulang.</div> }
+    </section>
   } @else if (section() === 'settings') {
     <section class="admin-section accounting-panel" aria-label="Pengaturan akuntansi">
       @if (settings(); as mapping) {
+        <div class="accounting-settings-grid">
+          <app-form-field label="Mata uang fungsional" forId="functionalCurrency">
+            <select id="functionalCurrency" [ngModel]="mapping.functionalCurrency"
+              (ngModelChange)="setFunctionalCurrency($event)">
+              @for (currency of ['IDR', 'USD', 'SGD', 'EUR', 'AUD', 'JPY']; track currency) {
+                <option [value]="currency">{{ currency }}</option>
+              }
+            </select>
+          </app-form-field>
+        </div>
         <div class="accounting-settings-grid">
           @for (field of accountMappingFields; track field.key) {
             <app-form-field [label]="field.label" [forId]="'mapping-' + field.key">
@@ -353,6 +539,47 @@
         </div>
         <p class="accounting-note">Pemetaan akun dipakai otomatis oleh POS, pembelian, write-off stok, pembayaran tagihan, serta penyusutan. Tarif pajak di sini menjadi tarif resmi POS.</p>
         <app-button buttonClass="admin-primary-button" [disabled]="saving()" [loading]="saving()" (click)="saveSettings()">Simpan pengaturan</app-button>
+        <section class="accounting-panel" aria-label="Kurs mata uang asing">
+          <h2>Kurs mata uang</h2>
+          <p class="accounting-note">Masukkan kurs historis secara manual. Nilai kurs berarti unit {{ mapping.functionalCurrency }} untuk satu unit mata uang asing; tidak ada feed kurs pihak ketiga.</p>
+          <div class="accounting-settings-grid">
+            <app-form-field label="Kode mata uang" forId="fxCurrency"><input id="fxCurrency" maxlength="3" pattern="[A-Za-z]{3}" [ngModel]="fxRateDraft().currencyCode" (ngModelChange)="updateFxRateDraft('currencyCode', $event.toUpperCase())" /></app-form-field>
+            <app-form-field label="Tanggal efektif" forId="fxDate"><input id="fxDate" type="date" [ngModel]="fxRateDraft().effectiveDate" (ngModelChange)="updateFxRateDraft('effectiveDate', $event)" /></app-form-field>
+            <app-form-field label="Kurs" forId="fxRate"><input id="fxRate" type="number" min="0.00000001" step="0.00000001" [ngModel]="fxRateDraft().functionalUnitsPerUnit" (ngModelChange)="updateFxRateDraft('functionalUnitsPerUnit', $event)" /></app-form-field>
+            <app-form-field label="Sumber kurs" forId="fxSource"><input id="fxSource" maxlength="120" [ngModel]="fxRateDraft().source" (ngModelChange)="updateFxRateDraft('source', $event)" /></app-form-field>
+            <app-button buttonClass="admin-secondary-button" [disabled]="saving()" (click)="saveFxRate()">Simpan kurs</app-button>
+          </div>
+          <div class="admin-table-scroll">
+            <table class="admin-table"><thead><tr><th>MATA UANG</th><th>TANGGAL</th><th>KURS</th><th>SUMBER</th></tr></thead>
+              <tbody>@for (rate of fxRates(); track rate.id) {
+                <tr><td>{{ rate.currencyCode }}</td><td>{{ rate.effectiveDate }}</td><td>{{ rate.functionalUnitsPerUnit }}</td><td>{{ rate.source }}</td></tr>
+              } @empty { <tr><td colspan="4">Belum ada kurs yang dicatat.</td></tr> }</tbody>
+            </table>
+          </div>
+        </section>
+        <section class="accounting-panel" aria-label="Revaluasi mata uang asing">
+          <h2>Revaluasi saldo mata uang</h2>
+          <p class="accounting-note">Proses ini mem-posting jurnal selisih kurs untuk saldo akun berdenominasi mata uang asing pada tanggal yang dipilih. Review tanggal tutup dan kurs sebelum menjalankan.</p>
+          <div class="accounting-settings-grid">
+            <app-form-field label="Tanggal revaluasi" forId="fxRevaluationDate"><input id="fxRevaluationDate" type="date" [ngModel]="fxRevaluationDraft().asOf" (ngModelChange)="updateFxRevaluationDraft('asOf', $event)" /></app-form-field>
+            <app-form-field label="Akun laba selisih kurs" forId="fxGainAccount">
+              <select id="fxGainAccount" [ngModel]="fxRevaluationDraft().gainAccountId" (ngModelChange)="updateFxRevaluationDraft('gainAccountId', $event)">
+                <option value="">Pilih akun pendapatan</option>
+                @for (account of accounts(); track account.id) { @if (account.active && account.type === 'revenue') { <option [value]="account.id">{{ account.code }} · {{ account.name }}</option> } }
+              </select>
+            </app-form-field>
+            <app-form-field label="Akun rugi selisih kurs" forId="fxLossAccount">
+              <select id="fxLossAccount" [ngModel]="fxRevaluationDraft().lossAccountId" (ngModelChange)="updateFxRevaluationDraft('lossAccountId', $event)">
+                <option value="">Pilih akun beban</option>
+                @for (account of accounts(); track account.id) { @if (account.active && account.type === 'expense') { <option [value]="account.id">{{ account.code }} · {{ account.name }}</option> } }
+              </select>
+            </app-form-field>
+            <app-button buttonClass="admin-primary-button" [disabled]="saving()" (click)="revalueFx()">Posting revaluasi</app-button>
+          </div>
+          @if (fxRevaluationResult(); as result) {
+            <p class="accounting-note">Jurnal {{ result.journalId }} · {{ result.adjustedAccounts }} penyesuaian akun · kurs: {{ result.exchangeRates | json }}</p>
+          }
+        </section>
       } @else if (loading()) { <div class="admin-empty">Memuat pengaturan...</div> }
     </section>
   } @else if (section() === 'close') {
@@ -363,6 +590,67 @@
         <app-button buttonClass="admin-primary-button" type="submit" [disabled]="saving()" [loading]="saving()">Tutup periode</app-button>
       </form>
       <p class="accounting-note">Jurnal pada periode tertutup ditolak. Pembukaan kembali memerlukan alasan dan dicatat pada audit periode.</p>
+      <div class="accounting-toolbar">
+        <app-button buttonClass="admin-secondary-button" type="button" [disabled]="loading() || saving()" (click)="loadCloseChecklist()">
+          Muat checklist
+        </app-button>
+        @if (!closeChecklist() && !loading()) {
+          <app-button buttonClass="admin-secondary-button" type="button" [disabled]="saving()" [loading]="saving()" (click)="createCloseChecklist()">
+            Buat checklist periode
+          </app-button>
+        }
+        @if (closeChecklist(); as checklist) {
+          <strong>
+            Checklist {{ checklist.status === 'ready' ? 'siap ditutup' : 'belum lengkap' }}
+            · {{ approvedCloseTaskCount() }}/{{ checklist.tasks.length }} disetujui
+          </strong>
+        }
+      </div>
+      @if (closeChecklist(); as checklist) {
+        <section class="admin-section" aria-label="Checklist tutup buku periode">
+          <h3>Daftar pemeriksaan tutup buku</h3>
+          <p class="accounting-note">
+            Tugas yang selesai harus disetujui oleh pengguna lain. Checklist ini membantu peninjauan; penutupan periode tetap dilakukan melalui tindakan di atas.
+          </p>
+          @for (task of checklist.tasks; track task.id) {
+            <article class="accounting-note">
+              <strong>{{ task.position }}. {{ task.title }}</strong>
+              <p>
+                Status: {{ task.status === 'approved' ? 'Disetujui' : task.status === 'completed' ? 'Menunggu peninjauan' : task.status === 'rejected' ? 'Perlu diperbaiki' : 'Belum dikerjakan' }}
+                · Penanggung jawab: {{ task.ownerName || 'Belum ditetapkan' }}
+                @if (task.reviewedByName) { · Peninjau: {{ task.reviewedByName }} }
+              </p>
+              @if (task.completionNote) { <small>Catatan penyelesaian: {{ task.completionNote }}</small> }
+              @if (task.reviewNote) { <small>Catatan peninjau: {{ task.reviewNote }}</small> }
+              @if (task.status === 'pending' || task.status === 'rejected') {
+                <app-form-field label="Catatan penyelesaian" [forId]="'close-task-note-' + task.id">
+                  <textarea [id]="'close-task-note-' + task.id" [name]="'close-task-note-' + task.id" maxlength="1000"
+                    [ngModel]="closeChecklistNotes()[task.id] ?? ''"
+                    (ngModelChange)="updateCloseChecklistNote(task.id, $event)"></textarea>
+                </app-form-field>
+                <app-button buttonClass="admin-secondary-button" type="button" [disabled]="saving()" [loading]="saving()" (click)="completeCloseChecklistTask(task)">
+                  Tandai selesai
+                </app-button>
+              } @else if (task.status === 'completed') {
+                <app-form-field label="Catatan peninjauan (wajib saat menolak)" [forId]="'close-task-review-' + task.id">
+                  <textarea [id]="'close-task-review-' + task.id" [name]="'close-task-review-' + task.id" maxlength="1000"
+                    [ngModel]="closeChecklistNotes()[task.id] ?? ''"
+                    (ngModelChange)="updateCloseChecklistNote(task.id, $event)"></textarea>
+                </app-form-field>
+                <app-button buttonClass="admin-secondary-button" type="button" [disabled]="saving() || task.completedBy === auth.user()?.id" (click)="reviewCloseChecklistTask(task, 'approve')">
+                  Setujui
+                </app-button>
+                <app-button buttonClass="admin-secondary-button" type="button" [disabled]="saving() || task.completedBy === auth.user()?.id" (click)="reviewCloseChecklistTask(task, 'reject')">
+                  Tolak
+                </app-button>
+                @if (task.completedBy === auth.user()?.id) {
+                  <small>Peninjauan harus dilakukan oleh pengguna berbeda dari penanggung jawab.</small>
+                }
+              }
+            </article>
+          }
+        </section>
+      }
       @if (periods().length) {
         <app-form-field label="Alasan membuka kembali periode" forId="reopenReason">
           <textarea id="reopenReason" name="reopenReason" maxlength="500" required

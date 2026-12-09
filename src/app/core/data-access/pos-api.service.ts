@@ -5,6 +5,7 @@ import {
   CheckoutRequest,
   PageResponse,
   Product,
+  ProductBarcodeAlias,
   ProductRequest,
   Sale,
   SaleReturnSummary,
@@ -115,6 +116,25 @@ export class PosApiService implements PosRepository {
     return this.http
       .patch<ApiProductResponse>(`${this.baseUrl}/products/${id}`, request)
       .pipe(map(normalizeProductResponse));
+  }
+
+  getProductBarcodeAliases(id: string): Observable<ProductBarcodeAlias[]> {
+    return this.http
+      .get<{ data: ProductBarcodeAlias[] }>(`${this.baseUrl}/products/${id}/barcode-aliases`)
+      .pipe(map((response) => response.data));
+  }
+
+  createProductBarcodeAlias(
+    id: string,
+    request: { barcode: string; label?: string },
+  ): Observable<ProductBarcodeAlias> {
+    return this.http
+      .post<{ data: ProductBarcodeAlias }>(`${this.baseUrl}/products/${id}/barcode-aliases`, request)
+      .pipe(map((response) => response.data));
+  }
+
+  deactivateProductBarcodeAlias(id: string, aliasId: string): Observable<void> {
+    return this.http.delete<void>(`${this.baseUrl}/products/${id}/barcode-aliases/${aliasId}`);
   }
 
   changeProductStock(id: string, adjustment: number): Observable<Product> {

@@ -9,6 +9,7 @@ export interface CashierShift {
   openingFloat: number | string;
   expectedCash: number | string | null;
   countedCash: number | string | null;
+  cashDenominations?: Array<{ denomination: number; count: number }> | null;
   cashDifference: number | string | null;
   openingNote: string | null;
   closingNote: string | null;
@@ -161,6 +162,62 @@ export interface PosAnalytics {
   topProducts: Array<{ productName: string; sku: string; quantity: number; revenue: number }>;
 }
 
+export interface PosProfitabilityAnalytics {
+  grossMarginByCategory: Array<{
+    branchName: string;
+    category: string;
+    netRevenue: number;
+    costOfGoods: number;
+    grossProfit: number;
+    unitsSold: number;
+  }>;
+  grossMarginByProduct: Array<{
+    branchName: string;
+    productName: string;
+    sku: string;
+    unitsSold: number;
+    netRevenue: number;
+    costOfGoods: number;
+    grossProfit: number;
+  }>;
+  promotionPerformance: Array<{
+    branchName: string;
+    promotionName: string;
+    transactions: number;
+    grossRevenue: number;
+    costOfGoods: number;
+    grossProfit: number;
+  }>;
+  returnsByReason: Array<{
+    branchName: string;
+    reason: string;
+    category: string;
+    returns: number;
+    revenueReversed: number;
+    costReturned: number;
+    restockedCost: number;
+  }>;
+  exchangePerformance: Array<{
+    category: string;
+    exchanges: number;
+    returnedRevenue: number;
+    returnedCost: number;
+    replacementRevenue: number;
+    replacementCost: number;
+  }>;
+  shiftJournalReconciliation: Array<{
+    shiftId: string;
+    userId: string;
+    warehouseId: string | null;
+    openedAt: string;
+    closedAt: string;
+    completedSales: number;
+    salesTotal: number;
+    missingJournals: number;
+    unbalancedJournals: number;
+  }>;
+}
+
 export interface PosBusinessPolicy {
   id: number;
   currencyPerPoint: string;
@@ -231,6 +288,29 @@ export interface PosPriceQuote {
   priceRuleId: string;
   unitPrice: string;
   minimumQuantity: number;
+}
+
+export interface PosRegister {
+  id: string;
+  branchId: string;
+  branchCode?: string;
+  branchName?: string;
+  code: string;
+  name: string;
+  metadata: Record<string, unknown>;
+  active: boolean;
+}
+
+export interface PosRegisterPreferences {
+  registerId: string;
+  preferences: Record<string, unknown>;
+  updatedAt: string | null;
+}
+
+export interface PosRegisterFavorites {
+  registerId: string;
+  productIds: string[];
+  categoryIds: string[];
 }
 
 export interface ServiceReadiness {

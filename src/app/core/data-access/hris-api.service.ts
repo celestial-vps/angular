@@ -45,6 +45,280 @@ export class HrisApiService {
   private readonly http = inject(HttpClient);
   private readonly baseUrl = '/api/v1/hris';
 
+  getPayrollFinanceSettings(): Observable<{
+    component_accounts: Record<string, string>; allocation_rules: Record<string, Record<string, string>>;
+  }> {
+    return this.http.get<ApiEnvelope<{ component_accounts: Record<string, string>; allocation_rules: Record<string, Record<string, string>> }>>(`${this.baseUrl}/payroll/finance/settings`).pipe(map(unwrap));
+  }
+
+  savePayrollFinanceSettings(input: { componentAccounts: Record<string, string>; allocationRules: Record<string, Record<string, string>> }): Observable<unknown> {
+    return this.http.put<ApiEnvelope<unknown>>(`${this.baseUrl}/payroll/finance/settings`, input).pipe(map(unwrap));
+  }
+
+  getPayrollFinanceEntries(): Observable<Array<Record<string, unknown>>> {
+    return this.http.get<ApiEnvelope<Array<Record<string, unknown>>>>(`${this.baseUrl}/payroll/finance/entries`).pipe(map(unwrap));
+  }
+
+  previewPayrollJournal(id: string): Observable<Record<string, unknown>> {
+    return this.http.get<ApiEnvelope<Record<string, unknown>>>(`${this.baseUrl}/payroll/runs/${id}/journal-preview`).pipe(map(unwrap));
+  }
+
+  postPayrollJournal(id: string): Observable<Record<string, unknown>> {
+    return this.http.post<ApiEnvelope<Record<string, unknown>>>(`${this.baseUrl}/payroll/runs/${id}/post-journal`, {}).pipe(map(unwrap));
+  }
+
+  reversePayrollJournal(id: string, reason: string): Observable<Record<string, unknown>> {
+    return this.http.post<ApiEnvelope<Record<string, unknown>>>(`${this.baseUrl}/payroll/runs/${id}/reverse-journal`, { reason }).pipe(map(unwrap));
+  }
+
+  getPayrollPayments(id: string): Observable<Array<Record<string, unknown>>> {
+    return this.http.get<ApiEnvelope<Array<Record<string, unknown>>>>(`${this.baseUrl}/payroll/runs/${id}/payments`).pipe(map(unwrap));
+  }
+
+  updatePayrollPaymentStatus(id: string, employeeId: string, input: { status: 'pending' | 'paid' | 'failed'; reference?: string; note?: string }): Observable<Record<string, unknown>> {
+    return this.http.put<ApiEnvelope<Record<string, unknown>>>(`${this.baseUrl}/payroll/runs/${id}/payments/${employeeId}`, input).pipe(map(unwrap));
+  }
+
+  reconcilePayrollBank(id: string, input: { statementTotal: number; reference?: string }): Observable<Record<string, unknown>> {
+    return this.http.post<ApiEnvelope<Record<string, unknown>>>(`${this.baseUrl}/payroll/runs/${id}/bank-reconciliations`, input).pipe(map(unwrap));
+  }
+
+  reconcilePayrollBankLines(id: string, lines: Array<{ employeeId: string; statementAmount: number; reference?: string }>): Observable<Record<string, unknown>> {
+    return this.http.post<ApiEnvelope<Record<string, unknown>>>(`${this.baseUrl}/payroll/runs/${id}/bank-reconciliations/lines`, { lines }).pipe(map(unwrap));
+  }
+
+  getPayrollBankReconciliations(id: string): Observable<Array<Record<string, unknown>>> {
+    return this.http.get<ApiEnvelope<Array<Record<string, unknown>>>>(`${this.baseUrl}/payroll/runs/${id}/bank-reconciliations`).pipe(map(unwrap));
+  }
+
+  getPayrollPeriodComparison(from: string, to: string): Observable<Array<Record<string, unknown>>> {
+    return this.http.get<ApiEnvelope<Array<Record<string, unknown>>>>(`${this.baseUrl}/payroll/finance/period-comparison`, { params: { from, to } }).pipe(map(unwrap));
+  }
+
+  getPayrollCloseChecklist(month: string): Observable<Record<string, unknown>> {
+    return this.http.get<ApiEnvelope<Record<string, unknown>>>(`${this.baseUrl}/payroll/close-checklist`, { params: { month } }).pipe(map(unwrap));
+  }
+
+  updatePayrollCloseChecklist(month: string, tasks: Array<{ key: string; complete: boolean }>): Observable<Record<string, unknown>> {
+    return this.http.put<ApiEnvelope<Record<string, unknown>>>(`${this.baseUrl}/payroll/close-checklist/${month}`, { tasks }).pipe(map(unwrap));
+  }
+
+  lockPayrollCloseChecklist(month: string): Observable<Record<string, unknown>> {
+    return this.http.post<ApiEnvelope<Record<string, unknown>>>(`${this.baseUrl}/payroll/close-checklist/${month}/lock`, {}).pipe(map(unwrap));
+  }
+
+  getWorkforceBudgets(from: string, to: string): Observable<Array<Record<string, unknown>>> {
+    return this.http.get<ApiEnvelope<Array<Record<string, unknown>>>>(`${this.baseUrl}/workforce/budgets`, { params: { from, to } }).pipe(map(unwrap));
+  }
+
+  saveWorkforceBudget(input: { periodStart: string; periodEnd: string; branchCode?: string; department: string; costCenterCode?: string; payrollBudget: number; headcountBudget: number; trainingBudget: number; recruitmentBudget: number }): Observable<Record<string, unknown>> {
+    return this.http.post<ApiEnvelope<Record<string, unknown>>>(`${this.baseUrl}/workforce/budgets`, input).pipe(map(unwrap));
+  }
+
+  approveWorkforceBudget(id: string): Observable<Record<string, unknown>> {
+    return this.http.post<ApiEnvelope<Record<string, unknown>>>(`${this.baseUrl}/workforce/budgets/${id}/approve`, {}).pipe(map(unwrap));
+  }
+
+  getWorkforceBudgetActuals(from: string, to: string): Observable<Array<Record<string, unknown>>> {
+    return this.http.get<ApiEnvelope<Array<Record<string, unknown>>>>(`${this.baseUrl}/workforce/budget-actuals`, { params: { from, to } }).pipe(map(unwrap));
+  }
+
+  getCompensationChanges(): Observable<Array<Record<string, unknown>>> {
+    return this.http.get<ApiEnvelope<Array<Record<string, unknown>>>>(`${this.baseUrl}/compensation-changes`).pipe(map(unwrap));
+  }
+
+  requestCompensationChange(input: { employeeId: string; newSalary: string; newAllowance?: string; effectiveDate: string; reason: string }): Observable<Record<string, unknown>> {
+    return this.http.post<ApiEnvelope<Record<string, unknown>>>(`${this.baseUrl}/compensation-changes`, input).pipe(map(unwrap));
+  }
+
+  decideCompensationChange(id: string, decision: 'approved' | 'rejected', decisionNote?: string): Observable<Record<string, unknown>> {
+    return this.http.post<ApiEnvelope<Record<string, unknown>>>(`${this.baseUrl}/compensation-changes/${id}/decision`, { decision, decisionNote }).pipe(map(unwrap));
+  }
+
+  simulateSalaryRaise(input: { percent: number; department?: string; branchCode?: string; headcount?: number }): Observable<Record<string, unknown>> {
+    return this.http.post<ApiEnvelope<Record<string, unknown>>>(`${this.baseUrl}/payroll/simulate-raise`, input).pipe(map(unwrap));
+  }
+
+  getPayrollAnomalies(id: string): Observable<Array<Record<string, unknown>>> {
+    return this.http.get<ApiEnvelope<Array<Record<string, unknown>>>>(`${this.baseUrl}/payroll/runs/${id}/anomalies`).pipe(map(unwrap));
+  }
+
+  getDuplicatePayoutAccounts(): Observable<Array<Record<string, unknown>>> {
+    return this.http.get<ApiEnvelope<Array<Record<string, unknown>>>>(`${this.baseUrl}/payroll/duplicate-payout-accounts`).pipe(map(unwrap));
+  }
+
+  getPayrollLiabilities(): Observable<Array<Record<string, unknown>>> {
+    return this.http.get<ApiEnvelope<Array<Record<string, unknown>>>>(`${this.baseUrl}/payroll/liabilities`).pipe(map(unwrap));
+  }
+
+  forecastPayrollLiabilities(): Observable<Array<Record<string, unknown>>> {
+    return this.http.get<ApiEnvelope<Array<Record<string, unknown>>>>(`${this.baseUrl}/payroll/liabilities/forecast`).pipe(map(unwrap));
+  }
+
+  settlePayrollLiability(id: string, input: { settledAmount: number; dueDate?: string; reference?: string }): Observable<Record<string, unknown>> {
+    return this.http.put<ApiEnvelope<Record<string, unknown>>>(`${this.baseUrl}/payroll/liabilities/${id}/settlement`, input).pipe(map(unwrap));
+  }
+
+  getPayrollJournalReconciliation(id: string): Observable<Record<string, unknown>> {
+    return this.http.get<ApiEnvelope<Record<string, unknown>>>(`${this.baseUrl}/payroll/runs/${id}/journal-reconciliation`).pipe(map(unwrap));
+  }
+
+  getPayrollClosePackage(id: string): Observable<Record<string, unknown>> {
+    return this.http.get<ApiEnvelope<Record<string, unknown>>>(`${this.baseUrl}/payroll/runs/${id}/close-package`).pipe(map(unwrap));
+  }
+
+  exportPayrollFinanceAudit(id: string): Observable<Blob> {
+    return this.http.get(`${this.baseUrl}/payroll/runs/${id}/finance-audit.csv`, { responseType: 'blob' });
+  }
+
+  createPayrollCorrection(id: string, input: { description: string; reason: string; lines: Array<{ accountCode: string; description?: string; debit: number; credit: number }> }): Observable<Record<string, unknown>> {
+    return this.http.post<ApiEnvelope<Record<string, unknown>>>(`${this.baseUrl}/payroll/runs/${id}/corrections`, input).pipe(map(unwrap));
+  }
+
+  getPayrollCorrections(id?: string): Observable<Array<Record<string, unknown>>> {
+    return this.http.get<ApiEnvelope<Array<Record<string, unknown>>>>(`${this.baseUrl}/payroll/corrections`, { params: id ? { runId: id } : {} }).pipe(map(unwrap));
+  }
+
+  getPayrollPeriodReopenRequests(): Observable<Array<Record<string, unknown>>> {
+    return this.http.get<ApiEnvelope<Array<Record<string, unknown>>>>(`${this.baseUrl}/payroll/period-reopen-requests`).pipe(map(unwrap));
+  }
+
+  requestPayrollPeriodReopen(input: { month: string; reason: string }): Observable<Record<string, unknown>> {
+    return this.http.post<ApiEnvelope<Record<string, unknown>>>(`${this.baseUrl}/payroll/period-reopen-requests`, input).pipe(map(unwrap));
+  }
+
+  decidePayrollPeriodReopen(id: string, decision: 'approved' | 'rejected', decisionNote?: string): Observable<Record<string, unknown>> {
+    return this.http.post<ApiEnvelope<Record<string, unknown>>>(`${this.baseUrl}/payroll/period-reopen-requests/${id}/decision`, { decision, decisionNote }).pipe(map(unwrap));
+  }
+
+  decidePayrollCorrection(id: string, decision: 'approved' | 'rejected', decisionNote?: string): Observable<Record<string, unknown>> {
+    return this.http.post<ApiEnvelope<Record<string, unknown>>>(`${this.baseUrl}/payroll/corrections/${id}/decision`, { decision, decisionNote }).pipe(map(unwrap));
+  }
+
+  postPayrollCorrection(id: string): Observable<Record<string, unknown>> {
+    return this.http.post<ApiEnvelope<Record<string, unknown>>>(`${this.baseUrl}/payroll/corrections/${id}/post`, {}).pipe(map(unwrap));
+  }
+
+  getLaborCostAnalytics(from: string, to: string): Observable<Array<Record<string, unknown>>> {
+    return this.http.get<ApiEnvelope<Array<Record<string, unknown>>>>(`${this.baseUrl}/analytics/labor-cost`, { params: { from, to } }).pipe(map(unwrap));
+  }
+
+  getShiftCoverageAnalytics(from: string, to: string): Observable<Array<Record<string, unknown>>> {
+    return this.http.get<ApiEnvelope<Array<Record<string, unknown>>>>(`${this.baseUrl}/analytics/shift-coverage`, { params: { from, to } }).pipe(map(unwrap));
+  }
+
+  getShiftBudgetWarnings(from: string, to: string): Observable<Array<Record<string, unknown>>> {
+    return this.http.get<ApiEnvelope<Array<Record<string, unknown>>>>(`${this.baseUrl}/analytics/shift-budget-warnings`, { params: { from, to } }).pipe(map(unwrap));
+  }
+
+  getTurnoverAnalytics(from: string, to: string): Observable<Array<Record<string, unknown>>> {
+    return this.http.get<ApiEnvelope<Array<Record<string, unknown>>>>(`${this.baseUrl}/analytics/turnover`, { params: { from, to } }).pipe(map(unwrap));
+  }
+
+  getRecruitmentAnalytics(from: string, to: string): Observable<Array<Record<string, unknown>>> {
+    return this.http.get<ApiEnvelope<Array<Record<string, unknown>>>>(`${this.baseUrl}/analytics/recruitment`, { params: { from, to } }).pipe(map(unwrap));
+  }
+
+  getTrainingCostAnalytics(from: string, to: string): Observable<Array<Record<string, unknown>>> {
+    return this.http.get<ApiEnvelope<Array<Record<string, unknown>>>>(`${this.baseUrl}/analytics/training-cost`, { params: { from, to } }).pipe(map(unwrap));
+  }
+
+  getExpiringHrDocuments(withinDays = 60): Observable<Array<Record<string, unknown>>> {
+    return this.http.get<ApiEnvelope<Array<Record<string, unknown>>>>(`${this.baseUrl}/analytics/expiring-documents`, { params: { withinDays } }).pipe(map(unwrap));
+  }
+
+  getExpenseAnalytics(from: string, to: string): Observable<Array<Record<string, unknown>>> {
+    return this.http.get<ApiEnvelope<Array<Record<string, unknown>>>>(`${this.baseUrl}/analytics/expenses`, { params: { from, to } }).pipe(map(unwrap));
+  }
+
+  requestMyPayoutAccountChange(input: { bankName: string; accountHolder: string; accountNumber: string; reason: string }): Observable<Record<string, unknown>> {
+    return this.http.post<ApiEnvelope<Record<string, unknown>>>(`${this.baseUrl}/me/payout-account-change-requests`, input).pipe(map(unwrap));
+  }
+
+  getPayoutAccountChangeRequests(): Observable<Array<Record<string, unknown>>> {
+    return this.http.get<ApiEnvelope<Array<Record<string, unknown>>>>(`${this.baseUrl}/payout-account-change-requests`).pipe(map(unwrap));
+  }
+
+  decidePayoutAccountChange(id: string, decision: 'approved' | 'rejected', decisionNote?: string): Observable<Record<string, unknown>> {
+    return this.http.post<ApiEnvelope<Record<string, unknown>>>(`${this.baseUrl}/payout-account-change-requests/${id}/decision`, { decision, decisionNote }).pipe(map(unwrap));
+  }
+
+  getExpensePolicies(): Observable<Array<Record<string, unknown>>> {
+    return this.http.get<ApiEnvelope<Array<Record<string, unknown>>>>(`${this.baseUrl}/expense-policies`).pipe(map(unwrap));
+  }
+
+  saveExpensePolicy(input: Record<string, unknown>): Observable<Record<string, unknown>> {
+    return this.http.post<ApiEnvelope<Record<string, unknown>>>(`${this.baseUrl}/expense-policies`, input).pipe(map(unwrap));
+  }
+
+  getTravelAdvances(): Observable<Array<Record<string, unknown>>> {
+    return this.http.get<ApiEnvelope<Array<Record<string, unknown>>>>(`${this.baseUrl}/travel-advances`).pipe(map(unwrap));
+  }
+
+  createTravelAdvance(input: Record<string, unknown>): Observable<Record<string, unknown>> {
+    return this.http.post<ApiEnvelope<Record<string, unknown>>>(`${this.baseUrl}/travel-advances`, input).pipe(map(unwrap));
+  }
+
+  decideTravelAdvance(id: string, decision: 'approved' | 'rejected' | 'paid'): Observable<Record<string, unknown>> {
+    return this.http.post<ApiEnvelope<Record<string, unknown>>>(`${this.baseUrl}/travel-advances/${id}/decision`, { decision }).pipe(map(unwrap));
+  }
+
+  settleTravelAdvance(id: string, input: { accountedAmount: number; returnedAmount: number; notes?: string }): Observable<Record<string, unknown>> {
+    return this.http.post<ApiEnvelope<Record<string, unknown>>>(`${this.baseUrl}/travel-advances/${id}/settlement`, input).pipe(map(unwrap));
+  }
+
+  getEmployeeLoans(): Observable<Array<Record<string, unknown>>> {
+    return this.http.get<ApiEnvelope<Array<Record<string, unknown>>>>(`${this.baseUrl}/employee-loans`).pipe(map(unwrap));
+  }
+
+  createEmployeeLoan(input: Record<string, unknown>): Observable<Record<string, unknown>> {
+    return this.http.post<ApiEnvelope<Record<string, unknown>>>(`${this.baseUrl}/employee-loans`, input).pipe(map(unwrap));
+  }
+
+  decideEmployeeLoan(id: string, decision: 'approved' | 'rejected'): Observable<Record<string, unknown>> {
+    return this.http.post<ApiEnvelope<Record<string, unknown>>>(`${this.baseUrl}/employee-loans/${id}/decision`, { decision }).pipe(map(unwrap));
+  }
+
+  getBenefitPlans(): Observable<Array<Record<string, unknown>>> {
+    return this.http.get<ApiEnvelope<Array<Record<string, unknown>>>>(`${this.baseUrl}/benefit-plans`).pipe(map(unwrap));
+  }
+
+  saveBenefitPlan(input: Record<string, unknown>): Observable<Record<string, unknown>> {
+    return this.http.post<ApiEnvelope<Record<string, unknown>>>(`${this.baseUrl}/benefit-plans`, input).pipe(map(unwrap));
+  }
+
+  getEmployeeBenefits(): Observable<Array<Record<string, unknown>>> {
+    return this.http.get<ApiEnvelope<Array<Record<string, unknown>>>>(`${this.baseUrl}/employee-benefits`).pipe(map(unwrap));
+  }
+
+  enrollEmployeeBenefit(input: Record<string, unknown>): Observable<Record<string, unknown>> {
+    return this.http.post<ApiEnvelope<Record<string, unknown>>>(`${this.baseUrl}/employee-benefits`, input).pipe(map(unwrap));
+  }
+
+  getBenefitInvoices(): Observable<Array<Record<string, unknown>>> {
+    return this.http.get<ApiEnvelope<Array<Record<string, unknown>>>>(`${this.baseUrl}/benefit-invoices`).pipe(map(unwrap));
+  }
+
+  createBenefitInvoice(input: Record<string, unknown>): Observable<Record<string, unknown>> {
+    return this.http.post<ApiEnvelope<Record<string, unknown>>>(`${this.baseUrl}/benefit-invoices`, input).pipe(map(unwrap));
+  }
+
+  markBenefitInvoicePaid(id: string, reference?: string): Observable<Record<string, unknown>> {
+    return this.http.post<ApiEnvelope<Record<string, unknown>>>(`${this.baseUrl}/benefit-invoices/${id}/paid`, { reference }).pipe(map(unwrap));
+  }
+
+  getTrainingKpiImpact(from: string, to: string): Observable<Array<Record<string, unknown>>> {
+    return this.http.get<ApiEnvelope<Array<Record<string, unknown>>>>(`${this.baseUrl}/analytics/training-kpi-impact`, { params: { from, to } }).pipe(map(unwrap));
+  }
+
+  getOvertimePatterns(from: string, to: string): Observable<Array<Record<string, unknown>>> {
+    return this.http.get<ApiEnvelope<Array<Record<string, unknown>>>>(`${this.baseUrl}/analytics/overtime-patterns`, { params: { from, to } }).pipe(map(unwrap));
+  }
+
+  getPayrollCostForecast(): Observable<Record<string, unknown>> {
+    return this.http.get<ApiEnvelope<Record<string, unknown>>>(`${this.baseUrl}/payroll/cost-forecast`).pipe(map(unwrap));
+  }
+
   getEmployees(query: { page?: number; limit?: number; search?: string; status?: string } = {}): Observable<HrisPage<HrisEmployee>> {
     return this.http.get<ApiEnvelope<HrisPage<HrisEmployee>>>(`${this.baseUrl}/employees`, {
       params: this.params(query),

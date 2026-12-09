@@ -593,7 +593,7 @@
         <form class="workflow-form" (ngSubmit)="createFulfillmentOrder()">
           <h2>Buat fulfillment dari transaksi POS selesai</h2>
           <app-form-field label="Transaksi" forId="fulfillmentSale" [required]="true">
-            <select id="fulfillmentSale" name="fulfillmentSale" required [ngModel]="fulfillmentDraft().saleId" (ngModelChange)="updateFulfillment('saleId', $event)">
+            <select id="fulfillmentSale" name="fulfillmentSale" required [ngModel]="fulfillmentDraft().saleId" (ngModelChange)="selectFulfillmentSale($event)">
               <option value="" disabled>Pilih transaksi</option>
               @for (sale of eligibleSales(); track sale.id) { <option [value]="sale.id">{{ sale.id.slice(0, 8) }} · {{ sale.createdAt | date: 'short' }} · Rp{{ sale.total }}</option> }
             </select>
@@ -605,6 +605,16 @@
             </select>
           </app-form-field>
           @if (fulfillmentDraft().fulfillmentType === 'pickup') {
+            <app-form-field label="Slot pickup" forId="fulfillmentPickupSlot" [required]="true">
+              <select id="fulfillmentPickupSlot" name="fulfillmentPickupSlot" required [ngModel]="fulfillmentDraft().pickupSlotId" (ngModelChange)="updateFulfillment('pickupSlotId', $event)">
+                <option value="" disabled>Pilih slot yang tersedia</option>
+                @for (slot of pickupSlots(); track slot.id) {
+                  <option [value]="slot.id" [disabled]="!slot.availableCapacity">
+                    {{ slot.startsAt | date: 'short' }} – {{ slot.endsAt | date: 'short' }} · sisa {{ slot.availableCapacity }}
+                  </option>
+                }
+              </select>
+            </app-form-field>
             <app-form-field label="Lokasi pickup" forId="fulfillmentPickup" [required]="true">
               <input id="fulfillmentPickup" name="fulfillmentPickup" maxlength="240" required [ngModel]="fulfillmentDraft().pickupLocation" (ngModelChange)="updateFulfillment('pickupLocation', $event)" />
             </app-form-field>

@@ -38,6 +38,8 @@ export interface AccountingJournal {
   description: string;
   sourceType: string | null;
   sourceId: string | null;
+  currencyCode?: string;
+  exchangeRate?: string | number;
   createdAt: string;
   lines: AccountingJournalLine[];
 }
@@ -55,6 +57,7 @@ export interface AccountingDashboard {
 }
 
 export interface AccountingSettings {
+  functionalCurrency: string;
   salesRevenue: string;
   inventory: string;
   cogs: string;
@@ -87,6 +90,34 @@ export interface AccountingPeriod {
   reopenedAt: string | null;
   reopenReason: string | null;
   events?: { id: string; eventType: 'closed' | 'reopened'; reason: string | null; actorId: string | null; occurredAt: string }[];
+}
+
+export interface AccountingCloseChecklist {
+  id: string;
+  startDate: string;
+  endDate: string;
+  status: 'open' | 'ready';
+  createdBy: string | null;
+  createdAt: string;
+  tasks: AccountingCloseChecklistTask[];
+}
+
+export interface AccountingCloseChecklistTask {
+  id: string;
+  taskCode: string;
+  title: string;
+  position: number;
+  status: 'pending' | 'completed' | 'approved' | 'rejected';
+  ownerId: string | null;
+  ownerName: string | null;
+  completedBy: string | null;
+  completedByName: string | null;
+  completedAt: string | null;
+  completionNote: string | null;
+  reviewedBy: string | null;
+  reviewedByName: string | null;
+  reviewedAt: string | null;
+  reviewNote: string | null;
 }
 
 export interface AccountingCashFlowForecast {
@@ -140,12 +171,108 @@ export interface AccountingFinancialScenario {
 export interface AccountingJournalRequest {
   entryDate: string;
   description: string;
+  currencyCode?: string;
+  exchangeRate?: number;
   lines: Array<{
     accountId: string;
     description?: string;
     debit: string;
     credit: string;
   }>;
+}
+
+export interface AccountingFxRate {
+  id: string;
+  currencyCode: string;
+  effectiveDate: string;
+  functionalUnitsPerUnit: string | number;
+  source: string;
+  recordedBy: string | null;
+  createdAt: string;
+}
+
+export interface AccountingFxRatesResponse {
+  functionalCurrency: string;
+  data: AccountingFxRate[];
+}
+
+export interface AccountingFxRevaluationResult {
+  id: string;
+  asOf: string;
+  journalId: string;
+  functionalCurrency: string;
+  exchangeRates: Record<string, number>;
+  adjustedAccounts: number;
+  status?: 'posted' | 'already_revalued';
+}
+
+export interface AccountingRecurringJournal {
+  id: string;
+  name: string;
+  description: string;
+  startDate: string;
+  endDate: string | null;
+  dayOfMonth: number;
+  lines: AccountingJournalRequest['lines'];
+  active: boolean;
+  createdBy: string | null;
+  recentRuns?: Array<{
+    id: string;
+    periodDate: string;
+    status: 'pending' | 'succeeded' | 'failed';
+    journalId: string | null;
+    errorMessage: string | null;
+  }>;
+}
+
+export interface AccountingBankStatementLine {
+  transactionDate: string;
+  description: string;
+  reference?: string;
+  direction: 'in' | 'out';
+  amount: string;
+}
+
+export interface AccountingBankReconciliationLine extends AccountingBankStatementLine {
+  journalLineId: string | null;
+  journalDate: string | null;
+  journalDescription: string | null;
+  matchStatus: 'matched' | 'ambiguous' | 'unmatched';
+}
+
+export interface AccountingBankJournalCandidate {
+  journalLineId: string;
+  entryDate: string;
+  description: string;
+}
+
+export interface AccountingBankReconciliationReviewLine extends AccountingBankReconciliationLine {
+  id: string;
+  matchedBy: string | null;
+  matchedAt: string | null;
+  candidates: AccountingBankJournalCandidate[];
+}
+
+export interface AccountingBankReconciliationPreview {
+  accountId: string;
+  statementReference: string;
+  statementDate: string;
+  lines: AccountingBankReconciliationLine[];
+  matchedCount: number;
+  reviewCount: number;
+}
+
+export interface AccountingBankReconciliation {
+  id: string;
+  accountId: string;
+  accountCode: string;
+  accountName: string;
+  statementReference: string;
+  statementDate: string;
+  lineCount: number;
+  matchedCount: number;
+  reviewCount: number;
+  createdAt: string;
 }
 
 export interface AccountingParty {

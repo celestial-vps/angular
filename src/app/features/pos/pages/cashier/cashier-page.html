@@ -1,4 +1,4 @@
-<div class="app-shell">
+<div class="app-shell" [class.pos-large-text]="largeText()" [class.pos-high-contrast]="highContrast()">
   <app-navigation (logout)="logout()" />
 
   <main class="workspace" id="sales">
@@ -7,6 +7,8 @@
         <span>Workspace</span><span class="breadcrumb-divider">/</span><strong>Sales</strong>
       </div>
       <div class="topbar-actions">
+        <button type="button" class="button button-quiet accessibility-toggle" [attr.aria-pressed]="largeText()" (click)="toggleLargeText()">A±</button>
+        <button type="button" class="button button-quiet accessibility-toggle" [attr.aria-pressed]="highContrast()" (click)="toggleHighContrast()">Kontras</button>
         <app-badge class="connection-status">
           <span class="online-dot" [class.connection-offline]="!apiConnected()"></span>
           {{
@@ -72,6 +74,12 @@
             >Transaksi <strong>{{ sale.id }}</strong> berhasil dibuat dengan status
             <strong>{{ sale.status }}</strong> · {{ formatMoney(sale.changeDue ?? 0) }} kembalian.</span
           >
+          @if (sale.giftReceipt) {
+            <small>Struk hadiah dipilih; nominal tidak dicantumkan pada salinan struk hadiah.</small>
+          }
+          @if (sale.businessInvoice; as invoice) {
+            <small>Faktur bisnis: {{ invoice.companyName }} · {{ invoice.taxId }}</small>
+          }
           @if (sale.status === 'done' && !voidRequestSubmitted()) {
             <form class="void-request-form" (ngSubmit)="requestSaleVoid(sale)">
               <label>Ajukan void (alasan wajib)
@@ -91,6 +99,12 @@
           <button type="button" aria-label="Tutup pesan" (click)="offlineMessage.set('')">×</button>
         </app-alert>
       }
+      @if (trainingMessage()) {
+        <app-alert class="alert alert-success workspace-alert" role="status">
+          <span class="success-symbol">✓</span><span>{{ trainingMessage() }}</span>
+          <button type="button" aria-label="Tutup hasil simulasi" (click)="trainingMessage.set('')">×</button>
+        </app-alert>
+      }
 
       @if (canCreateSales()) {
         <section class="summary-strip cashier-shift-panel" aria-label="Shift dan rekonsiliasi kas">
@@ -99,11 +113,20 @@
               <span class="summary-icon summary-icon-violet">◷</span>
               <span><small>SHIFT TERBUKA</small><strong>{{ shift.id.slice(0, 8) }} · {{ shift.openedAt | date: 'shortTime' }}</strong></span>
             </div>
-            <label class="payment-field">
-              <span>Kas fisik saat tutup (Rp)</span>
-              <input type="number" min="0" step="0.01" [ngModel]="countedCash()" (ngModelChange)="countedCash.set($event === null ? null : +$event)" />
-            </label>
-            <button type="button" class="button button-quiet" [disabled]="countedCash() === null" (click)="closeCashierShift()">Tutup & rekonsiliasi</button>
+            <fieldset class="cash-denomination-fieldset">
+              <legend>Hitung kas berdasarkan pecahan</legend>
+              @for (denomination of cashDenominationValues; track denomination) {
+                <label class="payment-field cash-denomination-row">
+                  <span>{{ formatMoney(denomination) }}</span>
+                  <input type="number" min="0" step="1" inputmode="numeric"
+                    [attr.aria-label]="'Jumlah lembar/koin ' + denomination"
+                    [ngModel]="cashDenominations()[denomination] ?? 0"
+                    (ngModelChange)="setCashDenomination(denomination, $event)" />
+                </label>
+              }
+              <strong>Total kas fisik: {{ formatMoney(denominationCashTotal()) }}</strong>
+            </fieldset>
+            <button type="button" class="button button-quiet" (click)="closeCashierShift()">Tutup & rekonsiliasi</button>
           } @else {
             <div class="summary-item">
               <span class="summary-icon summary-icon-violet">◷</span>
@@ -131,7 +154,10 @@
               @if (entry.status === 'queued') {
                 <button type="button" class="button button-quiet" [disabled]="!isOnline()" (click)="syncQueuedSale(entry)">Sinkronkan</button>
               } @else if (entry.status === 'needs_review') {
-                <strong>Perlu ditinjau; buat ulang setelah diperbaiki.</strong>
+                <strong>Perlu ditinjau{{ entry.error ? ': ' + entry.error : '' }}.</strong>
+                <button type="button" class="button button-quiet" (click)="recoverOfflineSale(entry)">
+                  Muat draft untuk dikoreksi
+                </button>
               }
             </div>
           }
@@ -165,6 +191,13 @@
               ☷ <span>Filter</span>
             </button>
           </div>
+          <form class="barcode-scan-form" (ngSubmit)="scanProduct()">
+            <label for="pos-barcode-scan">Pindai barcode atau SKU</label>
+            <div>
+              <input id="pos-barcode-scan" name="barcodeScan" autocomplete="off" [ngModel]="scanInput()" (ngModelChange)="scanInput.set($event)" />
+              <button type="submit" class="button button-primary" [disabled]="!scanInput().trim()">Tambah</button>
+            </div>
+          </form>
 
           <div class="category-list" aria-label="Kategori produk">
             @for (category of categories(); track category) {
@@ -188,34 +221,41 @@
             @if (filteredProducts().length) {
               <div class="product-grid">
                 @for (product of filteredProducts(); track trackProduct($index, product)) {
-                  <button
-                    class="product-card"
-                    type="button"
-                    [disabled]="!canCreateSales() || product.stock < 1"
-                    (click)="addToCart(product)"
-                    [attr.aria-label]="'Tambah ' + product.name + ' ke keranjang'"
-                  >
-                    <span class="product-visual">
-                      @if (productImage(product.imageUrl); as image) {
-                        <img [src]="image" [alt]="product.name" loading="lazy" />
-                      } @else {
-                        <span class="product-initials">{{ initials(product.name) }}</span>
-                      }
-                      <span class="product-category">{{ product.category || 'Umum' }}</span>
-                      @if (product.stock < 1) {
-                        <span class="stock-out">Habis</span>
-                      }
-                    </span>
-                    <span class="product-copy">
-                      <span class="product-name">{{ product.name }}</span>
-                      <span class="product-sku"
-                        >{{ product.sku }} <span>·</span> {{ product.stock }} {{ product.unit }}</span
-                      >
-                      <span class="product-price"
-                        >{{ formatMoney(unitPrice(product)) }}<span class="add-product">+</span></span
-                      >
-                    </span>
-                  </button>
+                  <div class="product-card-wrapper">
+                    <button
+                      class="product-card"
+                      type="button"
+                      [disabled]="!canCreateSales() || product.stock < 1"
+                      (click)="addToCart(product)"
+                      [attr.aria-label]="'Tambah ' + product.name + ' ke keranjang'"
+                    >
+                      <span class="product-visual">
+                        @if (productImage(product.imageUrl); as image) {
+                          <img [src]="image" [alt]="product.name" loading="lazy" />
+                        } @else {
+                          <span class="product-initials">{{ initials(product.name) }}</span>
+                        }
+                        <span class="product-category">{{ product.category || 'Umum' }}</span>
+                        @if (product.stock < 1) {
+                          <span class="stock-out">Habis</span>
+                        }
+                      </span>
+                      <span class="product-copy">
+                        <span class="product-name">{{ product.name }}</span>
+                        <span class="product-sku"
+                          >{{ product.sku }} <span>·</span> {{ product.stock }} {{ product.unit }}</span
+                        >
+                        <span class="product-price"
+                          >{{ formatMoney(unitPrice(product)) }}<span class="add-product">+</span></span
+                        >
+                      </span>
+                    </button>
+                    <button type="button" class="favorite-toggle" [class.favorite-active]="isFavoriteProduct(product.id)"
+                      [attr.aria-label]="(isFavoriteProduct(product.id) ? 'Hapus ' : 'Jadikan ') + product.name + ' sebagai favorit'"
+                      [attr.aria-pressed]="isFavoriteProduct(product.id)" (click)="toggleFavoriteProduct(product.id)">
+                      {{ isFavoriteProduct(product.id) ? '★' : '☆' }}
+                    </button>
+                  </div>
                 }
               </div>
             } @else if (!loadingProducts()) {
@@ -246,7 +286,104 @@
               <p>Transaksi baru</p>
             </div>
             <span class="cart-count">{{ itemCount() }}</span>
+            <button type="button" class="button button-quiet" [disabled]="!cart().length" (click)="clearCurrentCart()">Kosongkan</button>
           </div>
+          @if (registers().length) {
+            <label class="cart-warehouse-select">
+              <strong>Register fisik</strong>
+              <select aria-label="Pilih register fisik" [ngModel]="selectedRegisterId()" (ngModelChange)="setRegister($event)">
+                @for (register of registers(); track register.id) {
+                  <option [value]="register.id">{{ register.branchCode }} · {{ register.code }} — {{ register.name }}</option>
+                }
+              </select>
+            </label>
+            <label class="cart-warehouse-select">
+              <strong>Profil alur checkout</strong>
+              <select aria-label="Profil alur checkout" [ngModel]="checkoutProfile()" (ngModelChange)="setCheckoutProfile($event)">
+                <option value="general">Umum</option>
+                <option value="grocery">Grocery / kebutuhan harian</option>
+                <option value="fashion">Fashion / varian produk</option>
+                <option value="service">Produk dan layanan</option>
+                <option value="wholesale">Grosir / pelanggan bisnis</option>
+              </select>
+            </label>
+            @if (selectedCategory() !== 'Semua') {
+              <button type="button" class="button button-quiet favorite-category-button" (click)="toggleFavoriteCategory()">
+                {{ isFavoriteCategory(selectedCategory()) ? '★ Hapus kategori cepat' : '☆ Simpan kategori cepat' }}: {{ selectedCategory() }}
+              </button>
+            }
+          } @else if (auth.user()?.role === 'admin') {
+            <p class="pricing-info" role="status">Belum ada register fisik. Admin perlu membuat register dan menerapkan migrasi POS register sebelum profil/favorit dapat disinkronkan.</p>
+          }
+          @if (cartNotice()) {
+          <p class="cart-notice" role="status">{{ cartNotice() }}</p>
+          }
+          @if (cartAudit().length) {
+          <details class="cart-audit-panel">
+            <summary>Riwayat scan dan koreksi ({{ cartAudit().length }})</summary>
+            @for (event of cartAudit(); track event.id) {
+              <div class="cart-audit-entry">
+                <span>{{ event.createdAt | date:'shortTime' }} · {{ event.productName }} · {{ event.beforeQuantity }} → {{ event.afterQuantity }} ({{ event.action }}){{ event.undone ? ' · dibatalkan' : '' }}</span>
+                <button type="button" class="button button-quiet" [disabled]="event.undone || event.action === 'undo'" (click)="undoCartAudit(event)">Batalkan perubahan</button>
+              </div>
+            }
+          </details>
+          }
+          <label class="payment-field training-mode-toggle">
+            <input type="checkbox" [ngModel]="trainingMode()" (ngModelChange)="trainingMode.set($event); trainingMessage.set('')" />
+            <span>Mode latihan — simulasi tanpa transaksi, pembayaran, atau perubahan stok</span>
+          </label>
+          @if (trainingMode()) {
+            <p class="secure-note" role="status">Mode latihan aktif. Tombol checkout hanya menghitung simulasi dan tidak menghubungi API penjualan.</p>
+          }
+          <section class="parked-cart-panel" aria-label="Keranjang parkir">
+            <div class="parked-cart-actions">
+              <input aria-label="Nama keranjang parkir" maxlength="120" placeholder="Nama keranjang (opsional)"
+                [ngModel]="parkedCartName()" (ngModelChange)="parkedCartName.set($event)" />
+              <button type="button" class="button button-quiet" [disabled]="!cart().length || parkingCart()" (click)="parkCurrentCart()">
+                {{ parkingCart() ? 'Menyimpan...' : 'Parkir keranjang' }}
+              </button>
+            </div>
+            @if (parkedCarts().length) {
+              <details>
+                <summary>Keranjang tersimpan di perangkat ini ({{ parkedCarts().length }})</summary>
+                @for (parked of parkedCarts(); track parked.id) {
+                  <div class="parked-cart-item">
+                    <span><strong>{{ parked.name }}</strong><small>{{ parked.items.length }} baris · {{ parked.createdAt | date:'short' }}</small></span>
+                    <button type="button" class="button button-quiet" [disabled]="!!resumingCartId()" (click)="resumeParkedCart(parked)">
+                      {{ resumingCartId() === parked.id ? 'Memulihkan...' : 'Lanjutkan' }}
+                    </button>
+                    <button type="button" class="button button-quiet" [disabled]="!!resumingCartId()" (click)="deleteParkedCart(parked)">Hapus</button>
+                  </div>
+                }
+              </details>
+            }
+          </section>
+          @if (recoverableCashierDraft(); as draft) {
+            <section class="parked-cart-panel" aria-label="Draft kasir yang dapat dipulihkan">
+              <strong>Draft transaksi ditemukan</strong>
+              <small>
+                {{ draft.items.length }} baris · disimpan {{ draft.savedAt | date:'short' }}.
+                Draft kedaluwarsa otomatis setelah 24 jam.
+              </small>
+              <small>
+                Pembayaran, faktur bisnis, nama penerima, dan alamat pengiriman tidak disimpan.
+              </small>
+              <div class="parked-cart-actions">
+                <button
+                  type="button"
+                  class="button button-primary"
+                  [disabled]="!warehousesLoaded()"
+                  (click)="restoreRecoverableCashierDraft()"
+                >
+                  Pulihkan draft
+                </button>
+                <button type="button" class="button button-quiet" (click)="discardRecoverableCashierDraft()">
+                  Buang draft
+                </button>
+              </div>
+            </section>
+          }
 
           <div class="cart-customer">
             <span class="customer-icon">♙</span>
@@ -348,6 +485,7 @@
                   <div class="cart-line-info">
                     <strong>{{ line.product.name }}</strong>
                     <small>{{ formatMoney(unitPrice(line.product)) }}</small>
+                    <small class="price-explanation">{{ priceExplanation(line.product.id) }} · Promo: {{ promotionExplanation(line.product.id) }}</small>
                     <div class="quantity-control">
                       <button
                         type="button"
@@ -356,7 +494,7 @@
                       >
                         −
                       </button>
-                      <span>{{ line.quantity }}</span>
+                      <input type="number" min="1" [max]="line.product.stock" [ngModel]="line.quantity" (ngModelChange)="setQuantity(line.product.id, $event)" [attr.aria-label]="'Koreksi jumlah ' + line.product.name" />
                       <button
                         type="button"
                         (click)="addToCart(line.product)"
@@ -377,6 +515,16 @@
                         ></textarea>
                       </label>
                     }
+                    <label class="serial-selection">
+                      <span>Catatan item pada struk (opsional)</span>
+                      <input
+                        [name]="'item-note-' + i"
+                        maxlength="500"
+                        [ngModel]="line.note ?? ''"
+                        (ngModelChange)="setItemNote(line.product.id, $event)"
+                        placeholder="Contoh: warna atau instruksi khusus"
+                      />
+                    </label>
                     <label class="reservation-selection">
                       <span>Reservasi stok</span>
                       <select
@@ -420,6 +568,29 @@
           </div>
 
           <div class="cart-bottom">
+            <label class="payment-field">
+              <input type="checkbox" [ngModel]="giftReceipt()" (ngModelChange)="giftReceipt.set($event)" />
+              <span>Struk hadiah tanpa nominal</span>
+            </label>
+            <label class="payment-field">
+              <input type="checkbox" [ngModel]="businessInvoiceEnabled()" (ngModelChange)="businessInvoiceEnabled.set($event)" />
+              <span>Tambahkan detail faktur bisnis</span>
+            </label>
+            @if (businessInvoiceEnabled()) {
+              <label class="payment-field">
+                <span>Nama perusahaan</span>
+                <input required maxlength="160" [ngModel]="businessInvoiceCompany()" (ngModelChange)="businessInvoiceCompany.set($event)" />
+              </label>
+              <label class="payment-field">
+                <span>Identitas pajak</span>
+                <input required maxlength="64" [ngModel]="businessInvoiceTaxId()" (ngModelChange)="businessInvoiceTaxId.set($event)" />
+              </label>
+              <label class="payment-field">
+                <span>Alamat penagihan</span>
+                <textarea required maxlength="500" [ngModel]="businessInvoiceAddress()" (ngModelChange)="businessInvoiceAddress.set($event)"></textarea>
+              </label>
+              <p class="secure-note">Detail ini dicatat pada transaksi; faktur pajak resmi tetap mengikuti proses kepatuhan yang berlaku.</p>
+            }
             <label class="discount-field">
               <span>Diskon transaksi</span>
               <span class="discount-input-wrap">
@@ -463,6 +634,16 @@
               <div class="total-row">
                 <span>Total pembayaran</span><strong>{{ formatMoney(totalWithTax()) }}</strong>
               </div>
+              <details class="checkout-preview">
+                <summary>Pratinjau rincian sebelum pembayaran</summary>
+                @for (line of cart(); track line.product.id) {
+                  <div><span>{{ line.quantity }} × {{ line.product.name }}</span><strong>{{ formatMoney(unitPrice(line.product) * line.quantity) }}</strong></div>
+                  <small>{{ priceExplanation(line.product.id) }} · {{ promotionExplanation(line.product.id) }}</small>
+                }
+                <div><span>Diskon keseluruhan</span><strong>− {{ formatMoney(discount()) }}</strong></div>
+                <div><span>Pajak</span><strong>{{ formatMoney(taxAmount()) }}</strong></div>
+                <div class="checkout-preview-total"><span>Total akhir</span><strong>{{ formatMoney(totalWithTax()) }}</strong></div>
+              </details>
               <label class="payment-field">
                 <span>Metode pembayaran</span>
                 <select
@@ -543,14 +724,14 @@
             }
             <app-button
               buttonClass="button button-primary checkout-button"
-              [disabled]="submitting() || giftCardLoading() || !cart().length || !warehousesLoaded() || !selectedWarehouseId() || (isOnline() && priceQuoteLoading()) || ((paymentMethod() === 'qris' || paymentMethod() === 'edc') && !paymentConfirmed())"
+              [disabled]="submitting() || (!trainingMode() && (giftCardLoading() || !cart().length || !warehousesLoaded() || !selectedWarehouseId() || (isOnline() && priceQuoteLoading()) || ((paymentMethod() === 'qris' || paymentMethod() === 'edc') && !paymentConfirmed())))"
               [loading]="submitting()"
               (click)="checkout()"
             >
               @if (submitting()) {
                 <app-spinner /> Memproses transaksi...
               } @else {
-                <span>Bayar sekarang</span
+                <span>{{ trainingMode() ? 'Simulasikan checkout' : 'Bayar sekarang' }}</span
                 ><span>{{ formatMoney(totalWithTax()) }} <b aria-hidden="true">→</b></span>
               }
             </app-button>

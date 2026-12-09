@@ -3,6 +3,7 @@ import {
   Component,
   computed,
   DestroyRef,
+  effect,
   ElementRef,
   inject,
   OnInit,
@@ -19,12 +20,18 @@ import { AuthService } from '../../../../core/auth/auth.service';
 import { AccountingApiService } from '../../../../core/data-access/accounting-api.service';
 import { InventoryApiService } from '../../../../core/data-access/inventory-api.service';
 import { PosOperationsApiService } from '../../../../core/data-access/pos-operations-api.service';
-import { OfflineCheckoutStore, LocalOfflineCheckout } from '../../../../core/data-access/offline-checkout-store.service';
+import {
+  OfflineCheckoutStore,
+  LocalOfflineCheckout,
+  ParkedCart,
+  RecoverableCashierDraft,
+} from '../../../../core/data-access/offline-checkout-store.service';
 import { AppNavigation } from '../../../../shared/navigation/app-navigation';
 import { CUSTOMER_REPOSITORY } from '../../../admin/application/customer-repository.token';
 import { POS_REPOSITORY } from '../../application/pos-repository.token';
 import { UiControl } from '../../../../shared/ui/control/ui-control';
 import { User } from '../../../../shared/models/identity.models';
+import { PageResponse } from '../../../../shared/models/pagination.models';
 import { CheckoutRequest, Product, Sale } from '../../../../shared/models/pos.models';
 import { Customer } from '../../../admin/domain/models/customer.models';
 import { InventoryWarehouse, PosInventoryReservation } from '../../../admin/domain/models/inventory.models';
@@ -35,7 +42,27 @@ import { UiButtonDirective } from '../../../../shared/ui/button/ui-button.direct
 import { UiSpinner } from '../../../../shared/ui/spinner/ui-spinner';
 import { apiErrorMessage } from '../../../../shared/utils/api-error-message';
 import { formatMoney } from '../../../../shared/utils/format-money';
-import { CashierShift, PosBusinessPolicy, PosGiftCard, PosPriceRule, PosPromotion } from '../../../../shared/models/pos-operations.models';
+import {
+  CashierShift,
+  PosBusinessPolicy,
+  PosGiftCard,
+  PosPriceRule,
+  PosPromotion,
+  PosRegister,
+} from '../../../../shared/models/pos-operations.models';
+
+interface CartAuditEntry {
+  id: string;
+  action: 'scan' | 'add' | 'quantity' | 'remove' | 'undo';
+  productId: string;
+  product: Product;
+  productName: string;
+  beforeQuantity: number;
+  afterQuantity: number;
+  beforeLine?: CartLine;
+  undone?: boolean;
+  createdAt: string;
+}
 
 @Component({
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -88,10 +115,22 @@ export class CashierPage implements OnInit {
   protected readonly warehouses = signal<InventoryWarehouse[]>([]);
   protected readonly reservations = signal<PosInventoryReservation[]>([]);
   protected readonly selectedWarehouseId = signal('');
+  protected readonly registers = signal<PosRegister[]>([]);
+  protected readonly selectedRegisterId = signal('');
+  protected readonly checkoutProfile = signal('general');
+  protected readonly favoriteProductIds = signal<string[]>([]);
+  protected readonly favoriteCategoryIds = signal<string[]>([]);
   protected readonly cashierShift = signal<CashierShift | null>(null);
   protected readonly loyaltyPolicy = signal<PosBusinessPolicy | null>(null);
   protected readonly openingFloat = signal<number | null>(null);
-  protected readonly countedCash = signal<number | null>(null);
+  protected readonly cashDenominationValues = [100000, 50000, 20000, 10000, 5000, 2000, 1000, 500, 200, 100];
+  protected readonly cashDenominations = signal<Record<number, number>>({});
+  protected readonly denominationCashTotal = computed(() =>
+    this.cashDenominationValues.reduce(
+      (total, denomination) => total + denomination * (this.cashDenominations()[denomination] ?? 0),
+      0,
+    ),
+  );
   protected readonly validOpeningFloat = computed(() => {
     const openingFloat = this.openingFloat();
     return openingFloat !== null && Number.isFinite(openingFloat) && openingFloat >= 0;
@@ -101,10 +140,22 @@ export class CashierPage implements OnInit {
   protected readonly loyaltyPointsToRedeem = signal(0);
   protected readonly salesChannel = signal<'in_store' | 'online' | 'phone' | 'marketplace'>('in_store');
   protected readonly fulfillmentType = signal<'counter' | 'pickup' | 'delivery'>('counter');
+  protected readonly giftReceipt = signal(false);
+  protected readonly businessInvoiceEnabled = signal(false);
+  protected readonly businessInvoiceCompany = signal('');
+  protected readonly businessInvoiceTaxId = signal('');
+  protected readonly businessInvoiceAddress = signal('');
   protected readonly recipientName = signal('');
   protected readonly deliveryAddress = signal('');
   protected readonly pickupLocation = signal('');
   protected readonly offlineQueue = signal<LocalOfflineCheckout[]>([]);
+  protected readonly parkedCarts = signal<ParkedCart[]>([]);
+  protected readonly recoverableCashierDraft = signal<RecoverableCashierDraft | null>(null);
+  protected readonly parkedCartName = signal('');
+  protected readonly parkingCart = signal(false);
+  protected readonly resumingCartId = signal('');
+  protected readonly trainingMode = signal(false);
+  protected readonly trainingMessage = signal('');
   protected readonly offlineMessage = signal('');
   protected readonly isOnline = signal(typeof navigator === 'undefined' ? true : navigator.onLine);
   protected readonly shiftReconciliation = signal<CashierShift | null>(null);
@@ -114,10 +165,16 @@ export class CashierPage implements OnInit {
   protected readonly productPageSize = 30;
   protected readonly cart = signal<CartLine[]>([]);
   protected readonly currentPrices = signal<Record<string, number>>({});
+  protected readonly priceRuleIds = signal<Record<string, string>>({});
   protected readonly minimumQuantities = signal<Record<string, number>>({});
   protected readonly priceQuoteLoading = signal(false);
   protected readonly priceQuoteLoaded = signal(true);
   protected readonly searchTerm = signal('');
+  protected readonly scanInput = signal('');
+  protected readonly cartAudit = signal<CartAuditEntry[]>([]);
+  protected readonly cartNotice = signal('');
+  protected readonly largeText = signal(false);
+  protected readonly highContrast = signal(false);
   protected readonly selectedCategory = signal('Semua');
   protected readonly paymentAmount = signal<number | null>(null);
   protected readonly paymentMethod = signal<'cash' | 'bank_transfer' | 'card' | 'qris' | 'edc' | 'gift_card' | 'store_credit' | 'on_account'>('cash');
@@ -145,11 +202,8 @@ export class CashierPage implements OnInit {
   );
   protected readonly categories = computed(() => [
     'Semua',
-    ...new Set(
-      this.products()
-        .map((product) => product.category)
-        .filter(Boolean),
-    ),
+    ...[...new Set(this.products().map((product) => product.category).filter(Boolean))]
+      .sort((left, right) => Number(this.isFavoriteCategory(right)) - Number(this.isFavoriteCategory(left))),
   ]);
   protected readonly filteredProducts = computed(() => {
     const query = this.searchTerm().trim().toLocaleLowerCase('id-ID');
@@ -162,7 +216,9 @@ export class CashierPage implements OnInit {
       return (
         product.active && matchesQuery && (category === 'Semua' || product.category === category)
       );
-    });
+    }).sort((left, right) =>
+      Number(this.isFavoriteProduct(right.id)) - Number(this.isFavoriteProduct(left.id)),
+    );
   });
   protected readonly productPageCount = computed(() =>
     Math.max(1, Math.ceil(this.productTotal() / this.productPageSize)),
@@ -227,6 +283,7 @@ export class CashierPage implements OnInit {
           (savings(promotion) === savings(current) && promotion.id.localeCompare(current.id) < 0)) {
         bestByProduct.set(productId, promotion);
       }
+
     }
     const compatibleOffers = [...bestByProduct.values()];
     const offerSavings = compatibleOffers.reduce((sum, promotion) => sum + savings(promotion), 0);
@@ -352,6 +409,61 @@ export class CashierPage implements OnInit {
     timeZone: 'Asia/Jakarta',
   }).format(new Date());
   protected readonly formatMoney = formatMoney;
+  protected priceExplanation(productId: string): string {
+    const ruleId = this.priceRuleIds()[productId];
+    return ruleId ? `Aturan harga aktif (${ruleId.slice(0, 8)}); harga divalidasi ulang saat checkout.` : 'Harga dasar produk; harga divalidasi ulang saat checkout.';
+  }
+
+  protected promotionExplanation(productId: string): string {
+    const promotions = this.selectedFixedPricePromotions().filter((promotion) => promotion.productId === productId);
+    if (promotions.length) return promotions.map((promotion) => promotion.name).join(', ');
+    if (this.selectedBundlePromotion()) return this.selectedBundlePromotion()!.name;
+    if (this.selectedCouponPromotion()) return this.selectedCouponPromotion()!.name;
+    return 'Tidak ada promosi yang dipilih';
+  }
+  private cashierDraftGeneration = 0;
+  private readonly lastScanAt = new Map<string, number>();
+  private readonly persistCashierDraftEffect = effect((onCleanup) => {
+    const userId = this.auth.user()?.id;
+    const lines = this.cart();
+    if (!userId || !lines.length || this.trainingMode() || this.submitting()) return;
+
+    const draft: Omit<RecoverableCashierDraft, 'userId' | 'savedAt' | 'expiresAt'> = {
+      items: lines.map((line) => ({
+        product: {
+          id: line.product.id,
+          name: line.product.name,
+          sku: line.product.sku,
+          barcode: line.product.barcode,
+          category: line.product.category,
+          salePrice: line.product.salePrice,
+          stock: line.product.stock,
+          trackingMode: line.product.trackingMode,
+          minStock: line.product.minStock,
+          unit: line.product.unit,
+          active: line.product.active,
+        },
+        quantity: line.quantity,
+        serialNumbers: [...line.serialNumbers],
+        ...(line.note ? { note: line.note } : {}),
+      })),
+      warehouseId: this.selectedWarehouseId(),
+      customerId: this.selectedCustomerId(),
+      discountAmount: this.discountAmount(),
+      couponCode: this.couponCode(),
+      loyaltyPoints: this.loyaltyPointsToRedeem(),
+      channel: this.salesChannel(),
+      fulfillmentType: this.fulfillmentType(),
+    };
+    const generation = this.cashierDraftGeneration;
+    const timeout = setTimeout(() => {
+      if (generation !== this.cashierDraftGeneration) return;
+      void this.offlineStore.saveCashierDraft(String(userId), draft).catch((error: unknown) => {
+        this.handleError(error, 'Draft kasir gagal disimpan untuk pemulihan otomatis.');
+      });
+    }, 350);
+    onCleanup(() => clearTimeout(timeout));
+  });
 
   private discountForCoupon(coupon: PosPromotion, offers: PosPromotion[]): number | null {
     const eligibleSubtotal = this.cart().reduce((sum, line) => {
@@ -383,6 +495,7 @@ export class CashierPage implements OnInit {
 
   ngOnInit(): void {
     this.destroyRef.onDestroy(() => this.productObserver?.disconnect());
+    this.destroyRef.onDestroy(() => this.persistCashierDraftEffect.destroy());
     this.searchRequests
       .pipe(
         debounceTime(250),
@@ -429,6 +542,9 @@ export class CashierPage implements OnInit {
             this.currentPrices.set(Object.fromEntries(
               result.quotes.map((quote) => [quote.productId, Number(quote.unitPrice)]),
             ));
+            this.priceRuleIds.set(Object.fromEntries(
+              result.quotes.filter((quote) => quote.priceRuleId).map((quote) => [quote.productId, quote.priceRuleId]),
+            ));
             this.minimumQuantities.set(Object.fromEntries(
               result.quotes.map((quote) => [quote.productId, quote.minimumQuantity ?? 1]),
             ));
@@ -446,6 +562,8 @@ export class CashierPage implements OnInit {
         },
       });
     if (this.auth.user()) {
+      this.loadAccessibilityPreferences(String(this.auth.user()!.id));
+      if (this.canCreateSales()) this.loadRegisters();
       if (this.canCreateSales()) this.loadCurrentShift();
       this.inventoryApi.getPosWarehouses().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
         next: (warehouses) => {
@@ -486,7 +604,11 @@ export class CashierPage implements OnInit {
       });
     }
     const userId = this.auth.user()?.id;
-    if (userId) void this.loadOfflineQueue(String(userId));
+    if (userId) {
+      void this.loadOfflineQueue(String(userId));
+      void this.loadParkedCarts(String(userId));
+      void this.loadRecoverableCashierDraft(String(userId));
+    }
     const onOnline = () => {
       this.isOnline.set(true);
       this.refreshPriceQuote();
@@ -502,6 +624,8 @@ export class CashierPage implements OnInit {
   }
 
   protected logout(): void {
+    const userId = this.auth.user()?.id;
+    if (userId) void this.removeCashierDraft(String(userId));
     this.auth.logout().subscribe({
       next: () => void this.router.navigate(['/login']),
       error: () => void this.router.navigate(['/login']),
@@ -541,11 +665,12 @@ export class CashierPage implements OnInit {
 
   protected closeCashierShift(): void {
     const shift = this.cashierShift();
-    const countedCash = this.countedCash();
-    if (!shift || countedCash === null || countedCash < 0) {
+    const countedCash = this.denominationCashTotal();
+    if (!shift) {
       this.errorMessage.set('Masukkan hasil hitung kas sebelum menutup shift.');
       return;
     }
+    if (!window.confirm('Tutup shift kasir dan kirim hitung kas ini untuk rekonsiliasi?')) return;
     const pending = this.offlineQueue().some((entry) =>
       entry.sale.cashierShiftId === shift.id &&
       (entry.status === 'queued' || entry.status === 'needs_review'),
@@ -554,20 +679,69 @@ export class CashierPage implements OnInit {
       this.errorMessage.set('Sinkronkan transaksi offline pada shift ini sebelum rekonsiliasi kas.');
       return;
     }
-    this.posOperationsApi.closeShift(shift.id, { countedCash: String(countedCash) })
+    const cashDenominations = this.cashDenominationValues.map((denomination) => ({
+      denomination,
+      count: this.cashDenominations()[denomination] ?? 0,
+    }));
+    this.posOperationsApi.closeShift(shift.id, {
+      countedCash: String(countedCash),
+      cashDenominations,
+    })
       .pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
         next: (closed) => {
           this.shiftReconciliation.set(closed);
           this.cashierShift.set(null);
-          this.countedCash.set(null);
+          this.cashDenominations.set({});
           this.offlineMessage.set(`Rekonsiliasi selesai. Selisih kas: ${this.formatMoney(closed.cashDifference ?? 0)}.`);
         },
         error: (error: unknown) => this.handleError(error, 'Shift kasir gagal ditutup.'),
       });
   }
 
+  protected setCashDenomination(denomination: number, value: string | number | null): void {
+    const count = value === null || value === '' ? 0 : Number(value);
+    if (!Number.isInteger(count) || count < 0) return;
+    this.cashDenominations.update((denominations) => ({ ...denominations, [denomination]: count }));
+  }
+
   protected syncQueuedSale(entry: LocalOfflineCheckout): void {
     this.syncOneOfflineSale(entry);
+  }
+
+  protected recoverOfflineSale(entry: LocalOfflineCheckout): void {
+    const productsById = new Map((entry.productSnapshots ?? []).map((product) => [product.id, product]));
+    const missingProduct = entry.sale.items.find((item) => !productsById.has(item.productId));
+    if (missingProduct) {
+      this.errorMessage.set('Snapshot produk transaksi ini tidak tersedia. Cari dan tambahkan kembali produk secara manual.');
+      return;
+    }
+
+    this.cart.set(entry.sale.items.map((item) => {
+      const product = productsById.get(item.productId)!;
+      return {
+        product,
+        quantity: item.quantity,
+        serialInput: item.serialNumbers?.join(', ') ?? '',
+        serialNumbers: item.serialNumbers ?? [],
+        note: item.note,
+      };
+    }));
+    this.selectedWarehouseId.set(entry.sale.warehouseId ?? '');
+    this.selectedCustomerId.set(entry.sale.customerId ?? '');
+    this.discountAmount.set(0);
+    this.couponCode.set('');
+    this.loyaltyPointsToRedeem.set(0);
+    this.paymentAmount.set(null);
+    this.paymentMethod.set('cash');
+    this.paymentConfirmed.set(false);
+    this.giftCardCode.set('');
+    this.giftCard.set(null);
+    this.storeCreditAmount.set(null);
+    this.fulfillmentType.set(entry.sale.fulfillment?.type ?? 'counter');
+    this.salesChannel.set(entry.sale.channel ?? 'in_store');
+    this.errorMessage.set('');
+    this.offlineMessage.set('Keranjang dipulihkan sebagai draft. Harga, stok, diskon, dan pembayaran harus dikonfirmasi ulang sebelum checkout.');
+    this.refreshPriceQuote();
   }
 
   private loadCurrentShift(): void {
@@ -575,6 +749,74 @@ export class CashierPage implements OnInit {
       next: (shift) => this.cashierShift.set(shift),
       error: (error: unknown) => this.handleError(error, 'Shift kasir gagal dimuat.'),
     });
+  }
+
+  private loadRegisters(): void {
+    this.posOperationsApi.listRegisters().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (registers) => {
+        this.registers.set(registers.filter((register) => register.active));
+        if (!registers.length) return;
+        const userId = this.auth.user()?.id;
+        const savedId = userId ? localStorage.getItem(`pos-register:${userId}`) : null;
+        const register = registers.find((item) => item.id === savedId) ?? registers[0];
+        this.selectedRegisterId.set(register.id);
+        if (userId) localStorage.setItem(`pos-register:${userId}`, register.id);
+        this.loadRegisterPreferences(register.id);
+      },
+      error: (error: unknown) => this.handleError(error, 'Daftar register gagal dimuat. Periksa koneksi dan penerapan migrasi POS register.'),
+    });
+  }
+
+  private loadRegisterPreferences(registerId: string): void {
+    this.posOperationsApi.getRegisterPreferences(registerId).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: ({ preferences }) => {
+        const profile = preferences['checkoutProfile'];
+        this.checkoutProfile.set(typeof profile === 'string' ? profile : 'general');
+      },
+      error: (error: unknown) => this.handleError(error, 'Profil checkout register gagal dimuat.'),
+    });
+    this.posOperationsApi.getRegisterFavorites(registerId).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (favorites) => {
+        this.favoriteProductIds.set(favorites.productIds);
+        this.favoriteCategoryIds.set(favorites.categoryIds);
+      },
+      error: (error: unknown) => this.handleError(error, 'Favorit kasir untuk register gagal dimuat.'),
+    });
+  }
+
+  private saveRegisterPreferences(patch: Record<string, unknown>): void {
+    const registerId = this.selectedRegisterId();
+    if (!registerId) {
+      this.cartNotice.set('Pilih register fisik sebelum menyimpan profil checkout.');
+      return;
+    }
+    this.posOperationsApi.getRegisterPreferences(registerId).pipe(
+      switchMap(({ preferences }) => this.posOperationsApi.updateRegisterPreferences(registerId, {
+        ...preferences,
+        ...patch,
+      })),
+      takeUntilDestroyed(this.destroyRef),
+    ).subscribe({
+      error: (error: unknown) => this.handleError(error, 'Preferensi checkout register gagal disimpan.'),
+    });
+  }
+
+  private saveRegisterFavorites(productIds: string[], categoryIds: string[]): void {
+    const registerId = this.selectedRegisterId();
+    if (!registerId) {
+      this.cartNotice.set('Pilih register fisik sebelum mengatur favorit.');
+      return;
+    }
+    this.posOperationsApi.updateRegisterFavorites(registerId, { productIds, categoryIds })
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe({
+        next: (favorites) => {
+          this.favoriteProductIds.set(favorites.productIds);
+          this.favoriteCategoryIds.set(favorites.categoryIds);
+          this.cartNotice.set('Favorit kasir tersimpan untuk register ini.');
+        },
+        error: (error: unknown) => this.handleError(error, 'Favorit kasir gagal disimpan.'),
+      });
   }
 
   private async loadOfflineQueue(userId: string): Promise<void> {
@@ -641,11 +883,12 @@ export class CashierPage implements OnInit {
   private buildCheckoutRequest(): CheckoutRequest {
     const fulfillment = this.fulfillmentType();
     return {
-      items: this.cart().map(({ product, quantity, serialNumbers, reservationId }) => ({
+      items: this.cart().map(({ product, quantity, serialNumbers, reservationId, note }) => ({
         productId: product.id,
         quantity,
         ...(product.trackingMode === 'serial_number' ? { serialNumbers } : {}),
         ...(reservationId ? { reservationId } : {}),
+        ...(note?.trim() ? { note: note.trim() } : {}),
       })),
       warehouseId: this.selectedWarehouseId(),
       ...(this.cashierShift() ? { cashierShiftId: this.cashierShift()!.id } : {}),
@@ -658,6 +901,14 @@ export class CashierPage implements OnInit {
       ...(this.selectedCustomerId() ? { customerId: this.selectedCustomerId() } : {}),
       ...(this.couponCode().trim() ? { couponCode: this.couponCode().trim().toUpperCase() } : {}),
       loyaltyPoints: this.loyaltyPointsToRedeem(),
+      giftReceipt: this.giftReceipt(),
+      ...(this.businessInvoiceEnabled() ? {
+        businessInvoice: {
+          companyName: this.businessInvoiceCompany().trim(),
+          taxId: this.businessInvoiceTaxId().trim(),
+          billingAddress: this.businessInvoiceAddress().trim(),
+        },
+      } : {}),
       channel: this.salesChannel(),
       fulfillment: fulfillment === 'counter'
         ? { type: 'counter' }
@@ -764,13 +1015,71 @@ export class CashierPage implements OnInit {
     this.refreshPriceQuote();
   }
 
-  protected addToCart(product: Product): void {
+  protected setRegister(registerId: string): void {
+    if (!this.registers().some((register) => register.id === registerId)) return;
+    this.selectedRegisterId.set(registerId);
+    const userId = this.auth.user()?.id;
+    if (userId) localStorage.setItem(`pos-register:${userId}`, registerId);
+    this.loadRegisterPreferences(registerId);
+  }
+
+  protected setCheckoutProfile(profile: string): void {
+    this.checkoutProfile.set(profile);
+    this.saveRegisterPreferences({ checkoutProfile: profile });
+  }
+
+  protected isFavoriteProduct(productId: string): boolean {
+    return this.favoriteProductIds().includes(productId);
+  }
+
+  protected toggleFavoriteProduct(productId: string): void {
+    const next = this.isFavoriteProduct(productId)
+      ? this.favoriteProductIds().filter((id) => id !== productId)
+      : [...this.favoriteProductIds(), productId];
+    this.saveRegisterFavorites(next, this.favoriteCategoryIds());
+  }
+
+  protected isFavoriteCategory(categoryName: string): boolean {
+    const categoryId = this.products().find((product) => product.category === categoryName)?.categoryId;
+    return Boolean(categoryId && this.favoriteCategoryIds().includes(categoryId));
+  }
+
+  protected toggleFavoriteCategory(): void {
+    const categoryId = this.products().find((product) => product.category === this.selectedCategory())?.categoryId;
+    if (!categoryId) {
+      this.cartNotice.set('Kategori ini belum memiliki ID kategori yang dapat disimpan sebagai favorit.');
+      return;
+    }
+    const next = this.isFavoriteCategory(this.selectedCategory())
+      ? this.favoriteCategoryIds().filter((id) => id !== categoryId)
+      : [...this.favoriteCategoryIds(), categoryId];
+    this.saveRegisterFavorites(this.favoriteProductIds(), next);
+  }
+
+  protected addToCart(product: Product, source: 'manual' | 'scan' = 'manual'): void {
     if (!this.canCreateSales() || product.stock < 1) return;
+    if (source === 'scan') {
+      const now = Date.now();
+      const previousScan = this.lastScanAt.get(product.id) ?? 0;
+      if (now - previousScan < 1500 && !window.confirm(`${product.name} baru saja dipindai. Tambahkan lagi?`)) {
+        return;
+      }
+      this.lastScanAt.set(product.id, now);
+      if (this.selectedCategory() !== 'Semua' && product.category !== this.selectedCategory() &&
+          !window.confirm(`${product.name} berada di kategori ${product.category || 'Umum'}, bukan ${this.selectedCategory()}. Tetap tambahkan?`)) {
+        return;
+      }
+    }
     this.successSale.set(null);
+    const previousLine = this.cart().find((entry) => entry.product.id === product.id);
+    const beforeQuantity = previousLine?.quantity ?? 0;
     this.cart.update((lines) => {
       const line = lines.find((entry) => entry.product.id === product.id);
       if (line) {
-        if (line.quantity >= product.stock) return lines;
+        if (line.quantity >= product.stock) {
+          this.cartNotice.set(`Stok tersedia untuk ${product.name}: ${product.stock}.`);
+          return lines;
+        }
         return lines.map((entry) =>
           entry.product.id === product.id
             ? { ...entry, quantity: entry.quantity + 1, reservationId: undefined }
@@ -779,31 +1088,187 @@ export class CashierPage implements OnInit {
       }
       return [...lines, { product, quantity: 1, serialInput: '', serialNumbers: [] }];
     });
+    const afterQuantity = this.cart().find((entry) => entry.product.id === product.id)?.quantity ?? 0;
+    if (afterQuantity !== beforeQuantity) {
+      this.recordCartAudit({
+        action: source === 'scan' ? 'scan' : 'add',
+        product,
+        beforeQuantity,
+        afterQuantity,
+        beforeLine: previousLine,
+      });
+      this.cartNotice.set('');
+    }
     this.refreshPriceQuote();
   }
 
   protected changeQuantity(productId: string, delta: number): void {
+    const beforeLine = this.cart().find((line) => line.product.id === productId);
+    if (!beforeLine) return;
+    const nextQuantity = Math.max(0, Math.min(beforeLine.product.stock, beforeLine.quantity + delta));
+    if (nextQuantity === beforeLine.quantity) return;
     this.cart.update((lines) =>
       lines
         .map((line) =>
           line.product.id === productId
             ? {
                 ...line,
-                quantity: line.quantity + delta,
+                quantity: nextQuantity,
                 reservationId: undefined,
-                serialNumbers: delta < 0 ? line.serialNumbers.slice(0, line.quantity + delta) : line.serialNumbers,
-                serialInput: delta < 0 ? line.serialNumbers.slice(0, line.quantity + delta).join(', ') : line.serialInput,
+                serialNumbers: nextQuantity < line.quantity ? line.serialNumbers.slice(0, nextQuantity) : line.serialNumbers,
+                serialInput: nextQuantity < line.quantity ? line.serialNumbers.slice(0, nextQuantity).join(', ') : line.serialInput,
               }
             : line,
         )
         .filter((line) => line.quantity > 0),
     );
+    this.recordCartAudit({
+      action: 'quantity',
+      product: beforeLine.product,
+      beforeQuantity: beforeLine.quantity,
+      afterQuantity: nextQuantity,
+      beforeLine,
+    });
+    this.refreshPriceQuote();
+  }
+
+  protected setQuantity(productId: string, value: string | number | null): void {
+    const beforeLine = this.cart().find((line) => line.product.id === productId);
+    const quantity = value === null || value === '' ? 0 : Number(value);
+    if (!beforeLine || !Number.isInteger(quantity) || quantity < 1 || quantity > beforeLine.product.stock) {
+      this.cartNotice.set('Jumlah harus bilangan bulat positif dan tidak boleh melebihi stok tersedia.');
+      return;
+    }
+    if (quantity === beforeLine.quantity) return;
+    this.cart.update((lines) => lines.map((line) => line.product.id !== productId ? line : {
+      ...line,
+      quantity,
+      reservationId: undefined,
+      serialNumbers: line.serialNumbers.slice(0, quantity),
+      serialInput: line.serialNumbers.slice(0, quantity).join(', '),
+    }));
+    this.recordCartAudit({
+      action: 'quantity',
+      product: beforeLine.product,
+      beforeQuantity: beforeLine.quantity,
+      afterQuantity: quantity,
+      beforeLine,
+    });
+    this.cartNotice.set('');
     this.refreshPriceQuote();
   }
 
   protected removeFromCart(productId: string): void {
+    const beforeLine = this.cart().find((line) => line.product.id === productId);
+    if (!beforeLine) return;
     this.cart.update((lines) => lines.filter((line) => line.product.id !== productId));
+    this.recordCartAudit({
+      action: 'remove',
+      product: beforeLine.product,
+      beforeQuantity: beforeLine.quantity,
+      afterQuantity: 0,
+      beforeLine,
+    });
     this.refreshPriceQuote();
+  }
+
+  protected async scanProduct(): Promise<void> {
+    const code = this.scanInput().trim();
+    if (!code) return;
+    this.scanInput.set('');
+    try {
+      const response = await new Promise<PageResponse<Product>>((resolve, reject) => {
+        this.api.getProducts({
+          page: 1,
+          limit: 10,
+          search: code,
+          warehouseId: this.selectedWarehouseId() || undefined,
+        }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({ next: resolve, error: reject });
+      });
+      const normalizedCode = code.toLocaleLowerCase('id-ID');
+      const product = response.data.find((item) =>
+        [item.barcode, item.sku].some((value) => value?.trim().toLocaleLowerCase('id-ID') === normalizedCode),
+      );
+      if (!product) {
+        this.cartNotice.set(`Barcode/SKU "${code}" tidak ditemukan secara tepat.`);
+        return;
+      }
+      this.addToCart(product, 'scan');
+    } catch (error) {
+      this.handleError(error, 'Pemindaian produk gagal. Coba cari produk secara manual.');
+    }
+  }
+
+  protected undoCartAudit(entry: CartAuditEntry): void {
+    if (entry.undone || entry.action === 'undo') return;
+    const currentLine = this.cart().find((line) => line.product.id === entry.productId);
+    this.cart.update((lines) => {
+      const remaining = lines.filter((line) => line.product.id !== entry.productId);
+      if (!entry.beforeLine) return remaining;
+      return [...remaining, entry.beforeLine];
+    });
+    this.cartAudit.update((entries) => entries.map((item) =>
+      item.id === entry.id ? { ...item, undone: true } : item,
+    ));
+    this.recordCartAudit({
+      action: 'undo',
+      product: currentLine?.product ?? entry.product,
+      beforeQuantity: currentLine?.quantity ?? 0,
+      afterQuantity: entry.beforeQuantity,
+      beforeLine: currentLine,
+    });
+    this.refreshPriceQuote();
+  }
+
+  protected toggleLargeText(): void {
+    this.largeText.update((enabled) => !enabled);
+    this.saveAccessibilityPreferences();
+  }
+
+  protected toggleHighContrast(): void {
+    this.highContrast.update((enabled) => !enabled);
+    this.saveAccessibilityPreferences();
+  }
+
+  private recordCartAudit(input: Omit<CartAuditEntry, 'id' | 'productId' | 'productName' | 'createdAt'> & { product: Product }): void {
+    const entry: CartAuditEntry = {
+      id: crypto.randomUUID(),
+      productId: input.product.id,
+      product: input.product,
+      productName: input.product.name,
+      action: input.action,
+      beforeQuantity: input.beforeQuantity,
+      afterQuantity: input.afterQuantity,
+      beforeLine: input.beforeLine,
+      createdAt: new Date().toISOString(),
+    };
+    this.cartAudit.update((entries) => [entry, ...entries].slice(0, 30));
+  }
+
+  private loadAccessibilityPreferences(userId: string): void {
+    try {
+      const preferences = JSON.parse(localStorage.getItem(`pos-accessibility:${userId}`) ?? '{}') as {
+        largeText?: boolean;
+        highContrast?: boolean;
+      };
+      this.largeText.set(preferences.largeText === true);
+      this.highContrast.set(preferences.highContrast === true);
+    } catch (error) {
+      this.handleError(error, 'Preferensi aksesibilitas POS tidak dapat dibaca.');
+    }
+  }
+
+  private saveAccessibilityPreferences(): void {
+    const userId = this.auth.user()?.id;
+    if (!userId) return;
+    try {
+      localStorage.setItem(`pos-accessibility:${userId}`, JSON.stringify({
+        largeText: this.largeText(),
+        highContrast: this.highContrast(),
+      }));
+    } catch (error) {
+      this.handleError(error, 'Preferensi aksesibilitas POS tidak dapat disimpan di perangkat ini.');
+    }
   }
 
   protected setSelectedCustomer(customerId: string): void {
@@ -832,6 +1297,12 @@ export class CashierPage implements OnInit {
       line.product.id === productId
         ? { ...line, reservationId: reservationId || undefined }
         : line,
+    ));
+  }
+
+  protected setItemNote(productId: string, note: string): void {
+    this.cart.update((lines) => lines.map((line) =>
+      line.product.id === productId ? { ...line, note } : line,
     ));
   }
 
@@ -864,7 +1335,18 @@ export class CashierPage implements OnInit {
       });
   }
 
-  protected checkout(): void {
+  protected async checkout(): Promise<void> {
+    if (this.trainingMode()) {
+      if (!this.cart().length) {
+        this.errorMessage.set('Tambahkan produk untuk menjalankan simulasi latihan.');
+        return;
+      }
+      this.errorMessage.set('');
+      this.trainingMessage.set(
+        `Simulasi selesai: ${this.itemCount()} item, total ${formatMoney(this.totalWithTax())}. Tidak ada penjualan, pembayaran, atau perubahan stok yang dibuat.`,
+      );
+      return;
+    }
     const paidAmount = ['gift_card', 'store_credit', 'on_account'].includes(this.paymentMethod()) ? 0 : (this.paymentAmount() ?? 0);
     if (!this.taxRateLoaded()) {
       this.errorMessage.set('Pengaturan pajak belum dimuat. Coba muat ulang halaman.');
@@ -946,16 +1428,35 @@ export class CashierPage implements OnInit {
       this.errorMessage.set('Pilih customer yang ditangani sebelum menyelesaikan penjualan.');
       return;
     }
+    if (this.businessInvoiceEnabled() &&
+        (!this.businessInvoiceCompany().trim() ||
+         !this.businessInvoiceTaxId().trim() ||
+         !this.businessInvoiceAddress().trim())) {
+      this.errorMessage.set('Lengkapi nama perusahaan, identitas pajak, dan alamat penagihan untuk faktur bisnis.');
+      return;
+    }
 
+    if (!window.confirm(`Konfirmasi checkout ${this.itemCount()} item dengan total ${formatMoney(this.totalWithTax())}?`)) return;
     this.errorMessage.set('');
     this.submitting.set(true);
     const request = this.buildCheckoutRequest();
     const idempotencyKey = crypto.randomUUID();
+    const userId = this.auth.user()?.id;
+    if (userId && !(await this.removeCashierDraft(String(userId)))) {
+      this.submitting.set(false);
+      return;
+    }
     this.api
       .checkout(request, idempotencyKey)
       .subscribe({
         next: (sale) => {
-          this.successSale.set(sale);
+          const userId = this.auth.user()?.id;
+          if (userId) void this.removeCashierDraft(String(userId));
+          this.successSale.set({
+            ...sale,
+            giftReceipt: request.giftReceipt,
+            businessInvoice: request.businessInvoice ?? null,
+          });
           this.voidReasonDraft.set('');
           this.voidRequestSubmitted.set(false);
           this.voidRequestMessage.set('');
@@ -971,6 +1472,11 @@ export class CashierPage implements OnInit {
           this.couponCode.set('');
           this.loyaltyPointsToRedeem.set(0);
           this.fulfillmentType.set('counter');
+          this.giftReceipt.set(false);
+          this.businessInvoiceEnabled.set(false);
+          this.businessInvoiceCompany.set('');
+          this.businessInvoiceTaxId.set('');
+          this.businessInvoiceAddress.set('');
           this.recipientName.set('');
           this.deliveryAddress.set('');
           this.pickupLocation.set('');
@@ -985,8 +1491,13 @@ export class CashierPage implements OnInit {
               this.handleError(error, 'Transaksi offline tidak dapat disimpan untuk pengguna ini.');
               return;
             }
-            void this.offlineStore.enqueue(String(userId), idempotencyKey, request).then(async () => {
+            const productSnapshots = this.cart().map(({ product }) => {
+              const { costPrice: _costPrice, ...safeProduct } = product;
+              return safeProduct;
+            });
+            void this.offlineStore.enqueue(String(userId), idempotencyKey, request, productSnapshots).then(async () => {
               await this.loadOfflineQueue(String(userId));
+              await this.removeCashierDraft(String(userId));
               this.cart.set([]);
               this.refreshPriceQuote();
               this.paymentAmount.set(null);
@@ -998,6 +1509,203 @@ export class CashierPage implements OnInit {
           this.handleError(error, 'Transaksi gagal diproses.');
         },
       });
+  }
+
+  protected async parkCurrentCart(): Promise<void> {
+    const userId = this.auth.user()?.id;
+    if (!userId || !this.cart().length || this.parkingCart()) return;
+    this.parkingCart.set(true);
+    const name = this.parkedCartName().trim() || `Keranjang ${new Date().toLocaleString('id-ID')}`;
+    const parkedCart: ParkedCart = {
+      id: crypto.randomUUID(),
+      userId: String(userId),
+      name,
+      items: this.cart().map((line) => ({
+        product: line.product,
+        quantity: line.quantity,
+        serialNumbers: line.serialNumbers,
+        note: line.note,
+      })),
+      warehouseId: this.selectedWarehouseId(),
+      customerId: this.selectedCustomerId(),
+      discountAmount: this.discountAmount(),
+      couponCode: this.couponCode(),
+      loyaltyPoints: this.loyaltyPointsToRedeem(),
+      channel: this.salesChannel(),
+      fulfillmentType: this.fulfillmentType(),
+      recipientName: this.recipientName(),
+      deliveryAddress: this.deliveryAddress(),
+      pickupLocation: this.pickupLocation(),
+      createdAt: new Date().toISOString(),
+    };
+    try {
+      await this.offlineStore.saveParkedCart(parkedCart);
+      await this.loadParkedCarts(String(userId));
+      this.clearCurrentCart(false);
+      this.parkedCartName.set('');
+      this.offlineMessage.set(`Keranjang "${name}" disimpan di perangkat ini.`);
+      this.refreshPriceQuote();
+    } catch (error) {
+      this.handleError(error, 'Keranjang tidak dapat disimpan di perangkat ini.');
+    } finally {
+      this.parkingCart.set(false);
+    }
+  }
+
+  protected async resumeParkedCart(parkedCart: ParkedCart): Promise<void> {
+    if (this.resumingCartId()) return;
+    if (this.cart().length && !window.confirm('Keranjang aktif akan diganti. Lanjutkan?')) return;
+    this.resumingCartId.set(parkedCart.id);
+    this.cart.set(parkedCart.items.map((item) => ({
+      product: item.product,
+      quantity: item.quantity,
+      serialInput: item.serialNumbers.join(', '),
+      serialNumbers: item.serialNumbers,
+      note: item.note ?? '',
+    })));
+    this.selectedWarehouseId.set(parkedCart.warehouseId);
+    this.selectedCustomerId.set(parkedCart.customerId);
+    this.discountAmount.set(parkedCart.discountAmount);
+    this.couponCode.set(parkedCart.couponCode);
+    this.loyaltyPointsToRedeem.set(parkedCart.loyaltyPoints);
+    this.salesChannel.set(parkedCart.channel);
+    this.fulfillmentType.set(parkedCart.fulfillmentType);
+    this.recipientName.set(parkedCart.recipientName);
+    this.deliveryAddress.set(parkedCart.deliveryAddress);
+    this.pickupLocation.set(parkedCart.pickupLocation);
+    this.paymentAmount.set(null);
+    this.paymentMethod.set('cash');
+    this.paymentConfirmed.set(false);
+    this.giftCardCode.set('');
+    this.giftCard.set(null);
+    this.storeCreditAmount.set(null);
+    this.refreshPriceQuote();
+    try {
+      await this.offlineStore.deleteParkedCart(parkedCart.id);
+      const userId = this.auth.user()?.id;
+      if (userId) await this.loadParkedCarts(String(userId));
+      this.errorMessage.set('');
+      this.offlineMessage.set(`Keranjang "${parkedCart.name}" dipulihkan. Konfirmasi kembali harga, stok, dan pembayaran.`);
+    } catch (error) {
+      this.handleError(error, 'Keranjang dipulihkan tetapi gagal dihapus dari daftar parkir.');
+    } finally {
+      this.resumingCartId.set('');
+    }
+  }
+
+  protected restoreRecoverableCashierDraft(): void {
+    const draft = this.recoverableCashierDraft();
+    if (!draft) return;
+    if (this.cart().length && !window.confirm('Keranjang aktif akan diganti. Lanjutkan?')) return;
+    this.cart.set(draft.items.map((item) => ({
+      product: item.product,
+      quantity: item.quantity,
+      serialInput: item.serialNumbers.join(', '),
+      serialNumbers: [...item.serialNumbers],
+      note: item.note ?? '',
+    })));
+    const defaultWarehouseId =
+      this.warehouses().find((warehouse) => warehouse.isPosDefault)?.id ?? this.warehouses()[0]?.id ?? '';
+    this.selectedWarehouseId.set(
+      this.warehouses().some((warehouse) => warehouse.id === draft.warehouseId)
+        ? draft.warehouseId
+        : defaultWarehouseId,
+    );
+    this.selectedCustomerId.set(draft.customerId);
+    this.discountAmount.set(draft.discountAmount);
+    this.couponCode.set(draft.couponCode);
+    this.loyaltyPointsToRedeem.set(draft.loyaltyPoints);
+    this.salesChannel.set(draft.channel);
+    this.fulfillmentType.set(draft.fulfillmentType);
+    this.recipientName.set('');
+    this.deliveryAddress.set('');
+    this.pickupLocation.set('');
+    this.businessInvoiceEnabled.set(false);
+    this.businessInvoiceCompany.set('');
+    this.businessInvoiceTaxId.set('');
+    this.businessInvoiceAddress.set('');
+    this.giftReceipt.set(false);
+    this.paymentAmount.set(null);
+    this.paymentMethod.set('cash');
+    this.paymentConfirmed.set(false);
+    this.giftCardCode.set('');
+    this.giftCard.set(null);
+    this.storeCreditAmount.set(null);
+    this.recoverableCashierDraft.set(null);
+    this.refreshPriceQuote();
+    this.offlineMessage.set(
+      'Draft dipulihkan. Periksa kembali harga, stok, pelanggan, dan data pengiriman; informasi pembayaran tidak dipulihkan.',
+    );
+  }
+
+  protected async discardRecoverableCashierDraft(): Promise<void> {
+    const userId = this.auth.user()?.id;
+    this.recoverableCashierDraft.set(null);
+    if (userId) await this.removeCashierDraft(String(userId));
+  }
+
+  protected async deleteParkedCart(parkedCart: ParkedCart): Promise<void> {
+    try {
+      await this.offlineStore.deleteParkedCart(parkedCart.id);
+      const userId = this.auth.user()?.id;
+      if (userId) await this.loadParkedCarts(String(userId));
+    } catch (error) {
+      this.handleError(error, 'Keranjang parkir gagal dihapus.');
+    }
+  }
+
+  private async loadParkedCarts(userId: string): Promise<void> {
+    try {
+      this.parkedCarts.set(await this.offlineStore.listParkedCarts(userId));
+    } catch (error) {
+      this.handleError(error, 'Daftar keranjang parkir tidak dapat dimuat.');
+    }
+  }
+
+  private async loadRecoverableCashierDraft(userId: string): Promise<void> {
+    try {
+      const draft = await this.offlineStore.getCashierDraft(userId);
+      if (!this.cart().length) this.recoverableCashierDraft.set(draft);
+    } catch (error) {
+      this.handleError(error, 'Draft kasir tidak dapat dimuat dari penyimpanan perangkat.');
+    }
+  }
+
+  private async removeCashierDraft(userId: string): Promise<boolean> {
+    this.cashierDraftGeneration += 1;
+    if (this.recoverableCashierDraft()?.userId === userId) {
+      this.recoverableCashierDraft.set(null);
+    }
+    try {
+      await this.offlineStore.deleteCashierDraft(userId);
+      return true;
+    } catch (error) {
+      this.handleError(error, 'Draft kasir lama gagal dihapus dari perangkat.');
+      return false;
+    }
+  }
+
+  protected clearCurrentCart(confirmDiscard = true): void {
+    if (confirmDiscard && this.cart().length &&
+        !window.confirm(`Kosongkan keranjang berisi ${this.itemCount()} item?`)) return;
+    const userId = this.auth.user()?.id;
+    if (userId) void this.removeCashierDraft(String(userId));
+    this.cart.set([]);
+    this.selectedCustomerId.set('');
+    this.discountAmount.set(null);
+    this.couponCode.set('');
+    this.loyaltyPointsToRedeem.set(0);
+    this.salesChannel.set('in_store');
+    this.fulfillmentType.set('counter');
+    this.recipientName.set('');
+    this.deliveryAddress.set('');
+    this.pickupLocation.set('');
+    this.paymentAmount.set(null);
+    this.paymentMethod.set('cash');
+    this.giftCardCode.set('');
+    this.giftCard.set(null);
+    this.storeCreditAmount.set(null);
+    this.paymentConfirmed.set(false);
   }
 
   protected requestSaleVoid(sale: Sale): void {
@@ -1121,5 +1829,6 @@ interface CartLine {
   quantity: number;
   serialInput: string;
   serialNumbers: string[];
+  note?: string;
   reservationId?: string;
 }

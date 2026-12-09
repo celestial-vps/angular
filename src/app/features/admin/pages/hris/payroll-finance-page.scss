@@ -1,0 +1,13 @@
+.payroll-finance { display: grid; gap: 1rem; padding: 1.5rem; color: var(--text-primary, #172033); }
+header h1 { margin: .2rem 0; } header p { color: var(--text-secondary, #667085); }
+.eyebrow { font-size: .75rem; font-weight: 700; letter-spacing: .08em; }
+.panel { padding: 1.25rem; border: 1px solid var(--border, #dce2ea); border-radius: 1rem; background: var(--surface, #fff); }
+.mapping-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: .85rem; }
+label { display: grid; gap: .35rem; font-weight: 600; }
+input, select { min-width: 0; padding: .65rem; border: 1px solid #cbd3df; border-radius: .5rem; background: white; }
+button { margin-top: .8rem; padding: .65rem .95rem; border: 0; border-radius: .5rem; background: #2457c5; color: white; font-weight: 700; cursor: pointer; }
+button:disabled { opacity: .55; cursor: not-allowed; }
+.toolbar { display: flex; flex-wrap: wrap; align-items: end; gap: .8rem; } .toolbar label { min-width: 260px; }
+.reversal { margin-top: 1.25rem; }
+.table-wrap { overflow-x: auto; } table { width: 100%; border-collapse: collapse; margin-top: .8rem; } th, td { padding: .65rem; border-bottom: 1px solid #e5e9f0; text-align: left; white-space: nowrap; }
+.notice, .error { padding: .8rem 1rem; border-radius: .5rem; } .notice { background: #eaf8ef; color: #166534; } .error { background: #fef0f0; color: #a11b1b; }

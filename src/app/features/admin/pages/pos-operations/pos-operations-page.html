@@ -42,7 +42,86 @@
               <tbody>@for (item of report.topProducts; track item.sku) { <tr><td>{{ item.productName }}</td><td>{{ item.sku }}</td><td>{{ item.quantity }}</td><td>{{ formatMoney(item.revenue) }}</td></tr> }</tbody>
             </table>
           </div>
+          @if (profitability(); as detail) {
+            <div class="pos-table-wrap">
+              <h2>Kontribusi margin per produk dan cabang</h2>
+              <table><thead><tr><th>CABANG</th><th>PRODUK</th><th>SKU</th><th>UNIT</th><th>PENDAPATAN BERSIH</th><th>HPP</th><th>LABA KOTOR</th></tr></thead>
+                <tbody>@for (item of detail.grossMarginByProduct; track item.branchName + item.sku) {
+                  <tr><td>{{ item.branchName }}</td><td>{{ item.productName }}</td><td>{{ item.sku }}</td><td>{{ item.unitsSold }}</td><td>{{ formatMoney(item.netRevenue) }}</td><td>{{ formatMoney(item.costOfGoods) }}</td><td>{{ formatMoney(item.grossProfit) }}</td></tr>
+                }</tbody>
+              </table>
+            </div>
+            <div class="pos-table-wrap">
+              <h2>Margin kotor per kategori</h2>
+              <table><thead><tr><th>CABANG</th><th>KATEGORI</th><th>UNIT</th><th>PENDAPATAN BERSIH</th><th>HPP</th><th>LABA KOTOR</th></tr></thead>
+                <tbody>@for (item of detail.grossMarginByCategory; track item.branchName + item.category) {
+                  <tr><td>{{ item.branchName }}</td><td>{{ item.category }}</td><td>{{ item.unitsSold }}</td><td>{{ formatMoney(item.netRevenue) }}</td><td>{{ formatMoney(item.costOfGoods) }}</td><td>{{ formatMoney(item.grossProfit) }}</td></tr>
+                }</tbody>
+              </table>
+            </div>
+            <div class="pos-table-wrap">
+              <h2>Performa promosi</h2>
+              <table><thead><tr><th>CABANG</th><th>PROMOSI</th><th>TRANSAKSI</th><th>PENDAPATAN</th><th>HPP</th><th>LABA KOTOR</th></tr></thead>
+                <tbody>@for (item of detail.promotionPerformance; track item.branchName + item.promotionName) {
+                  <tr><td>{{ item.branchName }}</td><td>{{ item.promotionName }}</td><td>{{ item.transactions }}</td><td>{{ formatMoney(item.grossRevenue) }}</td><td>{{ formatMoney(item.costOfGoods) }}</td><td>{{ formatMoney(item.grossProfit) }}</td></tr>
+                }</tbody>
+              </table>
+            </div>
+            <div class="pos-table-wrap">
+              <h2>Retur per alasan dan kategori</h2>
+              <table><thead><tr><th>CABANG</th><th>ALASAN</th><th>KATEGORI</th><th>RETUR</th><th>PENDAPATAN DIBALIK</th><th>BIAYA DIRESTOK</th></tr></thead>
+                <tbody>@for (item of detail.returnsByReason; track item.branchName + item.reason + item.category) {
+                  <tr><td>{{ item.branchName }}</td><td>{{ item.reason }}</td><td>{{ item.category }}</td><td>{{ item.returns }}</td><td>{{ formatMoney(item.revenueReversed) }}</td><td>{{ formatMoney(item.restockedCost) }}</td></tr>
+                }</tbody>
+              </table>
+            </div>
+            <div class="pos-table-wrap">
+              <h2>Biaya penukaran per kategori</h2>
+              <table><thead><tr><th>KATEGORI</th><th>PENUKARAN</th><th>BIAYA BARANG KEMBALI</th><th>BIAYA BARANG PENGGANTI</th></tr></thead>
+                <tbody>@for (item of detail.exchangePerformance; track item.category) {
+                  <tr><td>{{ item.category }}</td><td>{{ item.exchanges }}</td><td>{{ formatMoney(item.returnedCost) }}</td><td>{{ formatMoney(item.replacementCost) }}</td></tr>
+                }</tbody>
+              </table>
+            </div>
+            <div class="pos-table-wrap">
+              <h2>Rekonsiliasi jurnal per shift</h2>
+              <table><thead><tr><th>SHIFT DITUTUP</th><th>PENJUALAN</th><th>TOTAL</th><th>JURNAL HILANG</th><th>JURNAL TIDAK SEIMBANG</th></tr></thead>
+                <tbody>@for (item of detail.shiftJournalReconciliation; track item.shiftId) {
+                  <tr><td>{{ item.closedAt | date:'short' }}</td><td>{{ item.completedSales }}</td><td>{{ formatMoney(item.salesTotal) }}</td><td>{{ item.missingJournals }}</td><td>{{ item.unbalancedJournals }}</td></tr>
+                }</tbody>
+              </table>
+            </div>
+          }
         }
+      </section>
+    } @else if (section() === 'registers') {
+      <section class="pos-panel">
+        <form class="pos-form" (ngSubmit)="createRegister()">
+          <h2>Daftarkan register fisik</h2>
+          <label>Cabang
+            <select required [ngModel]="registerDraft().branchId" name="registerBranch" (ngModelChange)="updateRegisterDraft('branchId', $event)">
+              <option value="">Pilih cabang</option>
+              @for (branch of branches(); track branch.id) {
+                <option [value]="branch.id">{{ branch.code }} · {{ branch.name }}</option>
+              }
+            </select>
+          </label>
+          <label>Kode register <input required maxlength="40" [ngModel]="registerDraft().code" name="registerCode" (ngModelChange)="updateRegisterDraft('code', $event)" /></label>
+          <label>Nama register <input required maxlength="120" [ngModel]="registerDraft().name" name="registerName" (ngModelChange)="updateRegisterDraft('name', $event)" /></label>
+          <app-button buttonClass="admin-primary-button" type="submit" [disabled]="saving()">Daftarkan register</app-button>
+        </form>
+        <div class="pos-table-wrap">
+          <table><thead><tr><th>REGISTER</th><th>CABANG</th><th>STATUS</th><th>TINDAKAN</th></tr></thead>
+            <tbody>@for (register of registers(); track register.id) {
+              <tr>
+                <td>{{ register.code }}<small>{{ register.name }}</small></td>
+                <td>{{ register.branchCode }} · {{ register.branchName }}</td>
+                <td>{{ register.active ? 'Aktif' : 'Nonaktif' }}</td>
+                <td>@if (register.active) { <button type="button" class="admin-quiet-button" [disabled]="saving()" (click)="deactivateRegister(register)">Nonaktifkan</button> }</td>
+              </tr>
+            }</tbody>
+          </table>
+        </div>
       </section>
     } @else if (section() === 'promotions') {
       <section class="pos-panel">
@@ -219,11 +298,11 @@
       </section>
     } @else if (section() === 'shifts') {
       <section class="pos-panel"><h2>Shift kasir terbaru</h2>
-        <div class="pos-table-wrap"><table><thead><tr><th>KASIR</th><th>GUDANG</th><th>DIBUKA</th><th>STATUS</th><th>SALDO AWAL</th><th>EKSPEKTASI</th><th>HITUNG FISIK</th><th>SELISIH</th><th>CATATAN</th></tr></thead>
+        <div class="pos-table-wrap"><table><thead><tr><th>KASIR</th><th>GUDANG</th><th>DIBUKA</th><th>STATUS</th><th>SALDO AWAL</th><th>EKSPEKTASI</th><th>HITUNG FISIK</th><th>PECAHAN</th><th>SELISIH</th><th>CATATAN</th></tr></thead>
           <tbody>@for (shift of shifts(); track shift.id) {
             <tr><td>{{ shift.userId }}</td><td>{{ shift.warehouseId || '—' }}</td><td>{{ shift.openedAt | date:'short' }}</td><td>{{ shift.status }}</td>
               <td>{{ formatMoney(shift.openingFloat) }}</td><td>{{ shift.expectedCash === null ? '—' : formatMoney(shift.expectedCash) }}</td>
-              <td>{{ shift.countedCash === null ? '—' : formatMoney(shift.countedCash) }}</td><td>{{ shift.cashDifference === null ? '—' : formatMoney(shift.cashDifference) }}</td><td>{{ shift.closingNote || shift.openingNote || '—' }}</td></tr>
+              <td>{{ shift.countedCash === null ? '—' : formatMoney(shift.countedCash) }}</td><td>{{ formatCashDenominations(shift.cashDenominations) }}</td><td>{{ shift.cashDifference === null ? '—' : formatMoney(shift.cashDifference) }}</td><td>{{ shift.closingNote || shift.openingNote || '—' }}</td></tr>
           }</tbody>
         </table></div>
       </section>

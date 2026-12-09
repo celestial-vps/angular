@@ -1,8 +1,8 @@
-import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, OnInit, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, DestroyRef, ElementRef, inject, OnInit, signal, ViewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { interval, switchMap, take, takeWhile } from 'rxjs';
+import { firstValueFrom, interval, switchMap, take, takeWhile } from 'rxjs';
 import { AuthService } from '../../core/auth/auth.service';
 import { InventoryApiService } from '../../core/data-access/inventory-api.service';
 import { PosApiService } from '../../core/data-access/pos-api.service';
@@ -17,6 +17,18 @@ interface CartLine {
   quantity: number;
 }
 
+interface DetectedBarcode {
+  rawValue: string;
+}
+
+interface BrowserBarcodeDetector {
+  detect(source: HTMLVideoElement): Promise<DetectedBarcode[]>;
+}
+
+interface BrowserBarcodeDetectorConstructor {
+  new(options: { formats: string[] }): BrowserBarcodeDetector;
+}
+
 @Component({
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [FormsModule, RouterLink],
@@ -25,11 +37,14 @@ interface CartLine {
   templateUrl: './storefront-page.html',
 })
 export class StorefrontPage implements OnInit {
+  @ViewChild('barcodeVideo') private barcodeVideo?: ElementRef<HTMLVideoElement>;
   protected readonly auth = inject(AuthService);
   private readonly api = inject(PosApiService);
   private readonly inventoryApi = inject(InventoryApiService);
   private readonly reorderHandoff = inject(StoreReorderHandoffService);
   private readonly destroyRef = inject(DestroyRef);
+  private barcodeStream: MediaStream | null = null;
+  private barcodeScanActive = false;
 
   protected readonly products = signal<Product[]>([]);
   protected readonly cart = signal<CartLine[]>([]);
@@ -37,6 +52,8 @@ export class StorefrontPage implements OnInit {
   protected readonly profile = signal<CustomerAccountProfile | null>(null);
   protected readonly currentSale = signal<Sale | null>(null);
   protected readonly search = signal('');
+  protected readonly scannedBarcode = signal('');
+  protected readonly barcodeScanning = signal(false);
   protected readonly fulfillmentType = signal<'pickup' | 'delivery'>('pickup');
   protected readonly paymentMethod = signal<'bank_transfer' | 'card'>('bank_transfer');
   protected readonly recipientName = signal('');
@@ -62,6 +79,7 @@ export class StorefrontPage implements OnInit {
   );
 
   ngOnInit(): void {
+    this.destroyRef.onDestroy(() => this.stopBarcodeScan());
     this.api.getProducts({ page: 1, limit: 100 }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (page) => {
         const products = page.data.filter((product) => product.active);
@@ -88,6 +106,89 @@ export class StorefrontPage implements OnInit {
         : [...lines, { product, quantity: 1 }];
     });
     this.successMessage.set('');
+  }
+
+  protected async scanBarcode(): Promise<void> {
+    const code = this.scannedBarcode().trim();
+    if (!code) {
+      this.errorMessage.set('Pindai atau masukkan barcode produk terlebih dahulu.');
+      return;
+    }
+    this.errorMessage.set('');
+    try {
+      const page = await firstValueFrom(this.api.getProducts({ page: 1, limit: 100, search: code }));
+      const product = page.data.find((item) => item.active && (item.barcode === code || item.sku === code));
+      if (!product) {
+        this.errorMessage.set('Barcode tidak ditemukan pada katalog aktif.');
+        return;
+      }
+      this.addToCart(product);
+      this.scannedBarcode.set('');
+      this.successMessage.set(`${product.name} ditambahkan ke keranjang.`);
+    } catch (error) {
+      this.errorMessage.set(apiErrorMessage(error, 'Produk dengan barcode tersebut gagal dicari.'));
+    }
+  }
+
+  protected async startBarcodeCamera(): Promise<void> {
+    if (!navigator.mediaDevices?.getUserMedia) {
+      this.errorMessage.set('Browser ini tidak menyediakan akses kamera. Masukkan barcode secara manual.');
+      return;
+    }
+    const Detector = (window as Window & { BarcodeDetector?: BrowserBarcodeDetectorConstructor }).BarcodeDetector;
+    if (!Detector) {
+      this.errorMessage.set('Pemindaian kamera tidak didukung browser ini. Masukkan barcode secara manual.');
+      return;
+    }
+    try {
+      this.barcodeStream = await navigator.mediaDevices.getUserMedia({
+        audio: false,
+        video: { facingMode: { ideal: 'environment' } },
+      });
+      const video = this.barcodeVideo?.nativeElement;
+      if (!video) {
+        this.stopBarcodeScan();
+        this.errorMessage.set('Panel kamera tidak tersedia.');
+        return;
+      }
+      video.srcObject = this.barcodeStream;
+      await video.play();
+      this.barcodeScanActive = true;
+      this.barcodeScanning.set(true);
+      this.errorMessage.set('');
+      void this.detectNextBarcode(new Detector({
+        formats: ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128', 'qr_code'],
+      }), video);
+    } catch (error) {
+      this.stopBarcodeScan();
+      this.errorMessage.set(apiErrorMessage(error, 'Kamera tidak dapat dibuka. Periksa izin kamera browser.'));
+    }
+  }
+
+  protected stopBarcodeScan(): void {
+    this.barcodeScanActive = false;
+    this.barcodeScanning.set(false);
+    this.barcodeStream?.getTracks().forEach((track) => track.stop());
+    this.barcodeStream = null;
+    if (this.barcodeVideo) this.barcodeVideo.nativeElement.srcObject = null;
+  }
+
+  private async detectNextBarcode(detector: BrowserBarcodeDetector, video: HTMLVideoElement): Promise<void> {
+    if (!this.barcodeScanActive) return;
+    try {
+      const [barcode] = await detector.detect(video);
+      if (barcode?.rawValue) {
+        this.stopBarcodeScan();
+        this.scannedBarcode.set(barcode.rawValue);
+        await this.scanBarcode();
+        return;
+      }
+    } catch (error) {
+      this.stopBarcodeScan();
+      this.errorMessage.set(apiErrorMessage(error, 'Kamera gagal membaca barcode.'));
+      return;
+    }
+    window.setTimeout(() => void this.detectNextBarcode(detector, video), 300);
   }
 
   protected changeQuantity(productId: string, quantity: number): void {

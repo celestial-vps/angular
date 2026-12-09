@@ -18,12 +18,16 @@ import {
   PaymentSettlementImport,
   PosTransactionAnomaly,
   PosAnalytics,
+  PosProfitabilityAnalytics,
   PosBusinessPolicy,
   PosGiftCard,
   PosPriceQuote,
   PosPriceRule,
   PosPriceSimulation,
   PosPromotion,
+  PosRegister,
+  PosRegisterFavorites,
+  PosRegisterPreferences,
   SaleVoidRequest,
   ServiceReadiness,
 } from '../../shared/models/pos-operations.models';
@@ -51,6 +55,56 @@ export class PosOperationsApiService {
   private readonly baseUrl = '/api/v1/pos';
   private readonly loyaltyUrl = '/api/v1/loyalty';
   private readonly salesUrl = '/api/v1/sales';
+  private readonly registersUrl = `${this.baseUrl}/registers`;
+
+  listRegisters(): Observable<PosRegister[]> {
+    return this.http.get<ApiResponse<PosRegister[]>>(this.registersUrl).pipe(map(unwrapApiResponse));
+  }
+
+  createRegister(input: {
+    branchId: string;
+    code: string;
+    name: string;
+    metadata?: Record<string, unknown>;
+  }): Observable<PosRegister> {
+    return this.http.post<ApiResponse<PosRegister>>(this.registersUrl, input).pipe(map(unwrapApiResponse));
+  }
+
+  updateRegister(id: string, input: Partial<{
+    branchId: string;
+    code: string;
+    name: string;
+    metadata: Record<string, unknown>;
+  }>): Observable<PosRegister> {
+    return this.http.patch<ApiResponse<PosRegister>>(`${this.registersUrl}/${id}`, input).pipe(map(unwrapApiResponse));
+  }
+
+  deactivateRegister(id: string): Observable<PosRegister> {
+    return this.http.post<ApiResponse<PosRegister>>(`${this.registersUrl}/${id}/deactivate`, {}).pipe(map(unwrapApiResponse));
+  }
+
+  getRegisterPreferences(registerId: string): Observable<PosRegisterPreferences> {
+    return this.http.get<ApiResponse<PosRegisterPreferences>>(`${this.registersUrl}/${registerId}/preferences`)
+      .pipe(map(unwrapApiResponse));
+  }
+
+  updateRegisterPreferences(registerId: string, preferences: Record<string, unknown>): Observable<PosRegisterPreferences> {
+    return this.http.put<ApiResponse<PosRegisterPreferences>>(`${this.registersUrl}/${registerId}/preferences`, { preferences })
+      .pipe(map(unwrapApiResponse));
+  }
+
+  getRegisterFavorites(registerId: string): Observable<PosRegisterFavorites> {
+    return this.http.get<ApiResponse<PosRegisterFavorites>>(`${this.registersUrl}/${registerId}/favorites`)
+      .pipe(map(unwrapApiResponse));
+  }
+
+  updateRegisterFavorites(registerId: string, favorites: {
+    productIds: string[];
+    categoryIds: string[];
+  }): Observable<PosRegisterFavorites> {
+    return this.http.put<ApiResponse<PosRegisterFavorites>>(`${this.registersUrl}/${registerId}/favorites`, favorites)
+      .pipe(map(unwrapApiResponse));
+  }
 
   requestSaleVoid(saleId: string, reason: string): Observable<SaleVoidRequest> {
     return this.http.post<ApiResponse<SaleVoidRequest>>(`${this.salesUrl}/${saleId}/void-requests`, { reason })
@@ -108,7 +162,11 @@ export class PosOperationsApiService {
     return this.http.post<ApiResponse<CashierShift>>(`${this.baseUrl}/shifts`, request).pipe(map(unwrapApiResponse));
   }
 
-  closeShift(id: string, request: { countedCash: string; closingNote?: string }): Observable<CashierShift> {
+  closeShift(id: string, request: {
+    countedCash: string;
+    cashDenominations?: Array<{ denomination: number; count: number }>;
+    closingNote?: string;
+  }): Observable<CashierShift> {
     return this.http.post<ApiResponse<CashierShift>>(`${this.baseUrl}/shifts/${id}/close`, request).pipe(map(unwrapApiResponse));
   }
 
@@ -345,6 +403,12 @@ export class PosOperationsApiService {
   getAnalytics(from: string, to: string): Observable<PosAnalytics> {
     const params = new HttpParams().set('from', from).set('to', to);
     return this.http.get<ApiResponse<PosAnalytics>>(`${this.baseUrl}/analytics`, { params }).pipe(map(unwrapApiResponse));
+  }
+
+  getProfitabilityAnalytics(from: string, to: string): Observable<PosProfitabilityAnalytics> {
+    const params = new HttpParams().set('from', from).set('to', to);
+    return this.http.get<ApiResponse<PosProfitabilityAnalytics>>(`${this.baseUrl}/analytics/profitability`, { params })
+      .pipe(map(unwrapApiResponse));
   }
 
   getReadiness(): Observable<ServiceReadiness> {

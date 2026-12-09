@@ -1,0 +1,54 @@
+<main class="store-page">
+  <header class="store-header">
+    <a class="store-brand" routerLink="/shop">KASIR<span>.</span></a>
+    <nav class="store-nav" aria-label="Navigasi toko"><a routerLink="/shop/orders">Pesanan saya</a><a routerLink="/notifications">Notifikasi</a></nav>
+  </header>
+  <section class="store-hero"><p class="store-eyebrow">PREFERENSI PELANGGAN</p><h1>Wishlist dan notifikasi produk</h1><p>Simpan favorit, pantau harga, dan dapatkan pemberitahuan saat stok tersedia.</p></section>
+  @if (error()) { <p class="store-error" role="alert">{{ error() }}</p> }
+  @if (message()) { <p class="store-success" role="status">{{ message() }}</p> }
+  <section class="engagement-section">
+    <h2>Temukan produk</h2>
+    <input class="store-search" type="search" aria-label="Cari produk" placeholder="Cari nama atau SKU" [ngModel]="search()" (ngModelChange)="search.set($event)" />
+    <div class="engagement-grid">
+      @for (product of visibleProducts(); track product.id) {
+        <article class="product-card">
+          <h3>{{ product.name }}</h3><p class="product-sku">{{ product.sku }} · {{ product.category }}</p>
+          <strong>Rp{{ product.salePrice | number:'1.0-0' }}</strong>
+          <p>{{ product.stock > 0 ? product.stock + ' tersedia' : 'Stok habis' }}</p>
+          <button class="store-button" type="button" (click)="saveFavorite(product)">Simpan ke wishlist</button>
+          @if (product.stock === 0) { <button class="store-button button-secondary" type="button" (click)="watchStock(product)">Ingatkan saat tersedia</button> }
+          <button class="engagement-link" type="button" (click)="loadRecommendations(product)">Lihat produk kompatibel</button>
+          @for (item of recommendations()[product.id] ?? []; track item.id) { <p class="muted">{{ item.name }} · Rp{{ item.salePrice | number:'1.0-0' }}{{ item.note ? ' — ' + item.note : '' }}</p> }
+        </article>
+      }
+    </div>
+  </section>
+  <section class="engagement-section">
+    <h2>Wishlist</h2>
+    @if (wishlist().length === 0) { <p class="muted">Belum ada produk tersimpan.</p> }
+    @for (item of wishlist(); track item.id) {
+      <article class="engagement-row"><div><strong>{{ item.name }}</strong><p class="muted">{{ item.sku }} · Harga tersimpan Rp{{ item.savedPrice | number:'1.0-0' }} · Sekarang Rp{{ item.currentPrice | number:'1.0-0' }}</p>
+        @if (item.priceDropped) { <p class="status-success">Harga turun sejak disimpan.</p> } @else if (item.priceIncreased) { <p class="status-error">Harga naik sejak disimpan.</p> }
+      </div><button class="button-secondary" type="button" (click)="removeFavorite(item)">Hapus</button></article>
+    }
+  </section>
+  <section class="engagement-section">
+    <h2>Pemberitahuan stok</h2>
+    @for (item of subscriptions(); track item.id) {
+      <article class="engagement-row"><div><strong>{{ item.name }}</strong><p class="muted">{{ item.available ? 'Sudah tersedia — notifikasi dikirim ke pusat notifikasi.' : 'Menunggu stok tersedia.' }}</p></div><button class="button-secondary" type="button" (click)="cancelWatch(item)">Berhenti</button></article>
+    }
+    @if (subscriptions().length === 0) { <p class="muted">Belum ada notifikasi stok aktif.</p> }
+  </section>
+  <section class="engagement-section">
+    <h2>Survei transaksi</h2>
+    @for (survey of surveys(); track survey.saleId) {
+      <article class="engagement-row survey-row"><div><strong>Transaksi {{ survey.saleId.slice(0, 8) }}</strong><p class="muted">{{ survey.saleDate | date:'mediumDate' }} · Rp{{ survey.total | number:'1.0-0' }}</p>
+        @if (survey.rating) { <p>Rating {{ survey.rating }}/5 · {{ survey.reason || 'Tanpa komentar' }}</p> } @else {
+          <label>Rating <select [ngModel]="ratings()[survey.saleId] ?? 0" (ngModelChange)="setRating(survey.saleId, +$event)"><option [ngValue]="0">Pilih</option>@for (score of [1,2,3,4,5]; track score) { <option [ngValue]="score">{{ score }} / 5</option> }</select></label>
+          <textarea maxlength="1000" placeholder="Alasan atau masukan (opsional)" [ngModel]="reasons()[survey.saleId] ?? ''" (ngModelChange)="setReason(survey.saleId, $event)"></textarea>
+          <button class="store-button" type="button" (click)="submitSurvey(survey)">Kirim survei</button>
+        }
+      </div></article>
+    }
+  </section>
+</main>

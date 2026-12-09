@@ -1,0 +1,87 @@
+<main class="experience-page">
+  <header class="page-header">
+    <div><p class="eyebrow">HRIS · EMPLOYEE EXPERIENCE</p><h1>{{ isAdmin() ? 'Administrasi Karyawan' : 'Layanan Karyawan' }}</h1>
+      <p>Kelola riwayat dan kontrak karyawan, serta permintaan layanan HR dengan alur yang tercatat.</p></div>
+    <button type="button" class="secondary" (click)="reload()" [disabled]="busy()">Muat ulang</button>
+  </header>
+  @if (error()) { <div class="notice error" role="alert">{{ error() }}</div> }
+  @if (success()) { <div class="notice success" role="status">{{ success() }}</div> }
+  <nav class="tabs" aria-label="Fitur administrasi karyawan">
+    @if (isAdmin()) {
+      <button (click)="activeTab.set('directory')" [class.active]="activeTab() === 'directory'">Direktori</button>
+      <button (click)="activeTab.set('contracts')" [class.active]="activeTab() === 'contracts'">Kontrak & pengingat <span>{{ expiring().length }}</span></button>
+      <button (click)="activeTab.set('approvals')" [class.active]="activeTab() === 'approvals'">Persetujuan profil <span>{{ profileRequests().length }}</span></button>
+      <button (click)="activeTab.set('helpdesk')" [class.active]="activeTab() === 'helpdesk'">Layanan HR</button>
+      <button (click)="activeTab.set('configuration')" [class.active]="activeTab() === 'configuration'">Konfigurasi</button>
+    } @else {
+      <button (click)="activeTab.set('self')" [class.active]="activeTab() === 'self'">Profil & kontak</button>
+      <button (click)="activeTab.set('helpdesk')" [class.active]="activeTab() === 'helpdesk'">Layanan HR</button>
+    }
+  </nav>
+  @if (busy()) { <p class="loading">Memuat data...</p> }
+
+  @if (activeTab() === 'directory' && isAdmin()) {
+    <section class="card">
+      <div class="section-heading"><div><h2>Direktori karyawan</h2><p>{{ employees().length }} karyawan ditemukan</p></div>
+        <form class="search" (ngSubmit)="searchDirectory()"><input name="search" placeholder="Cari nama, kode, atau email" [(ngModel)]="search" /><button class="primary">Cari</button></form></div>
+      <div class="table-wrap"><table><thead><tr><th>Karyawan</th><th>Posisi</th><th>Cabang</th><th>Atasan</th><th>Status</th><th>Masa kerja</th></tr></thead>
+        <tbody>@for (employee of employees(); track employee.id) { <tr><td><strong>{{ employee.fullName }}</strong><small>{{ employee.employeeCode }} · {{ employee.email || 'Email belum ada' }}</small></td><td>{{ employee.positionTitle || employee.jobTitle }}<small>{{ employee.department }}</small></td><td>{{ employee.branchId || 'Belum ditetapkan' }}</td><td>{{ employee.managerName || '—' }}</td><td><span class="badge">{{ employee.status }}</span></td><td>{{ employee.hireDate | date:'mediumDate' }}<button type="button" class="link-button" (click)="openHistory(employee)">Riwayat</button></td></tr> }
+          @empty { <tr><td colspan="6" class="empty">Tidak ada karyawan yang cocok.</td></tr> }</tbody></table></div>
+    </section>
+    @if (selectedEmployee(); as selected) {
+      <section class="card"><h2>Riwayat perubahan · {{ selected.fullName }}</h2><form class="form-grid" (ngSubmit)="recordHistory()">
+        <label>Jenis perubahan<select name="changeType" [(ngModel)]="historyDraft.changeType"><option value="position">Posisi</option><option value="manager">Atasan</option><option value="branch">Cabang</option><option value="department">Departemen</option><option value="employment_type">Jenis kerja</option><option value="status">Status</option><option value="compensation">Kompensasi</option></select></label>
+        <label>Tanggal efektif<input type="date" name="effectiveDate" [(ngModel)]="historyDraft.effectiveDate" /></label><label class="wide">Alasan<input required name="historyReason" [(ngModel)]="historyDraft.reason" /></label>
+        <label>Nilai sebelum (JSON opsional)<input name="oldValue" [(ngModel)]="historyDraft.oldValue" placeholder='{"jabatan":"Kasir"}' /></label><label>Nilai sesudah (JSON opsional)<input name="newValue" [(ngModel)]="historyDraft.newValue" placeholder='{"jabatan":"Supervisor"}' /></label><button class="primary" [disabled]="busy()">Catat perubahan</button>
+      </form><div class="table-wrap"><table><thead><tr><th>Tanggal</th><th>Jenis</th><th>Perubahan</th><th>Alasan</th></tr></thead><tbody>@for (entry of employeeHistory(); track entry['id']) { <tr><td>{{ entry['effective_date'] }}</td><td>{{ entry['change_type'] }}</td><td>{{ entry['old_value'] | json }} → {{ entry['new_value'] | json }}</td><td>{{ entry['reason'] }}</td></tr> } @empty { <tr><td colspan="4" class="empty">Belum ada riwayat tercatat.</td></tr> }</tbody></table></div></section>
+    }
+  }
+
+  @if (activeTab() === 'contracts' && isAdmin()) {
+    <section class="card alert-card"><h2>Kontrak mendekati akhir</h2><p>Pengingat ditampilkan untuk kontrak yang berakhir dalam 60 hari.</p>
+      @if (expiring().length) { <div class="table-wrap"><table><thead><tr><th>Karyawan</th><th>Kontrak</th><th>Berakhir</th><th>Sisa hari</th></tr></thead><tbody>@for (item of expiring(); track item.id) { <tr><td>{{ item.employeeName }}<small>{{ item.employeeCode }}</small></td><td>{{ item.contract_type }}</td><td>{{ item.end_date | date:'mediumDate' }}</td><td><span class="badge warning">{{ item.daysUntilExpiry }} hari</span></td></tr> }</tbody></table></div> } @else { <p class="empty">Tidak ada kontrak aktif yang segera berakhir.</p> }
+    </section>
+    <section class="card"><h2>Catat kontrak kerja</h2><form class="form-grid" (ngSubmit)="createContract()">
+      <label>Karyawan<select required name="employee" [(ngModel)]="contractDraft.employee_id"><option value="">Pilih karyawan</option>@for (employee of employees(); track employee.id) { <option [value]="employee.id">{{ employee.employeeCode }} · {{ employee.fullName }}</option> }</select></label>
+      <label>Jenis kontrak<input required name="type" [(ngModel)]="contractDraft.contract_type" placeholder="PKWT / PKWTT" /></label>
+      <label>Tanggal mulai<input required type="date" name="start" [(ngModel)]="contractDraft.start_date" /></label>
+      <label>Tanggal berakhir<input type="date" name="end" [(ngModel)]="contractDraft.end_date" /></label>
+      <label class="wide">Catatan<input name="notes" [(ngModel)]="contractDraft.notes" /></label><button class="primary" [disabled]="busy()">Simpan kontrak</button>
+    </form></section>
+    <section class="card"><h2>Semua kontrak</h2><div class="table-wrap"><table><thead><tr><th>Karyawan</th><th>Jenis</th><th>Periode</th><th>Status</th></tr></thead><tbody>@for (item of contracts(); track item.id) { <tr><td>{{ item.employeeName }}<small>{{ item.employeeCode }}</small></td><td>{{ item.contract_type }}</td><td>{{ item.start_date | date:'mediumDate' }} – {{ item.end_date ? (item.end_date | date:'mediumDate') : 'Tanpa batas' }}</td><td>{{ item.status }}</td></tr> } @empty { <tr><td colspan="4" class="empty">Belum ada data kontrak.</td></tr> }</tbody></table></div></section>
+  }
+
+  @if (activeTab() === 'approvals' && isAdmin()) {
+    <section class="card"><h2>Permintaan perubahan profil</h2><p>Hanya email dan nomor telepon yang dapat diperbarui melalui persetujuan mandiri.</p>
+      @for (request of profileRequests(); track request.id) { <article class="request-row"><div><strong>{{ request.employeeName }}</strong><small>{{ request.employeeCode }} · {{ request.created_at | date:'medium' }}</small><p>{{ request.reason }}</p><code>{{ request.proposed_data | json }}</code></div><div class="actions"><button class="primary" (click)="decide(request, 'approved')" [disabled]="busy()">Setujui</button><button class="danger" (click)="decide(request, 'rejected')" [disabled]="busy()">Tolak</button></div></article> } @empty { <p class="empty">Tidak ada permintaan yang menunggu persetujuan.</p> }
+    </section>
+  }
+
+  @if (activeTab() === 'configuration' && isAdmin()) {
+    <section class="columns"><article class="card"><h2>Field tambahan karyawan</h2><p>Tambahkan atribut profil tanpa mengubah skema aplikasi. Field sensitif hanya dapat diakses administrator.</p>
+      <form class="form-grid" (ngSubmit)="createCustomField()"><label>Kode field<input required name="fieldKey" [(ngModel)]="fieldDraft.fieldKey" placeholder="nomor_seragam" /></label><label>Label<input required name="fieldLabel" [(ngModel)]="fieldDraft.label" /></label><label>Tipe data<select name="fieldType" [(ngModel)]="fieldDraft.valueType"><option value="text">Teks</option><option value="number">Angka</option><option value="date">Tanggal</option><option value="boolean">Ya/Tidak</option><option value="select">Pilihan</option></select></label><label>Untuk<select name="entityType" [(ngModel)]="fieldDraft.entityType"><option value="employee">Karyawan</option><option value="candidate">Kandidat</option></select></label><label class="check"><input type="checkbox" name="sensitive" [(ngModel)]="fieldDraft.isSensitive" /> Data sensitif</label><button class="primary" [disabled]="busy()">Buat field</button></form>
+      @for (field of customFields(); track field.fieldKey) { <p class="contact-row"><strong>{{ field.label }}</strong> · {{ field.fieldKey }} <small>{{ field.entityType }} · {{ field.valueType }} · {{ field.isSensitive ? 'sensitif' : 'umum' }}</small></p> } @empty { <p class="empty">Belum ada field tambahan.</p> }
+    </article><article class="card"><h2>Retensi dokumen</h2><p>Aturan mencatat lama penyimpanan dan kebijakan arsip. Penghapusan otomatis belum dijalankan oleh sistem.</p><form class="form-grid" (ngSubmit)="saveRetention()"><label>Jenis dokumen<input required name="documentType" [(ngModel)]="retentionDraft.documentType" placeholder="kontrak_kerja" /></label><label>Masa retensi (bulan)<input required type="number" min="1" max="1200" name="months" [(ngModel)]="retentionDraft.retentionMonths" /></label><label class="check"><input type="checkbox" name="archive" [(ngModel)]="retentionDraft.archiveAfterExit" /> Arsipkan saat karyawan keluar</label><label class="check"><input type="checkbox" name="delete" [(ngModel)]="retentionDraft.deleteAfterRetention" /> Tandai untuk dihapus setelah retensi</label><button class="primary" [disabled]="busy()">Simpan aturan</button></form>
+      @for (policy of retentionPolicies(); track policy.documentType) { <p class="contact-row"><strong>{{ policy.documentType }}</strong> · {{ policy.retentionMonths }} bulan <small>{{ policy.archiveAfterExit ? 'arsip saat offboarding' : 'tanpa arsip otomatis' }} · {{ policy.deleteAfterRetention ? 'hapus setelah retensi' : 'tetap disimpan' }}</small></p> } @empty { <p class="empty">Belum ada aturan retensi.</p> }
+    </article></section>
+    <section class="card"><h2>Apresiasi terbaru</h2>@for (recognition of recognitions(); track recognition.id) { <p class="contact-row"><strong>{{ recognition.title }}</strong> · {{ recognition.fromName }} → {{ recognition.toName }}<small>{{ recognition.message }} · {{ recognition.createdAt | date:'medium' }}</small></p> } @empty { <p class="empty">Belum ada apresiasi.</p> }</section>
+  }
+
+  @if (activeTab() === 'self' && !isAdmin()) {
+    <section class="columns"><article class="card"><h2>Ajukan perubahan profil</h2><p>Perubahan akan diperiksa HR sebelum diterapkan.</p><form class="form-grid" (ngSubmit)="submitProfileChange()">
+      <label>Email baru<input type="email" name="email" [(ngModel)]="profileDraft.email" /></label><label>Nomor telepon baru<input name="phone" [(ngModel)]="profileDraft.phone" /></label><label class="wide">Alasan perubahan<textarea required name="reason" [(ngModel)]="profileDraft.reason"></textarea></label><button class="primary" [disabled]="busy()">Kirim untuk persetujuan</button>
+    </form></article><article class="card"><h2>Tanggungan & kontak darurat</h2><form class="form-grid" (ngSubmit)="addContact()"><label>Jenis<select name="contactType" [(ngModel)]="contactDraft.contactType"><option value="emergency">Kontak darurat</option><option value="dependent">Tanggungan</option></select></label><label>Nama<input required name="fullName" [(ngModel)]="contactDraft.fullName" /></label><label>Hubungan<input required name="relationship" [(ngModel)]="contactDraft.relationship" /></label><label>Telepon<input name="phone" [(ngModel)]="contactDraft.phone" /></label><label>Email<input name="contactEmail" [(ngModel)]="contactDraft.email" /></label><button class="primary" [disabled]="busy()">Tambahkan kontak</button></form>
+      @for (contact of contacts(); track contact['id']) { <p class="contact-row"><strong>{{ contact['full_name'] }}</strong> · {{ contact['relationship'] }} <small>{{ contact['contact_type'] }} · {{ contact['phone'] }}</small></p> } @empty { <p class="empty">Belum ada kontak tersimpan.</p> }
+    </article></section>
+    <section class="card"><h2>Riwayat permintaan profil</h2>@for (request of profileRequests(); track request.id) { <p class="contact-row"><span class="badge">{{ request.status }}</span> {{ request.reason }} <small>{{ request.created_at | date:'medium' }}</small></p> } @empty { <p class="empty">Belum ada permintaan profil.</p> }</section>
+    <section class="columns"><article class="card"><h2>Konfirmasi kebijakan</h2><form class="form-grid" (ngSubmit)="acknowledgePolicy()"><label>Kode kebijakan<input required name="policyKey" [(ngModel)]="policyDraft.policyKey" /></label><label>Versi<input required name="policyVersion" [(ngModel)]="policyDraft.version" /></label><button class="primary" [disabled]="busy()">Saya sudah membaca</button></form>@for (ack of policyAcknowledgements(); track ack.policyKey + ack.version) { <p class="contact-row">{{ ack.policyKey }} · v{{ ack.version }}<small>{{ ack.acknowledgedAt | date:'medium' }}</small></p> }</article>
+      <article class="card"><h2>Apresiasi rekan</h2><form class="form-grid" (ngSubmit)="sendRecognition()"><label>Penerima<select required name="toEmployeeId" [(ngModel)]="recognitionDraft.toEmployeeId"><option value="">Pilih rekan</option>@for (employee of colleagues(); track employee.id) { <option [value]="employee.id">{{ employee.fullName }}</option> }</select></label><label>Visibilitas<select name="visibility" [(ngModel)]="recognitionDraft.visibility"><option value="private">Pribadi</option><option value="team">Tim</option><option value="company">Perusahaan</option></select></label><label class="wide">Judul<input required name="recognitionTitle" [(ngModel)]="recognitionDraft.title" /></label><label class="wide">Pesan<textarea required name="recognitionMessage" [(ngModel)]="recognitionDraft.message"></textarea></label><button class="primary" [disabled]="busy()">Kirim apresiasi</button></form></article></section>
+  }
+
+  @if (activeTab() === 'helpdesk') {
+    <section class="columns"><article class="card"><h2>{{ isAdmin() ? 'Tiket masuk HR' : 'Ajukan permintaan ke HR' }}</h2>
+      @if (!isAdmin()) { <form class="form-grid" (ngSubmit)="submitTicket()"><label>Kategori<select name="category" [(ngModel)]="serviceDraft.category"><option value="surat_keterangan">Surat keterangan</option><option value="data_karyawan">Data karyawan</option><option value="payroll">Payroll</option><option value="benefit">Benefit</option><option value="lainnya">Lainnya</option></select></label><label>Subjek<input required name="subject" [(ngModel)]="serviceDraft.subject" /></label><label class="wide">Detail<textarea required name="description" [(ngModel)]="serviceDraft.description"></textarea></label><button class="primary" [disabled]="busy()">Kirim permintaan</button></form> }
+      @for (ticket of serviceRequests(); track ticket.id) { <article class="ticket"><div><strong>{{ ticket.subject }}</strong><small>{{ ticket.employeeName || 'Permintaan saya' }} · {{ ticket.category }} · {{ ticket.created_at | date:'medium' }}</small><p>{{ ticket.description }}</p><span class="badge">{{ ticket.status }}</span></div>@if (isAdmin() && ticket.status !== 'resolved' && ticket.status !== 'closed') { <button class="secondary" (click)="resolveTicket(ticket)" [disabled]="busy()">Tandai selesai</button> }</article> } @empty { <p class="empty">Belum ada tiket layanan HR.</p> }
+    </article><article class="card"><h2>Alur layanan</h2><p>Permintaan tercatat dengan status dan dapat ditindaklanjuti oleh petugas HR. Hindari mengirim informasi yang sangat sensitif melalui deskripsi tiket.</p><div class="status-steps"><span>Terbuka</span><span>Diproses</span><span>Selesai</span></div></article></section>
+  }
+</main>

@@ -21,6 +21,7 @@ export interface ParkedCart {
   warehouseId: string;
   customerId: string;
   discountAmount: number | null;
+  tipAmount?: number | null;
   couponCode: string;
   loyaltyPoints: number;
   channel: 'in_store' | 'online' | 'phone' | 'marketplace';
@@ -29,6 +30,7 @@ export interface ParkedCart {
   deliveryAddress: string;
   pickupLocation: string;
   createdAt: string;
+  ownerName?: string;
 }
 
 export interface RecoverableCashierDraft {
@@ -44,6 +46,7 @@ export interface RecoverableCashierDraft {
   warehouseId: string;
   customerId: string;
   discountAmount: number | null;
+  tipAmount?: number | null;
   couponCode: string;
   loyaltyPoints: number;
   channel: 'in_store' | 'online' | 'phone' | 'marketplace';

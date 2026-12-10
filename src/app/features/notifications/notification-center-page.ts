@@ -1,19 +1,23 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, inject, OnInit, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
-import { RouterLink } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { AuthService } from '../../core/auth/auth.service';
 import { NotificationCenterApiService } from '../../core/data-access/notification-center-api.service';
 import { NotificationPage, UserNotification } from '../../shared/models/notification.models';
+import { UiAdminShell } from '../../shared/ui/admin-shell/ui-admin-shell';
 import { apiErrorMessage } from '../../shared/utils/api-error-message';
 
 @Component({
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [DatePipe, RouterLink],
+  imports: [DatePipe, RouterLink, UiAdminShell],
   selector: 'app-notification-center-page',
   styleUrl: './notification-center-page.scss',
   templateUrl: './notification-center-page.html',
 })
 export class NotificationCenterPage implements OnInit {
+  protected readonly auth = inject(AuthService);
+  private readonly router = inject(Router);
   private readonly api = inject(NotificationCenterApiService);
   private readonly destroyRef = inject(DestroyRef);
 
@@ -22,6 +26,23 @@ export class NotificationCenterPage implements OnInit {
   protected readonly loading = signal(true);
   protected readonly saving = signal(false);
   protected readonly errorMessage = signal('');
+
+  protected roleLabel(): string {
+    const role = this.auth.user()?.role;
+    if (role === 'admin') return 'Administrator';
+    if (role === 'cashier' || role === 'kasir') return 'Kasir';
+    if (role === 'salesman') return 'Salesman';
+    if (role === 'customer') return 'Customer';
+    if (role === 'supplier') return 'Supplier';
+    return 'Pengguna';
+  }
+
+  protected logout(): void {
+    this.auth.logout().subscribe({
+      next: () => void this.router.navigate(['/login']),
+      error: () => void this.router.navigate(['/login']),
+    });
+  }
 
   ngOnInit(): void {
     this.refresh();

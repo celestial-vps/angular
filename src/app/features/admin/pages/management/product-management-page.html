@@ -18,6 +18,23 @@
       <app-badge class="admin-count">{{ products().length }} produk</app-badge>
     </div>
 
+    @if (productDataQuality(); as quality) {
+      <section class="operation-warning product-quality-warning" aria-label="Pemeriksaan kelengkapan katalog">
+        <div class="operation-record-heading">
+          <strong>{{ quality.pagination.total }} produk aktif perlu dilengkapi</strong>
+          <button type="button" class="text-button" [disabled]="loadingProductDataQuality()" (click)="loadProductDataQuality()">
+            {{ loadingProductDataQuality() ? 'Memeriksa...' : 'Periksa ulang' }}
+          </button>
+        </div>
+        @for (record of quality.data; track record.id) {
+          <p><strong>{{ record.name }}</strong> ({{ record.sku }}) · Belum ada: {{ missingProductFields(record.missingFields) }}</p>
+        }
+        @if (quality.pagination.total > quality.data.length) {
+          <small>Menampilkan {{ quality.data.length }} produk pertama dari {{ quality.pagination.total }} yang perlu dilengkapi.</small>
+        }
+      </section>
+    }
+
     <app-spreadsheet-import [columns]="productImportColumns" [uniqueBy]="productImportUniqueKeys" [busy]="importingProducts()" (importRows)="importProducts($event)" />
     <div class="management-grid">
       <form id="product-form" class="admin-form-card" (ngSubmit)="saveProduct()">
@@ -163,6 +180,9 @@
               [ngModel]="productForm().unit"
               (ngModelChange)="updateProductField('unit', $event)"
             />
+          </app-form-field>
+          <app-form-field label="Berat pengiriman (kg)" forId="shippingWeightKg">
+            <input id="shippingWeightKg" name="shippingWeightKg" type="number" min="0" max="10000" step="0.001" [ngModel]="productForm().shippingWeightKg" (ngModelChange)="updateProductField('shippingWeightKg', +$event)" />
           </app-form-field>
           <app-form-field
             label="Gambar produk"
@@ -371,5 +391,27 @@
         />
       </div>
     </div>
+  </section>
+  <section class="admin-section" aria-labelledby="shipping-rates-heading">
+    <div class="admin-section-heading">
+      <div><h2 id="shipping-rates-heading">Tarif pengiriman per zona</h2><p>Prefix kode pos terpanjang yang cocok akan digunakan. Tarif dihitung dari biaya dasar ditambah berat × tarif per kg.</p></div>
+    </div>
+    <form class="admin-form-card" (ngSubmit)="saveShippingZone()">
+      <div class="form-grid">
+        <app-form-field label="Nama zona" forId="shippingZoneName" [required]="true"><input id="shippingZoneName" name="shippingZoneName" required maxlength="120" [ngModel]="shippingZoneDraft().name" (ngModelChange)="updateShippingZone('name', $event)" /></app-form-field>
+        <app-form-field label="Prefix kode pos" forId="shippingZonePrefix" [required]="true"><input id="shippingZonePrefix" name="shippingZonePrefix" required inputmode="numeric" pattern="[0-9]{1,10}" maxlength="10" [ngModel]="shippingZoneDraft().postalPrefix" (ngModelChange)="updateShippingZone('postalPrefix', $event)" /></app-form-field>
+        <app-form-field label="Biaya dasar (Rp)" forId="shippingZoneBase" [required]="true"><input id="shippingZoneBase" name="shippingZoneBase" type="number" min="0" step="100" required [ngModel]="shippingZoneDraft().baseFee" (ngModelChange)="updateShippingZone('baseFee', +$event)" /></app-form-field>
+        <app-form-field label="Biaya per kg (Rp)" forId="shippingZonePerKg" [required]="true"><input id="shippingZonePerKg" name="shippingZonePerKg" type="number" min="0" step="100" required [ngModel]="shippingZoneDraft().perKgFee" (ngModelChange)="updateShippingZone('perKgFee', +$event)" /></app-form-field>
+        <app-form-field label="Estimasi minimum (hari)" forId="shippingZoneEtaMin" [required]="true"><input id="shippingZoneEtaMin" name="shippingZoneEtaMin" type="number" min="0" max="90" required [ngModel]="shippingZoneDraft().etaMinDays" (ngModelChange)="updateShippingZone('etaMinDays', +$event)" /></app-form-field>
+        <app-form-field label="Estimasi maksimum (hari)" forId="shippingZoneEtaMax" [required]="true"><input id="shippingZoneEtaMax" name="shippingZoneEtaMax" type="number" min="0" max="120" required [ngModel]="shippingZoneDraft().etaMaxDays" (ngModelChange)="updateShippingZone('etaMaxDays', +$event)" /></app-form-field>
+      </div>
+      <label class="inline-checkbox"><input type="checkbox" [ngModel]="shippingZoneDraft().active" name="shippingZoneActive" (ngModelChange)="updateShippingZone('active', $event)" /> Aktif</label>
+      <div class="form-actions"><app-button buttonClass="admin-primary-button" type="submit" [disabled]="savingShippingZone()">{{ editingShippingZoneId() ? 'Simpan perubahan' : 'Tambah zona' }}</app-button>@if (editingShippingZoneId()) { <app-button buttonClass="admin-secondary-button" type="button" (click)="resetShippingZone()">Batal</app-button> }</div>
+    </form>
+    @if (shippingZones().length) {
+      <div class="workflow-table-scroll"><table class="admin-table"><thead><tr><th>ZONA</th><th>BIAYA</th><th>ESTIMASI</th><th>STATUS</th><th></th></tr></thead><tbody>
+        @for (zone of shippingZones(); track zone.id) { <tr><td>{{ zone.name }} · prefix {{ zone.postalPrefix }}</td><td>{{ formatMoney(zone.baseFee) }} + {{ formatMoney(zone.perKgFee) }}/kg</td><td>{{ zone.etaMinDays }}–{{ zone.etaMaxDays }} hari</td><td>{{ zone.active ? 'Aktif' : 'Nonaktif' }}</td><td><button type="button" class="table-edit-button" (click)="editShippingZone(zone)">Ubah</button></td></tr> }
+      </tbody></table></div>
+    } @else { <div class="admin-empty">Belum ada tarif. Tambahkan zona agar ongkir dapat dihitung saat checkout.</div> }
   </section>
 </app-admin-shell>

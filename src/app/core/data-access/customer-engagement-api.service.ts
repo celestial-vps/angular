@@ -1,6 +1,6 @@
 import { HttpClient } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
-import { CustomerSaleSurvey, CustomerStockSubscription, CustomerWishlistItem, CompatibleProduct } from '../../shared/models/customer-engagement.models';
+import { CustomerSaleSurvey, CustomerStockSubscription, CustomerWishlistItem, CompatibleProduct, CustomerWishlistShare, SharedCustomerWishlist } from '../../shared/models/customer-engagement.models';
 
 @Injectable({ providedIn: 'root' })
 export class CustomerEngagementApiService {
@@ -10,6 +10,9 @@ export class CustomerEngagementApiService {
   getWishlist() { return this.http.get<CustomerWishlistItem[]>(`${this.baseUrl}/wishlist`); }
   addWishlist(productId: string) { return this.http.post<CustomerWishlistItem>(`${this.baseUrl}/wishlist`, { productId }); }
   removeWishlist(productId: string) { return this.http.delete<{ removed: boolean }>(`${this.baseUrl}/wishlist/${productId}`); }
+  createWishlistShare() { return this.http.post<CustomerWishlistShare>(`${this.baseUrl}/wishlist/shares`, {}); }
+  revokeWishlistShare(id: string) { return this.http.delete<{ revoked: boolean }>(`${this.baseUrl}/wishlist/shares/${id}`); }
+  getSharedWishlist(token: string) { return this.http.get<SharedCustomerWishlist>(`${this.baseUrl}/wishlist/shared/${token}`); }
   getStockSubscriptions() { return this.http.get<CustomerStockSubscription[]>(`${this.baseUrl}/stock-subscriptions`); }
   subscribeToStock(productId: string) { return this.http.post<CustomerStockSubscription>(`${this.baseUrl}/stock-subscriptions`, { productId }); }
   cancelStockSubscription(productId: string) { return this.http.delete<{ cancelled: boolean }>(`${this.baseUrl}/stock-subscriptions/${productId}`); }

@@ -20,6 +20,11 @@ export const routes: Routes = [
       ),
   },
   {
+    path: 'shop/shared-wishlist/:token',
+    loadComponent: () =>
+      import('./features/storefront/shared-wishlist-page').then((module) => module.SharedWishlistPage),
+  },
+  {
     path: 'shop/register',
     loadComponent: () =>
       import('./features/storefront/customer-register-page').then(
@@ -90,6 +95,14 @@ export const routes: Routes = [
       ),
   },
   {
+    path: 'branch-dashboard',
+    canActivate: [authGuard],
+    loadComponent: () =>
+      import('./features/branch-dashboard/branch-dashboard-page').then(
+        (module) => module.BranchDashboardPage,
+      ),
+  },
+  {
     path: 'hris/governance',
     canActivate: [authGuard],
     loadComponent: () =>
@@ -122,6 +135,13 @@ export const routes: Routes = [
         loadComponent: () =>
           import('./features/admin/pages/platform-governance-page').then(
             (module) => module.PlatformGovernancePage,
+          ),
+      },
+      {
+        path: 'integrations',
+        loadComponent: () =>
+          import('./features/admin/pages/integrations-page').then(
+            (module) => module.IntegrationsPage,
           ),
       },
       {

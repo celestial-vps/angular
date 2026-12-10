@@ -39,6 +39,47 @@
         </div>
       </section>
 
+      @if (canCreateSales()) {
+        <details class="summary-strip transaction-lookup">
+          <summary>Cari transaksi lama</summary>
+          <form class="barcode-scan-form" (ngSubmit)="searchTransactions()">
+            <label for="transaction-lookup-query">Nomor struk, telepon pelanggan, SKU, atau barcode</label>
+            <div>
+              <input id="transaction-lookup-query" name="transactionLookup" minlength="3" maxlength="120"
+                [ngModel]="transactionSearchQuery()" (ngModelChange)="transactionSearchQuery.set($event)" />
+              <button type="submit" class="button button-primary" [disabled]="transactionSearchLoading() || transactionSearchQuery().trim().length < 3">
+                {{ transactionSearchLoading() ? 'Mencari...' : 'Cari' }}
+              </button>
+            </div>
+          </form>
+          @if (transactionSearchError()) { <p role="alert" class="cart-notice">{{ transactionSearchError() }}</p> }
+          @for (sale of transactionSearchResults(); track sale.id) {
+            <button type="button" class="button button-quiet transaction-search-result" (click)="transactionSearchSelected.set(sale)">
+              {{ sale.id }} · {{ sale.createdAt | date:'short' }} · {{ sale.status }} · {{ formatMoney(sale.total) }}
+            </button>
+          } @empty {
+            @if (transactionSearchQuery().trim().length >= 3 && !transactionSearchLoading() && !transactionSearchError()) {
+              <p>Tidak ada transaksi yang cocok.</p>
+            }
+          }
+          @if (transactionSearchSelected(); as selectedSale) {
+            <article class="transaction-search-detail">
+              <strong>{{ selectedSale.id }} · {{ selectedSale.status }}</strong>
+              <span>{{ selectedSale.createdAt | date:'medium' }} · Total {{ formatMoney(selectedSale.total) }}</span>
+              @for (item of selectedSale.items; track item.id ?? item.sku) {
+                <span>{{ item.quantity }} × {{ item.name }} ({{ item.sku }}) · {{ formatMoney(item.lineTotal) }}</span>
+              }
+              @if (selectedSale.status === 'done') {
+                <button type="button" class="button button-quiet" [disabled]="receiptResendLoading()" (click)="resendTransactionReceipt(selectedSale)">
+                  {{ receiptResendLoading() ? 'Mengantrekan...' : 'Kirim ulang struk email' }}
+                </button>
+              }
+            </article>
+          }
+          @if (receiptResendMessage()) { <p role="status">{{ receiptResendMessage() }}</p> }
+        </details>
+      }
+
       @if (auth.user()?.role === 'admin' && dailyReport(); as report) {
         <section class="summary-strip" id="laporan" aria-label="Ringkasan penjualan hari ini">
           <div class="summary-item">
@@ -74,6 +115,12 @@
             >Transaksi <strong>{{ sale.id }}</strong> berhasil dibuat dengan status
             <strong>{{ sale.status }}</strong> · {{ formatMoney(sale.changeDue ?? 0) }} kembalian.</span
           >
+          @if (splitBillReceipts().length > 1) {
+            <small>Grup split bill: {{ splitBillReceipts()[0].splitBillGroupId }}</small>
+            @for (bill of splitBillReceipts(); track bill.id; let i = $index) {
+              <small>Tagihan {{ i + 1 }}: {{ bill.id }} - {{ formatMoney(bill.total) }} - {{ bill.status }}</small>
+            }
+          }
           @if (sale.giftReceipt) {
             <small>Struk hadiah dipilih; nominal tidak dicantumkan pada salinan struk hadiah.</small>
           }
@@ -113,6 +160,20 @@
               <span class="summary-icon summary-icon-violet">◷</span>
               <span><small>SHIFT TERBUKA</small><strong>{{ shift.id.slice(0, 8) }} · {{ shift.openedAt | date: 'shortTime' }}</strong></span>
             </div>
+            <details class="shift-notes-panel">
+              <summary>Catatan kejadian shift ({{ shiftNotes().length }})</summary>
+              @for (entry of shiftNotes(); track entry.id) {
+                <p>{{ entry.createdAt | date:'shortTime' }} · {{ entry.note }}</p>
+              }
+              <form (ngSubmit)="createShiftNote()">
+                <textarea aria-label="Catatan kejadian shift" required maxlength="1000" rows="2"
+                  placeholder="Catat kejadian penting selama shift"
+                  [ngModel]="shiftNoteDraft()" (ngModelChange)="shiftNoteDraft.set($event)"></textarea>
+                <button type="submit" class="button button-quiet" [disabled]="shiftNoteSaving() || !shiftNoteDraft().trim()">
+                  {{ shiftNoteSaving() ? 'Menyimpan...' : 'Simpan catatan' }}
+                </button>
+              </form>
+            </details>
             <fieldset class="cash-denomination-fieldset">
               <legend>Hitung kas berdasarkan pecahan</legend>
               @for (denomination of cashDenominationValues; track denomination) {
@@ -346,9 +407,10 @@
             </div>
             @if (parkedCarts().length) {
               <details>
-                <summary>Keranjang tersimpan di perangkat ini ({{ parkedCarts().length }})</summary>
+                <summary>Keranjang tersimpan di cabang ini ({{ parkedCarts().length }})</summary>
                 @for (parked of parkedCarts(); track parked.id) {
                   <div class="parked-cart-item">
+                    @if (parked.ownerName) { <small>Oleh {{ parked.ownerName }}</small> }
                     <span><strong>{{ parked.name }}</strong><small>{{ parked.items.length }} baris · {{ parked.createdAt | date:'short' }}</small></span>
                     <button type="button" class="button button-quiet" [disabled]="!!resumingCartId()" (click)="resumeParkedCart(parked)">
                       {{ resumingCartId() === parked.id ? 'Memulihkan...' : 'Lanjutkan' }}
@@ -478,6 +540,13 @@
           }
 
           <div class="cart-lines">
+            <label class="payment-field split-bill-toggle">
+              <input type="checkbox" [ngModel]="splitBillEnabled()" (ngModelChange)="setSplitBillEnabled($event)" />
+              <span>Pisahkan tagihan per barang (2 bill)</span>
+            </label>
+            @if (splitBillEnabled()) {
+              <p class="summary-footnote">Barang dalam satu baris tetap utuh. Kedua tagihan dibayar tunai dan diproses bersama.</p>
+            }
             @if (cart().length) {
               @for (line of cart(); track line.product.id; let i = $index) {
                 <div class="cart-line">
@@ -486,6 +555,15 @@
                     <strong>{{ line.product.name }}</strong>
                     <small>{{ formatMoney(unitPrice(line.product)) }}</small>
                     <small class="price-explanation">{{ priceExplanation(line.product.id) }} · Promo: {{ promotionExplanation(line.product.id) }}</small>
+                    @if (splitBillEnabled()) {
+                      <label class="split-bill-assignment">
+                        <span>Masuk ke</span>
+                        <select [ngModel]="splitBillAssignment()[line.product.id] ?? 1" (ngModelChange)="assignSplitBill(line.product.id, +$event)">
+                          <option [ngValue]="1">Tagihan 1</option>
+                          <option [ngValue]="2">Tagihan 2</option>
+                        </select>
+                      </label>
+                    }
                     <div class="quantity-control">
                       <button
                         type="button"
@@ -541,9 +619,14 @@
                       </select>
                       <button
                         type="button"
-                        [disabled]="submitting() || (line.product.trackingMode === 'serial_number' && line.serialNumbers.length !== line.quantity)"
+                        [disabled]="submitting()"
                         (click)="createReservationForLine(line)"
                       >Reservasi {{ line.quantity }} unit</button>
+                      @if (matchingBackorders(line.product.id, line.quantity).length) {
+                        <small>Backorder menunggu stok. Checkout tersedia setelah status menjadi “reserved”.</small>
+                        <button type="button" (click)="refreshReservationStatus()">Muat ulang status backorder</button>
+                      }
+                      @if (reservationNotice()) { <small role="status">{{ reservationNotice() }}</small> }
                     </label>
                   </div>
                   <div class="cart-line-total">
@@ -610,6 +693,12 @@
               <span>Kode kupon</span>
               <input maxlength="40" autocomplete="off" [ngModel]="couponCode()" (ngModelChange)="couponCode.set($event.toUpperCase())" />
             </label>
+            @if (!splitBillEnabled()) {
+              <label class="payment-field">
+                <span>Tip staf (opsional, tidak dikenai pajak)</span>
+                <input type="number" min="0" step="1000" [ngModel]="tipAmount()" (ngModelChange)="tipAmount.set($event === null ? null : +$event)" />
+              </label>
+            }
             @if (selectedBundlePromotion(); as bundle) {
               <p class="summary-footnote">Promo bundle {{ bundle.name }}: hemat {{ formatMoney(bundleDiscount()) }}.</p>
             }
@@ -620,6 +709,10 @@
               </label>
             }
             <div class="totals">
+              @if (splitBillEnabled()) {
+                <div><span>Tagihan 1</span><strong>{{ formatMoney(splitBillTotals()[0]) }}</strong></div>
+                <div><span>Tagihan 2</span><strong>{{ formatMoney(splitBillTotals()[1]) }}</strong></div>
+              }
               <div>
                 <span>Subtotal ({{ itemCount() }} item)</span
                 ><strong>{{ formatMoney(subtotal()) }}</strong>
@@ -631,6 +724,9 @@
               <div>
                 <span>Pajak ({{ taxRate() }}%)</span><strong>{{ formatMoney(taxAmount()) }}</strong>
               </div>
+              @if (tipAmount() && tipAmount()! > 0) {
+                <div><span>Tip staf</span><strong>{{ formatMoney(tipAmount()) }}</strong></div>
+              }
               <div class="total-row">
                 <span>Total pembayaran</span><strong>{{ formatMoney(totalWithTax()) }}</strong>
               </div>
@@ -649,6 +745,7 @@
                 <select
                   aria-label="Metode pembayaran"
                   [ngModel]="paymentMethod()"
+                  [disabled]="splitBillEnabled()"
                   (ngModelChange)="setPaymentMethod($event)"
                 >
                   <option value="cash">Tunai</option>
@@ -656,17 +753,50 @@
                   <option value="card">Kartu</option>
                   <option value="qris">QRIS (manual)</option>
                   <option value="edc">EDC</option>
+                  <option value="mixed" [disabled]="salesChannel() === 'online'">Tunai + QRIS/EDC</option>
                   <option value="gift_card">Gift card</option>
                   <option value="store_credit">Saldo store credit pelanggan</option>
                   <option value="on_account" [disabled]="isOnline() || !selectedCustomer()?.creditLimit">Piutang / tempo</option>
                 </select>
               </label>
             </div>
+            @if (paymentMethod() === 'mixed') {
+              <fieldset class="payment-field split-tender-fieldset">
+                <legend>Pembayaran campuran</legend>
+                @for (tender of splitTenders(); track $index) {
+                  <div class="split-tender-row">
+                    <select [attr.aria-label]="'Metode pembayaran ' + ($index + 1)"
+                      [ngModel]="tender.method" (ngModelChange)="setSplitTenderMethod($index, $event)">
+                      <option value="cash">Tunai</option>
+                      <option value="qris">QRIS</option>
+                      <option value="edc">EDC</option>
+                    </select>
+                    <input type="number" min="0" step="0.01" inputmode="decimal"
+                      [attr.aria-label]="'Nominal pembayaran ' + ($index + 1)"
+                      [ngModel]="tender.amount" (ngModelChange)="setSplitTenderAmount($index, $event === null ? null : +$event)" />
+                    @if (splitTenders().length > 2) {
+                      <button type="button" class="button button-quiet" (click)="removeSplitTender($index)">Hapus</button>
+                    }
+                  </div>
+                }
+                @if (splitTenders().length < 3) {
+                  <button type="button" class="button button-quiet" (click)="addSplitTender()">Tambah metode</button>
+                }
+                <strong>Total dibagi {{ formatMoney(splitTenderTotal()) }} / {{ formatMoney(totalWithTax()) }}</strong>
+                @if (splitNeedsConfirmation()) {
+                  <p class="secure-note">Verifikasi pembayaran QRIS atau EDC sebelum checkout.</p>
+                  <label class="payment-field">
+                    <input type="checkbox" [ngModel]="paymentConfirmed()" (ngModelChange)="paymentConfirmed.set($event)" />
+                    <span>Saya sudah memverifikasi pembayaran non-tunai</span>
+                  </label>
+                }
+              </fieldset>
+            }
             @if (paymentMethod() === 'on_account') {
               <p class="secure-note">Transaksi dicatat sebagai piutang. Plafon kredit dan tempo {{ selectedCustomer()?.creditTermDays ?? 30 }} hari akan divalidasi oleh server.</p>
             } @else if (paymentMethod() === 'store_credit') {
               <p class="secure-note">Saldo tersedia: {{ formatMoney(selectedCustomer()?.storeCreditBalance ?? 0) }} · Digunakan: {{ formatMoney(storeCreditTender()) }}</p>
-            } @else {
+            } @else if (paymentMethod() !== 'mixed') {
             @if (selectedCustomerId() && !isOnline() && paymentMethod() !== 'gift_card') {
               <label class="payment-field">
                 <span>Gunakan store credit (saldo {{ formatMoney(selectedCustomer()?.storeCreditBalance ?? 0) }})</span>
@@ -695,7 +825,7 @@
               <p class="secure-note">Saldo •••• {{ card.lastFour }}: {{ formatMoney(card.balance) }} · Digunakan: {{ formatMoney(giftCardAmount()) }} · Sisa tagihan: {{ formatMoney(remainingPayment()) }}</p>
             }
             }
-            @if (paymentMethod() !== 'on_account' && paymentMethod() !== 'store_credit') {
+            @if (paymentMethod() !== 'on_account' && paymentMethod() !== 'store_credit' && paymentMethod() !== 'mixed') {
             <label class="payment-field">
               <span>{{ paymentMethod() === 'gift_card' ? 'Pembayaran lain' : (giftCard() ? 'Pembayaran sisa' : (paymentMethod() === 'cash' ? 'Uang diterima' : 'Jumlah pembayaran')) }}</span>
               <span class="payment-input-wrap">
@@ -724,7 +854,7 @@
             }
             <app-button
               buttonClass="button button-primary checkout-button"
-              [disabled]="submitting() || (!trainingMode() && (giftCardLoading() || !cart().length || !warehousesLoaded() || !selectedWarehouseId() || (isOnline() && priceQuoteLoading()) || ((paymentMethod() === 'qris' || paymentMethod() === 'edc') && !paymentConfirmed())))"
+              [disabled]="submitting() || (!trainingMode() && (giftCardLoading() || !cart().length || !warehousesLoaded() || !selectedWarehouseId() || (isOnline() && priceQuoteLoading()) || ((paymentMethod() === 'qris' || paymentMethod() === 'edc' || (paymentMethod() === 'mixed' && splitNeedsConfirmation())) && !paymentConfirmed())))"
               [loading]="submitting()"
               (click)="checkout()"
             >

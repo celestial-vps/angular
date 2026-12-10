@@ -13,6 +13,7 @@ import {
 import { Equipment } from '../../features/admin/domain/models/equipment.models';
 import { RawMaterial } from '../../features/admin/domain/models/raw-material.models';
 import { ReportsRepository } from '../../features/admin/domain/reports-repository';
+import { BranchSelectionService } from '../state/branch-selection.service';
 import {
   ApiEquipment,
   ApiPurchase,
@@ -33,6 +34,7 @@ const unwrap = <T>(response: ApiEnvelope<T>): T =>
 @Injectable({ providedIn: 'root' })
 export class ReportsApiService implements ReportsRepository {
   private readonly http = inject(HttpClient);
+  private readonly branchSelection = inject(BranchSelectionService);
   private readonly baseUrl = '/api/v1';
 
   getSalesReport(from: string, to: string): Observable<SalesReport> {
@@ -58,7 +60,7 @@ export class ReportsApiService implements ReportsRepository {
 
   getRawMaterialReport(): Observable<InventoryValuationReport<RawMaterial>> {
     return this.http
-      .get<ApiValuationReport<ApiRawMaterial>>(`${this.baseUrl}/reports/raw-materials`)
+      .get<ApiValuationReport<ApiRawMaterial>>(`${this.baseUrl}/reports/raw-materials`, { params: this.branchParams() })
       .pipe(
         map((report) => ({
           ...report,
@@ -70,7 +72,7 @@ export class ReportsApiService implements ReportsRepository {
 
   getEquipmentReport(): Observable<InventoryValuationReport<Equipment>> {
     return this.http
-      .get<ApiValuationReport<ApiEquipment>>(`${this.baseUrl}/reports/equipment`)
+      .get<ApiValuationReport<ApiEquipment>>(`${this.baseUrl}/reports/equipment`, { params: this.branchParams() })
       .pipe(
         map((report) => ({
           ...report,
@@ -98,15 +100,18 @@ export class ReportsApiService implements ReportsRepository {
   }
 
   listScheduledCustomReports(page = 1, limit = 50): Observable<ScheduledCustomReportPage> {
-    const params = new HttpParams().set('page', page).set('limit', limit);
+    let params = new HttpParams().set('page', page).set('limit', limit);
+    const branchId = this.branchSelection.selectedBranchId();
+    if (branchId) params = params.set('branchId', branchId);
     return this.http
       .get<ApiEnvelope<ScheduledCustomReportPage>>(`${this.baseUrl}/reports/schedules`, { params })
       .pipe(map(unwrap));
   }
 
   createScheduledCustomReport(input: CreateScheduledCustomReport): Observable<ScheduledCustomReport> {
+    const branchId = this.branchSelection.selectedBranchId();
     return this.http
-      .post<ApiEnvelope<ScheduledCustomReport>>(`${this.baseUrl}/reports/schedules`, input)
+      .post<ApiEnvelope<ScheduledCustomReport>>(`${this.baseUrl}/reports/schedules`, { ...input, ...(branchId ? { branchId } : {}) })
       .pipe(map(unwrap));
   }
 
@@ -119,6 +124,14 @@ export class ReportsApiService implements ReportsRepository {
   }
 
   private periodParams(from: string, to: string): HttpParams {
-    return new HttpParams().set('from', from).set('to', to);
+    let params = new HttpParams().set('from', from).set('to', to);
+    const branchId = this.branchSelection.selectedBranchId();
+    if (branchId) params = params.set('branchId', branchId);
+    return params;
+  }
+
+  private branchParams(): HttpParams {
+    const branchId = this.branchSelection.selectedBranchId();
+    return branchId ? new HttpParams().set('branchId', branchId) : new HttpParams();
   }
 }

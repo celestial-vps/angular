@@ -6,6 +6,7 @@ import { Router } from '@angular/router';
 import { Observable } from 'rxjs';
 import { AuthService } from '../../../core/auth/auth.service';
 import { PosServiceOrdersApiService } from '../../../core/data-access/pos-service-orders-api.service';
+import { BranchSelectionService } from '../../../core/state/branch-selection.service';
 import {
   PosLayaway,
   PosRental,
@@ -242,6 +243,7 @@ import { formatMoney } from '../../../shared/utils/format-money';
 })
 export class PosServiceOrdersPage implements OnInit {
   private readonly api = inject(PosServiceOrdersApiService);
+  private readonly branchSelection = inject(BranchSelectionService);
   private readonly auth = inject(AuthService);
   private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);
@@ -362,6 +364,7 @@ export class PosServiceOrdersPage implements OnInit {
         return { componentName, workDescription, scheduledDueAt: scheduledDueAt ? new Date(scheduledDueAt).toISOString() : null };
       });
       this.run(() => this.api.createTicket({
+        branchId: this.branchSelection.selectedBranchId() ?? undefined,
         ticketNumber: this.ticketDraft.ticketNumber,
         instructionTemplateId: this.ticketDraft.instructionTemplateId || null,
         customerId: this.ticketDraft.customerId || null,

@@ -25,6 +25,15 @@
   </section>
   <section class="engagement-section">
     <h2>Wishlist</h2>
+    <button class="store-button" type="button" [disabled]="!wishlist().length" (click)="createWishlistShare()">Buat tautan berbagi</button>
+    @if (wishlistShare(); as share) {
+      <div class="engagement-row">
+        <input aria-label="Tautan berbagi wishlist" readonly [value]="share.url" />
+        <span class="muted">Berlaku sampai {{ share.expiresAt | date:'mediumDate' }}</span>
+        <button class="button-secondary" type="button" (click)="copyWishlistShare()">Salin</button>
+        <button class="button-secondary" type="button" (click)="revokeWishlistShare()">Nonaktifkan</button>
+      </div>
+    }
     @if (wishlist().length === 0) { <p class="muted">Belum ada produk tersimpan.</p> }
     @for (item of wishlist(); track item.id) {
       <article class="engagement-row"><div><strong>{{ item.name }}</strong><p class="muted">{{ item.sku }} · Harga tersimpan Rp{{ item.savedPrice | number:'1.0-0' }} · Sekarang Rp{{ item.currentPrice | number:'1.0-0' }}</p>

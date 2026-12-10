@@ -179,6 +179,9 @@
                                 <span>{{ permission.label }}</span>
                               </label>
                             }
+                            <label class="role-change-reason" [for]="'role-reason-' + role.id">Alasan perubahan izin
+                              <textarea [id]="'role-reason-' + role.id" [name]="'role-reason-' + role.id" rows="2" maxlength="1000" [ngModel]="roleChangeReasonDrafts()[role.id] ?? ''" (ngModelChange)="updateRoleChangeReason(role.id, $event)"></textarea>
+                            </label>
                             <button
                               class="table-edit-button"
                               type="button"
@@ -360,6 +363,9 @@
                   </select>
                 </app-form-field>
               }
+              <app-form-field label="Batas nominal checkout" forId="userTransactionLimit" hint="Kosongkan untuk tanpa batas. Checkout yang melebihi batas akan ditolak." [wide]="true">
+                <input id="userTransactionLimit" name="userTransactionLimit" type="number" min="0" step="0.01" [ngModel]="userForm().maxTransactionAmount" (ngModelChange)="updateUserField('maxTransactionAmount', $event === '' || $event === null ? null : +$event)" />
+              </app-form-field>
             </div>
             <fieldset class="branch-assignment">
               <legend>Cabang yang dapat diakses</legend>
@@ -380,6 +386,32 @@
                 <p>Tambahkan cabang terlebih dahulu sebelum membuat pengguna.</p>
               }
             </fieldset>
+            @if (userForm().branchIds.length) {
+              <fieldset class="branch-assignment">
+                <legend>Izin tindakan per cabang</legend>
+                <p>Izin role tetap berlaku; pilihan ini membatasi tindakan untuk cabang tertentu.</p>
+                @for (branchId of userForm().branchIds; track branchId) {
+                  <div class="branch-permission-row">
+                    <strong>{{ branchNamesFromIds([branchId]) }}</strong>
+                    @for (action of branchActionOptions; track action.value) {
+                      <label>
+                        <input
+                          type="checkbox"
+                          [checked]="isBranchActionSelected(branchId, action.value)"
+                          (change)="toggleBranchAction(branchId, action.value, $event)"
+                        />
+                        <span>{{ action.label }}</span>
+                      </label>
+                    }
+                  </div>
+                }
+              </fieldset>
+            }
+            @if (editingUserId() && (branchAssignmentChanged() || branchPolicyChanged())) {
+              <app-form-field label="Alasan perubahan penugasan cabang" forId="branchAssignmentReason" hint="Alasan ini dicatat bersama cabang sebelum dan sesudah perubahan." [wide]="true" [required]="true">
+                <textarea id="branchAssignmentReason" name="branchAssignmentReason" required minlength="5" maxlength="1000" [ngModel]="userForm().changeReason" (ngModelChange)="updateUserField('changeReason', $event)"></textarea>
+              </app-form-field>
+            }
             <app-button
               buttonClass="admin-primary-button"
               type="submit"
@@ -482,6 +514,7 @@
                           } @else {
                             <strong>{{ user.name }}</strong>
                             <small>{{ user.email }}</small>
+                            <small>Batas checkout: {{ user.maxTransactionAmount ?? 'Tanpa batas' }}</small>
                           }
                         </td>
                         <td>{{ roleLabel(user.role) }}</td>
@@ -510,6 +543,9 @@
                             >
                               Reset akses
                             </button>
+                            <button class="table-edit-button" type="button" (click)="showBranchHistory(user)">
+                              Riwayat cabang
+                            </button>
                             <button
                               class="table-deactivate-button"
                               type="button"
@@ -531,6 +567,32 @@
               </div>
             } @else {
               <div class="admin-empty">Belum ada pengguna yang cocok.</div>
+            }
+            @if (branchHistoryUser(); as historyUser) {
+              <section class="admin-form-card" aria-live="polite">
+                <div class="form-card-heading">
+                  <div>
+                    <h3>Riwayat cabang: {{ historyUser.name }}</h3>
+                    <p>Perubahan penugasan dan akses cabang, paling banyak 200 catatan terbaru.</p>
+                  </div>
+                  <button class="text-button" type="button" (click)="closeBranchHistory()">Tutup</button>
+                </div>
+                @if (branchHistory()?.length) {
+                  <ul>
+                    @for (entry of branchHistory(); track entry.id) {
+                      <li>
+                        <strong>{{ entry.action === 'assigned' ? 'Penugasan awal' : 'Perubahan akses' }}</strong>
+                        · {{ entry.createdAt | date: 'medium' }}<br />
+                        Sebelumnya: {{ branchNamesFromIds(entry.previousBranchIds) }}<br />
+                        Sesudahnya: {{ branchNamesFromIds(entry.newBranchIds) }}<br />
+                        Alasan: {{ entry.changeReason }}
+                      </li>
+                    }
+                  </ul>
+                } @else {
+                  <p>Belum ada riwayat penugasan cabang.</p>
+                }
+              </section>
             }
             <app-pagination
               [page]="userPage()"

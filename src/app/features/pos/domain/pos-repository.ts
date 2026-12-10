@@ -7,9 +7,12 @@ import {
   UserRoleCreateRequest,
   UserRoleUpdateRequest,
   UserUpdateRequest,
+  UserBranchAccessHistory,
+  UserBranchPermission,
+  BranchPermissionAction,
 } from '../../../shared/models/identity.models';
 import { Product, ProductBarcodeAlias, ProductRequest } from '../../../shared/models/product.models';
-import { CheckoutRequest, Sale } from '../../../shared/models/sales.models';
+import { CheckoutRequest, Sale, SplitBillCheckoutRequest, SplitBillCheckoutResponse } from '../../../shared/models/sales.models';
 
 export interface PosRepository {
   getProducts(
@@ -45,6 +48,12 @@ export interface PosRepository {
     query?: { page?: number; limit?: number; search?: string; sortBy?: string; sortOrder?: 'asc' | 'desc' },
   ): Observable<PageResponse<User>>;
   updateUser(id: string, request: UserUpdateRequest): Observable<User>;
+  getUserBranchAccessHistory(id: string): Observable<UserBranchAccessHistory[]>;
+  getUserBranchPermissions(id: string): Observable<UserBranchPermission[]>;
+  replaceUserBranchPermissions(id: string, request: {
+    branches: Array<{ branchId: string; actions: BranchPermissionAction[] }>;
+    changeReason: string;
+  }): Observable<UserBranchPermission[]>;
   updateSalesman(id: string, request: Omit<UserUpdateRequest, 'role'>): Observable<User>;
   uploadSalesmanImage(id: string, image: File): Observable<User>;
   removeSalesmanImage(id: string): Observable<User>;
@@ -58,5 +67,6 @@ export interface PosRepository {
   createUserRole(request: UserRoleCreateRequest): Observable<UserRole>;
   updateUserRole(id: string, request: UserRoleUpdateRequest): Observable<UserRole>;
   checkout(request: CheckoutRequest, idempotencyKey?: string): Observable<Sale>;
+  checkoutSplitBill(request: SplitBillCheckoutRequest, idempotencyKey?: string): Observable<SplitBillCheckoutResponse>;
   getDailyReport(date: string): Observable<{ transactions: number; grossTotal: number }>;
 }

@@ -209,3 +209,27 @@
     min-width: 140px;
   }
 }
+.workflow-overdue-alert {
+  padding: 14px 16px;
+  border: 1px solid #f0b1ad;
+  border-radius: 10px;
+  background: #fff3f1;
+  color: #7d211b;
+}
+
+.workflow-overdue-alert p { margin: 4px 0 0; }
+
+.workflow-late-warning {
+  display: block;
+  color: #a12828;
+  font-weight: 700;
+}
+
+.fulfillment-picking-guide {
+  display: grid;
+  gap: 3px;
+  margin-top: 8px;
+  padding: 8px;
+  border-radius: 7px;
+  background: #f0f4ff;
+}

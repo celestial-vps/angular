@@ -40,6 +40,7 @@ import { SpreadsheetImport, SpreadsheetImportColumn } from '../../../../shared/u
 import { SpreadsheetRecord } from '../../../../shared/utils/spreadsheet';
 import { importSpreadsheetRows } from '../../../../shared/utils/spreadsheet-import';
 import { formatMoney } from '../../../../shared/utils/format-money';
+import { printShippingLabel } from '../../../../shared/utils/shipping-label-print';
 
 type WorkflowSection = 'purchase-orders' | 'supplier-returns' | 'cycle-count' | 'recall' | 'fulfillment' | 'quality-control' | 'transfer-orders';
 type ItemType = 'product' | 'raw-material';
@@ -143,6 +144,7 @@ export class InventoryOperationsPage implements OnInit {
   protected readonly total = signal(0);
   protected readonly loading = signal(false);
   protected readonly saving = signal(false);
+  private readonly clockNow = signal(Date.now());
   protected readonly online = signal(typeof navigator === 'undefined' || navigator.onLine);
   protected readonly pendingPurchaseReceipts = signal<OfflinePurchaseReceipt[]>([]);
   protected readonly importingPurchaseOrders = signal(false);
@@ -197,6 +199,7 @@ export class InventoryOperationsPage implements OnInit {
   }>>({});
   protected readonly landedCosts = signal<Record<string, string>>({});
   protected readonly receiptDueDates = signal<Record<string, string>>({});
+  protected readonly receiptEvidenceUrls = signal<Record<string, string>>({});
   protected readonly supplierReturns = signal<SupplierReturn[]>([]);
   protected readonly schedules = signal<CycleCountSchedule[]>([]);
   protected readonly tasks = signal<CycleCountTask[]>([]);
@@ -226,6 +229,7 @@ export class InventoryOperationsPage implements OnInit {
     quantity: '',
     serialNumbers: '',
     notes: '',
+    scheduledDispatchAt: '',
   });
 
   protected readonly purchaseDraft = signal({
@@ -263,6 +267,8 @@ export class InventoryOperationsPage implements OnInit {
   ];
 
   ngOnInit(): void {
+    const clock = setInterval(() => this.clockNow.set(Date.now()), 30_000);
+    this.destroyRef.onDestroy(() => clearInterval(clock));
     if (typeof window !== 'undefined') {
       fromEvent(window, 'online').pipe(takeUntilDestroyed(this.destroyRef)).subscribe(() => {
         this.online.set(true);
@@ -565,6 +571,10 @@ export class InventoryOperationsPage implements OnInit {
     this.receiptDueDates.update((dates) => ({ ...dates, [orderId]: value }));
   }
 
+  protected setReceiptEvidenceUrls(orderId: string, value: string): void {
+    this.receiptEvidenceUrls.update((urls) => ({ ...urls, [orderId]: value }));
+  }
+
   protected setReturnItemType(value: ItemType): void {
     this.itemType.set(value);
     this.productPage.set(1);
@@ -701,6 +711,19 @@ export class InventoryOperationsPage implements OnInit {
     return Math.max(0, Number(line.orderedQuantity) - Number(line.receivedQuantity));
   }
 
+  protected lateDeliveryDays(order: PurchaseOrder): number {
+    if (!['ordered', 'partially_received'].includes(order.status)) return 0;
+    const expected = order.supplierResponse?.expectedArrivalDate || order.expectedDate;
+    if (!expected) return 0;
+    const expectedDay = Date.parse(`${expected.slice(0, 10)}T00:00:00Z`);
+    const currentDay = Date.parse(`${today()}T00:00:00Z`);
+    return Number.isFinite(expectedDay) ? Math.max(0, Math.floor((currentDay - expectedDay) / 86_400_000)) : 0;
+  }
+
+  protected lateDeliveryCount(): number {
+    return this.purchaseOrders().filter((order) => this.lateDeliveryDays(order) > 0).length;
+  }
+
   protected receivePurchaseOrder(order: PurchaseOrder): void {
     if (this.pendingPurchaseReceipts().some((receipt) => receipt.purchaseOrderId === order.id)) {
       this.errorMessage.set('Penerimaan PO ini masih menunggu sinkronisasi; cegah penerimaan ganda sebelum status server diperbarui.');
@@ -756,9 +779,18 @@ export class InventoryOperationsPage implements OnInit {
       this.errorMessage.set('Sesi pengguna tidak tersedia; masuk kembali sebelum menyimpan penerimaan.');
       return;
     }
+    const evidenceUrls = [...new Set((this.receiptEvidenceUrls()[order.id] || '')
+      .split(/\r?\n/).map((url) => url.trim()).filter(Boolean))];
+    if (evidenceUrls.length > 10 || evidenceUrls.some((value) => {
+      try { return new URL(value).protocol !== 'https:'; } catch { return true; }
+    })) {
+      this.errorMessage.set('Masukkan maksimal 10 tautan bukti yang valid dan menggunakan HTTPS.');
+      return;
+    }
     const payload = {
       idempotencyKey: crypto.randomUUID(),
       landedCostAmount: this.landedCosts()[order.id] || '0',
+      ...(evidenceUrls.length ? { evidenceUrls } : {}),
       ...(this.receiptDueDates()[order.id] ? { dueDate: this.receiptDueDates()[order.id] } : {}),
       lines: lines.map((line) => line.receipt),
     };
@@ -770,6 +802,7 @@ export class InventoryOperationsPage implements OnInit {
       this.receiptLines.set(current);
       this.setLandedCost(order.id, '0');
       this.setReceiptDueDate(order.id, '');
+      this.setReceiptEvidenceUrls(order.id, '');
       this.successMessage.set('Penerimaan PO tersimpan di antrean aman untuk sinkronisasi.');
       await this.loadPendingPurchaseReceipts();
       this.saving.set(false);
@@ -839,6 +872,10 @@ export class InventoryOperationsPage implements OnInit {
       this.errorMessage.set('Pilih lokasi aktif di dua gudang berbeda, barang, dan jumlah transfer.');
       return;
     }
+    if (draft.scheduledDispatchAt && new Date(draft.scheduledDispatchAt).getTime() <= Date.now()) {
+      this.errorMessage.set('Jadwal dispatch harus berada di masa depan.');
+      return;
+    }
     const item = this.itemOptions().find((option) => option.id === draft.itemId);
     const serialNumbers = draft.serialNumbers.split(/[,\n]/).map((value) => value.trim()).filter(Boolean);
     if (item?.trackingMode === 'serial_number' &&
@@ -850,6 +887,7 @@ export class InventoryOperationsPage implements OnInit {
       sourceLocationId: source.id,
       destinationLocationId: destination.id,
       notes: draft.notes.trim() || undefined,
+      ...(draft.scheduledDispatchAt ? { scheduledDispatchAt: new Date(draft.scheduledDispatchAt).toISOString() } : {}),
       items: [{
         itemType: draft.itemType,
         itemId: draft.itemId,
@@ -873,6 +911,10 @@ export class InventoryOperationsPage implements OnInit {
 
   protected dispatchTransfer(order: InventoryTransferOrder): void {
     this.run(this.workflows.dispatchTransferOrder(order.id), 'Barang dikirim ke lokasi transit.');
+  }
+
+  protected isTransferScheduled(order: InventoryTransferOrder): boolean {
+    return Boolean(order.scheduledDispatchAt && new Date(order.scheduledDispatchAt).getTime() > this.clockNow());
   }
 
   protected receiveTransfer(order: InventoryTransferOrder): void {
@@ -1120,6 +1162,30 @@ export class InventoryOperationsPage implements OnInit {
 
   protected deliverShipment(shipmentId: string): void {
     this.run(this.workflows.deliverFulfillmentShipment(shipmentId), 'Paket ditandai telah diterima.');
+  }
+
+  protected printShipmentLabel(order: FulfillmentOrder, shipment?: NonNullable<FulfillmentOrder['shipments']>[number]): void {
+    const carrier = shipment?.carrier ?? order.carrier ?? '';
+    const trackingNumber = shipment?.trackingNumber ?? order.trackingNumber ?? '';
+    const saleItems = order.sale?.items ?? [];
+    const items = shipment
+      ? shipment.items.map((line) => ({
+          name: line.saleItem?.name ?? saleItems.find((item) => item.id === line.saleItemId)?.name ?? 'Barang',
+          quantity: line.quantity,
+        }))
+      : saleItems.map((item) => ({ name: item.name, quantity: item.quantity }));
+    const printed = printShippingLabel({
+      orderId: order.saleId,
+      packageId: shipment?.id,
+      carrier,
+      trackingNumber,
+      recipientName: order.recipientName ?? order.sale?.customer?.name ?? 'Penerima',
+      phone: order.sale?.customer?.phone ?? order.sale?.customerPhone,
+      address: order.deliveryAddress ?? order.sale?.fulfillmentDetails?.deliveryAddress ?? '',
+      postalCode: order.sale?.fulfillmentDetails?.postalCode,
+      items,
+    });
+    if (!printed) this.errorMessage.set('Label tidak dapat dicetak. Izinkan popup browser dan periksa nomor resi.');
   }
 
   protected usesShipmentPackages(order: FulfillmentOrder): boolean {

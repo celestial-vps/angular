@@ -1,0 +1,107 @@
+<app-admin-shell
+  title="Dashboard Cabang"
+  description="Ringkasan penjualan, stok, pengadaan, biaya, dan persetujuan dari cabang yang ditugaskan."
+  eyebrow="OPERASIONAL CABANG"
+  [errorMessage]="errorMessage()"
+  [successMessage]="successMessage()"
+  (logout)="logout()"
+  (dismissError)="dismissError()"
+  (dismissSuccess)="dismissSuccess()"
+>
+  <section class="admin-section branch-dashboard">
+    <div class="branch-dashboard-filters">
+      <app-form-field label="Cabang" forId="branchDashboardBranch">
+        <select id="branchDashboardBranch" name="branchDashboardBranch" [ngModel]="branchId()" (ngModelChange)="branchId.set($event)">
+          <option value="">Semua cabang yang ditugaskan</option>
+          @for (branch of branches(); track branch.id) { <option [value]="branch.id">{{ branch.code }} · {{ branch.name }}</option> }
+        </select>
+      </app-form-field>
+      <app-form-field label="Dari tanggal" forId="branchDashboardFrom">
+        <input id="branchDashboardFrom" name="branchDashboardFrom" type="date" [ngModel]="from()" (ngModelChange)="from.set($event)" />
+      </app-form-field>
+      <app-form-field label="Sampai tanggal" forId="branchDashboardTo">
+        <input id="branchDashboardTo" name="branchDashboardTo" type="date" [ngModel]="to()" (ngModelChange)="to.set($event)" />
+      </app-form-field>
+      <app-button buttonClass="admin-primary-button" [disabled]="loading()" [loading]="loading()" (click)="load()">Tampilkan</app-button>
+      <app-button buttonClass="admin-secondary-button" [disabled]="exporting()" [loading]="exporting()" (click)="exportCsv()">Ekspor CSV</app-button>
+      <app-button buttonClass="admin-secondary-button" [disabled]="preparingPrint()" [loading]="preparingPrint()" (click)="printPdf()">Cetak / simpan PDF</app-button>
+    </div>
+
+    <section class="branch-daily-close">
+      <div class="form-card-heading">
+        <div>
+          <h2>Tutup operasional harian</h2>
+          <p>Pilih satu cabang, lalu periksa transaksi tertunda, shift kasir, dan serah-terima kas untuk tanggal “Sampai”.</p>
+        </div>
+        <app-button buttonClass="admin-secondary-button" [disabled]="loadingDailyClose()" [loading]="loadingDailyClose()" (click)="loadDailyClose()">Periksa tutup</app-button>
+      </div>
+      @if (dailyClose(); as close) {
+        <div class="branch-daily-close-summary">
+          <p><strong>{{ close.branch.code }} · {{ close.branch.name }}</strong> — {{ close.date | date:'mediumDate' }}</p>
+          <div class="branch-close-metrics">
+            <span>Transaksi selesai: {{ close.checks.completedTransactions }} ({{ formatMoney(close.checks.salesTotal) }})</span>
+            <span>Transaksi menunggu: {{ close.checks.waitingTransactions }}</span>
+            <span>Shift terbuka: {{ close.checks.openShifts }}</span>
+            <span>Shift ditutup: {{ close.checks.closedShifts }}</span>
+            <span>Kas diharapkan: {{ formatMoney(close.checks.expectedCash) }}</span>
+            <span>Kas terhitung: {{ formatMoney(close.checks.countedCash) }}</span>
+            <span>Selisih kas: {{ formatMoney(close.checks.cashDifference) }}</span>
+            <span>Serah-terima menunggu: {{ close.checks.pendingHandoffs }} ({{ formatMoney(close.checks.pendingHandoffAmount) }})</span>
+          </div>
+          @if (close.closed) {
+            <p class="branch-close-complete">Sudah ditutup {{ close.closed.closedAt | date:'medium' }}. {{ close.closed.closingNote || '' }}</p>
+          } @else {
+            @if (close.blockers.length) {
+              <ul>@for (blocker of close.blockers; track blocker) { <li>{{ blocker }}</li> }</ul>
+            }
+            @if (close.canClose) {
+              <app-form-field label="Catatan penutupan / selisih kas" forId="branchCloseNote" hint="Wajibkan catatan minimal 5 karakter jika ada selisih kas." [wide]="true">
+                <textarea id="branchCloseNote" name="branchCloseNote" maxlength="1000" [ngModel]="closingNote()" (ngModelChange)="closingNote.set($event)"></textarea>
+              </app-form-field>
+              <app-button buttonClass="admin-primary-button" [disabled]="closingDaily()" [loading]="closingDaily()" (click)="closeDailyOperations()">Tutup hari operasional</app-button>
+            }
+          }
+        </div>
+      }
+    </section>
+
+    @if (loading()) {
+      <div class="admin-empty">Memuat dashboard cabang...</div>
+    } @else if (dashboard(); as summary) {
+      <p class="branch-dashboard-period">Periode {{ summary.from | date:'mediumDate' }} – {{ summary.to | date:'mediumDate' }}</p>
+      <div class="branch-dashboard-cards">
+        <article><span>Penjualan selesai</span><strong>{{ formatMoney(summary.totals.salesTotal) }}</strong><small>{{ summary.totals.saleCount }} transaksi</small></article>
+        <article><span>Transaksi dibatalkan</span><strong>{{ summary.totals.voidedCount }}</strong><small>Void pada periode terpilih</small></article>
+        <article><span>Durasi transaksi</span><strong>@if (summary.totals.averageTransactionMinutes !== null) { {{ summary.totals.averageTransactionMinutes | number:'1.0-1' }} menit } @else { Belum ada data }</strong><small>Rata-rata checkout sampai selesai atau void</small></article>
+        <article><span>Nilai persediaan</span><strong>{{ formatMoney(summary.totals.inventoryValue) }}</strong><small>{{ summary.totals.stockLines }} baris stok</small></article>
+        <article><span>Biaya operasional</span><strong>{{ formatMoney(summary.totals.operatingExpenses) }}</strong><small>Periode terpilih</small></article>
+        <article><span>PO terbuka</span><strong>{{ summary.totals.openPurchaseOrders }}</strong><small>{{ summary.totals.pendingApprovals }} persetujuan stok menunggu</small></article>
+      </div>
+
+      @if (summary.branches.length > 1) {
+        <div class="branch-dashboard-table-wrap">
+          <table class="admin-table">
+            <thead><tr><th>CABANG</th><th>PENJUALAN</th><th>TRANSAKSI</th><th>VOID</th><th>DURASI RATA-RATA</th><th>PERSEDIAAN</th><th>BIAYA</th><th>PO TERBUKA</th><th>APPROVAL MENUNGGU</th></tr></thead>
+            <tbody>@for (branch of summary.branches; track branch.id) {
+              <tr>
+                <td><strong>{{ branch.code }}</strong><small>{{ branch.name }}</small></td>
+                <td>{{ formatMoney(branch.salesTotal) }}</td>
+                <td>{{ branch.saleCount }}</td>
+                <td>{{ branch.voidedCount }}</td>
+                <td>@if (branch.averageTransactionMinutes !== null) { {{ branch.averageTransactionMinutes | number:'1.0-1' }} menit } @else { Belum ada data }</td>
+                <td>{{ formatMoney(branch.inventoryValue) }}</td>
+                <td>{{ formatMoney(branch.operatingExpenses) }}</td>
+                <td>{{ branch.openPurchaseOrders }}</td>
+                <td>{{ branch.pendingApprovals }}</td>
+              </tr>
+            }</tbody>
+          </table>
+        </div>
+      } @else if (summary.branches.length === 1) {
+        <section class="branch-dashboard-detail"><h2>{{ summary.branches[0].code }} · {{ summary.branches[0].name }}</h2><p>Stok tersedia: {{ summary.branches[0].availableUnits }} unit gabungan.</p></section>
+      } @else {
+        <div class="admin-empty">Tidak ada cabang aktif yang dapat diakses.</div>
+      }
+    }
+  </section>
+</app-admin-shell>

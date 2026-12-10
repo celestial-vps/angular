@@ -20,6 +20,7 @@ export interface PurchaseOrder {
   status: string;
   orderDate: string;
   expectedDate: string | null;
+  receipts?: Array<{ id: string; receivedDate: string; evidenceUrls: string[] }>;
   vendor?: { id: string; name: string };
   warehouse?: { id: string; code: string; name: string };
   supplierResponse?: {
@@ -126,6 +127,15 @@ export interface FulfillmentOrder {
   pickupWindowStart: string | null;
   pickupWindowEnd: string | null;
   status: 'pending' | 'picking' | 'packed' | 'ready' | 'partially_shipped' | 'shipped' | 'delivered' | 'collected' | 'cancelled';
+  pickingGuide?: Array<{
+    stopNumber?: number;
+    productId: string;
+    productName: string;
+    sku: string;
+    locationCode: string;
+    locationName: string;
+    quantity: string;
+  }>;
   recipientName: string | null;
   deliveryAddress: string | null;
   carrier: string | null;
@@ -144,7 +154,7 @@ export interface FulfillmentOrder {
       saleItem?: { id: string; name: string; quantity: string | number };
     }>;
   }>;
-  sale?: Sale & { customer?: { id: string; name: string } | null };
+  sale?: Sale & { customer?: { id: string; name: string; phone?: string | null } | null; customerPhone?: string | null };
 }
 
 export interface QualityInspection {
@@ -171,6 +181,7 @@ export interface QualityInspection {
 export interface InventoryTransferOrder {
   id: string;
   status: 'pending_approval' | 'approved' | 'rejected' | 'dispatched' | 'received' | 'cancelled';
+  scheduledDispatchAt?: string | null;
   requestedBy: string;
   decisionNote: string | null;
   notes: string | null;

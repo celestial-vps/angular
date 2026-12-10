@@ -6,7 +6,8 @@ import { firstValueFrom, interval, switchMap, take, takeWhile } from 'rxjs';
 import { AuthService } from '../../core/auth/auth.service';
 import { InventoryApiService } from '../../core/data-access/inventory-api.service';
 import { PosApiService } from '../../core/data-access/pos-api.service';
-import { CustomerAccountProfile } from '../../shared/models/identity.models';
+import { StoreShippingApiService, StoreShippingQuote } from '../../core/data-access/store-shipping-api.service';
+import { CustomerAccountProfile, CustomerAddress } from '../../shared/models/identity.models';
 import { InventoryWarehouse } from '../admin/domain/models/inventory.models';
 import { CheckoutRequest, Product, Sale } from '../../shared/models/pos.models';
 import { apiErrorMessage } from '../../shared/utils/api-error-message';
@@ -40,6 +41,7 @@ export class StorefrontPage implements OnInit {
   @ViewChild('barcodeVideo') private barcodeVideo?: ElementRef<HTMLVideoElement>;
   protected readonly auth = inject(AuthService);
   private readonly api = inject(PosApiService);
+  private readonly shippingApi = inject(StoreShippingApiService);
   private readonly inventoryApi = inject(InventoryApiService);
   private readonly reorderHandoff = inject(StoreReorderHandoffService);
   private readonly destroyRef = inject(DestroyRef);
@@ -50,6 +52,8 @@ export class StorefrontPage implements OnInit {
   protected readonly cart = signal<CartLine[]>([]);
   protected readonly warehouses = signal<InventoryWarehouse[]>([]);
   protected readonly profile = signal<CustomerAccountProfile | null>(null);
+  protected readonly addresses = signal<CustomerAddress[]>([]);
+  protected readonly selectedAddressId = signal('');
   protected readonly currentSale = signal<Sale | null>(null);
   protected readonly search = signal('');
   protected readonly scannedBarcode = signal('');
@@ -58,6 +62,9 @@ export class StorefrontPage implements OnInit {
   protected readonly paymentMethod = signal<'bank_transfer' | 'card'>('bank_transfer');
   protected readonly recipientName = signal('');
   protected readonly deliveryAddress = signal('');
+  protected readonly deliveryPostalCode = signal('');
+  protected readonly shippingQuote = signal<StoreShippingQuote | null>(null);
+  protected readonly shippingQuoteLoading = signal(false);
   protected readonly pickupLocation = signal('');
   protected readonly selectedWarehouseId = signal('');
   protected readonly loading = signal(true);
@@ -105,6 +112,7 @@ export class StorefrontPage implements OnInit {
           : line)
         : [...lines, { product, quantity: 1 }];
     });
+    this.shippingQuote.set(null);
     this.successMessage.set('');
   }
 
@@ -194,11 +202,55 @@ export class StorefrontPage implements OnInit {
   protected changeQuantity(productId: string, quantity: number): void {
     if (!Number.isInteger(quantity) || quantity < 1) {
       this.cart.update((lines) => lines.filter((line) => line.product.id !== productId));
+      this.shippingQuote.set(null);
       return;
     }
     this.cart.update((lines) => lines.map((line) =>
       line.product.id === productId ? { ...line, quantity } : line,
     ));
+    this.shippingQuote.set(null);
+  }
+
+  protected selectSavedAddress(id: string): void {
+    this.selectedAddressId.set(id);
+    const address = this.addresses().find((candidate) => candidate.id === id);
+    if (!address) return;
+    this.recipientName.set(address.recipientName);
+    this.deliveryAddress.set([address.address, address.city, address.province, address.postalCode]
+      .filter(Boolean).join(', '));
+    this.deliveryPostalCode.set(address.postalCode ?? '');
+    this.shippingQuote.set(null);
+  }
+
+  protected setFulfillmentType(type: 'pickup' | 'delivery'): void {
+    this.fulfillmentType.set(type);
+    this.shippingQuote.set(null);
+  }
+
+  protected setDeliveryAddress(value: string): void {
+    this.deliveryAddress.set(value);
+    this.shippingQuote.set(null);
+  }
+
+  protected setDeliveryPostalCode(value: string): void {
+    this.deliveryPostalCode.set(value.replace(/\D/g, '').slice(0, 10));
+    this.shippingQuote.set(null);
+  }
+
+  protected calculateShipping(): void {
+    const postalCode = this.deliveryPostalCode().trim();
+    if (!/^\d{5,10}$/.test(postalCode) || !this.cart().length) {
+      this.errorMessage.set('Masukkan kode pos 5–10 digit dan isi keranjang sebelum menghitung ongkir.');
+      return;
+    }
+    this.shippingQuoteLoading.set(true);
+    this.shippingApi.quote({
+      postalCode,
+      items: this.cart().map(({ product, quantity }) => ({ productId: product.id, quantity })),
+    }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (quote) => { this.shippingQuote.set(quote); this.shippingQuoteLoading.set(false); this.errorMessage.set(''); },
+      error: (error: unknown) => { this.shippingQuote.set(null); this.shippingQuoteLoading.set(false); this.errorMessage.set(apiErrorMessage(error, 'Tarif pengiriman belum tersedia untuk kode pos ini.')); },
+    });
   }
 
   protected checkout(): void {
@@ -223,6 +275,10 @@ export class StorefrontPage implements OnInit {
       this.errorMessage.set('Nama penerima dan alamat pengiriman wajib diisi.');
       return;
     }
+    if (fulfillment === 'delivery' && (!this.shippingQuote() || this.shippingQuote()!.postalCode !== this.deliveryPostalCode().trim())) {
+      this.errorMessage.set('Hitung ongkir untuk alamat dan keranjang saat ini sebelum checkout.');
+      return;
+    }
 
     const request: CheckoutRequest = {
       items: this.cart().map(({ product, quantity }) => ({ productId: product.id, quantity })),
@@ -233,7 +289,10 @@ export class StorefrontPage implements OnInit {
       paymentMethod: this.paymentMethod(),
       fulfillment: fulfillment === 'pickup'
         ? { type: 'pickup', pickupLocation }
-        : { type: 'delivery', recipientName, address: deliveryAddress },
+        : {
+            type: 'delivery', recipientName, address: deliveryAddress, postalCode: this.deliveryPostalCode().trim(),
+            shippingZoneId: this.shippingQuote()!.zoneId, quotedShippingAmount: this.shippingQuote()!.amount,
+          },
     };
 
     this.errorMessage.set('');
@@ -272,6 +331,14 @@ export class StorefrontPage implements OnInit {
         this.deliveryAddress.set(profile.address ?? '');
       },
       error: (error: unknown) => this.errorMessage.set(apiErrorMessage(error, 'Profil pelanggan tidak dapat dimuat.')),
+    });
+    this.api.getMyAddresses().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (addresses) => {
+        this.addresses.set(addresses);
+        const preferred = addresses.find((address) => address.isDefault);
+        if (preferred) this.selectSavedAddress(preferred.id);
+      },
+      error: (error: unknown) => this.errorMessage.set(apiErrorMessage(error, 'Buku alamat tidak dapat dimuat.')),
     });
     this.inventoryApi.getPosWarehouses().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (warehouses) => {

@@ -83,6 +83,44 @@ export interface StoreWasteEntry {
   notes: string | null;
 }
 
+export interface StoreTemperatureLog {
+  id: string;
+  warehouseId: string;
+  area: string;
+  temperatureCelsius: number | string;
+  minimumCelsius: number | string;
+  maximumCelsius: number | string;
+  withinRange: boolean;
+  notes: string | null;
+  checkedBy: string | null;
+  createdAt: string;
+}
+
+export interface StoreCleanlinessLog {
+  id: string;
+  warehouseId: string;
+  area: string;
+  condition: 'clean' | 'needs_attention';
+  notes: string | null;
+  checkedBy: string | null;
+  createdAt: string;
+}
+
+export interface StoreAssetHandover {
+  id: string;
+  warehouseId: string;
+  assetType: 'key' | 'access_card' | 'device' | 'other';
+  assetLabel: string;
+  handedTo: string;
+  handedBy: string;
+  handoverNote: string | null;
+  status: 'out' | 'returned';
+  receivedAt: string;
+  returnedBy: string | null;
+  returnedAt: string | null;
+  returnNote: string | null;
+}
+
 export type BranchOperatingCostCategory =
   | 'rent'
   | 'utilities'

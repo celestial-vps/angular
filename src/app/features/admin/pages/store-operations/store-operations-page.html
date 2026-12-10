@@ -1,6 +1,6 @@
 <app-admin-shell
   title="Operasional Toko"
-  description="Checklist penutupan, tugas cabang, insiden, pemeliharaan aset, dan pencatatan limbah."
+  description="Checklist penutupan, tugas cabang, insiden, pemeriksaan suhu dan kebersihan, pemeliharaan aset, serta limbah."
   [errorMessage]="errorMessage()"
   [successMessage]="successMessage()"
   (logout)="logout()"
@@ -332,7 +332,7 @@
           } @else { <div class="admin-empty">Belum ada riwayat servis pada cabang ini.</div> }
         </div>
       </div>
-    } @else {
+    } @else if (activeTab() === 'waste') {
       <div class="management-grid operation-panel">
         <form class="admin-form-card" (ngSubmit)="createWasteEntry()">
           <div class="form-card-heading"><div><h3>Catat limbah & kemasan</h3><p>Log operasional untuk analisis biaya dan efisiensi.</p></div></div>
@@ -377,6 +377,126 @@
               }
             </div>
           } @else { <div class="admin-empty">Belum ada catatan limbah atau kemasan.</div> }
+        </div>
+      </div>
+    } @else if (activeTab() === 'temperature') {
+      <div class="management-grid operation-panel">
+        <form class="admin-form-card" (ngSubmit)="saveTemperatureLog()">
+          <div class="form-card-heading"><div><h3>Catat suhu penyimpanan</h3><p>Catat suhu kulkas atau area penyimpanan dan tandai pembacaan di luar rentang.</p></div></div>
+          <div class="form-grid">
+            <app-form-field label="Area / nama kulkas" forId="temperatureArea" [required]="true">
+              <input id="temperatureArea" name="temperatureArea" required maxlength="120" [ngModel]="temperatureDraft().area" (ngModelChange)="updateTemperatureDraft('area', $event)" />
+            </app-form-field>
+            <app-form-field label="Suhu terukur (°C)" forId="temperatureReading" [required]="true">
+              <input id="temperatureReading" name="temperatureReading" type="number" min="-100" max="100" step="0.01" required [ngModel]="temperatureDraft().temperatureCelsius" (ngModelChange)="updateTemperatureDraft('temperatureCelsius', $event === null ? null : +$event)" />
+            </app-form-field>
+            <app-form-field label="Batas minimum (°C)" forId="temperatureMinimum" [required]="true">
+              <input id="temperatureMinimum" name="temperatureMinimum" type="number" min="-100" max="100" step="0.01" required [ngModel]="temperatureDraft().minimumCelsius" (ngModelChange)="updateTemperatureDraft('minimumCelsius', +$event)" />
+            </app-form-field>
+            <app-form-field label="Batas maksimum (°C)" forId="temperatureMaximum" [required]="true">
+              <input id="temperatureMaximum" name="temperatureMaximum" type="number" min="-100" max="100" step="0.01" required [ngModel]="temperatureDraft().maximumCelsius" (ngModelChange)="updateTemperatureDraft('maximumCelsius', +$event)" />
+            </app-form-field>
+            <app-form-field label="Catatan" forId="temperatureNotes" [wide]="true">
+              <textarea id="temperatureNotes" name="temperatureNotes" rows="3" maxlength="1000" [ngModel]="temperatureDraft().notes" (ngModelChange)="updateTemperatureDraft('notes', $event)"></textarea>
+            </app-form-field>
+          </div>
+          <app-button buttonClass="admin-primary-button" type="submit" [disabled]="saving()" [loading]="saving()">Simpan pembacaan</app-button>
+        </form>
+        <div class="admin-list-card">
+          <div class="form-card-heading"><div><h3>Riwayat suhu</h3><p>{{ temperatureLogs().length }} pembacaan terbaru</p></div></div>
+          @if (temperatureLogs().length) {
+            <div class="operation-record-list">
+              @for (reading of temperatureLogs(); track reading.id) {
+                <article class="operation-record">
+                  <div class="operation-record-heading"><strong>{{ reading.area }}</strong><app-badge>{{ reading.withinRange ? 'Dalam rentang' : 'Di luar rentang' }}</app-badge></div>
+                  <small>{{ reading.createdAt | date:'medium' }} · {{ reading.temperatureCelsius }}°C · batas {{ reading.minimumCelsius }}–{{ reading.maximumCelsius }}°C</small>
+                  @if (reading.notes) { <p>{{ reading.notes }}</p> }
+                </article>
+              }
+            </div>
+          } @else { <div class="admin-empty">Belum ada pembacaan suhu.</div> }
+        </div>
+      </div>
+    } @else if (activeTab() === 'cleanliness') {
+      <div class="management-grid operation-panel">
+        <form class="admin-form-card" (ngSubmit)="saveCleanlinessLog()">
+          <div class="form-card-heading"><div><h3>Catat pemeriksaan kebersihan</h3><p>Log pemeriksaan area toko dan tindak lanjut yang diperlukan.</p></div></div>
+          <div class="form-grid">
+            <app-form-field label="Area pemeriksaan" forId="cleanlinessArea" [required]="true">
+              <input id="cleanlinessArea" name="cleanlinessArea" required maxlength="120" [ngModel]="cleanlinessDraft().area" (ngModelChange)="updateCleanlinessDraft('area', $event)" />
+            </app-form-field>
+            <app-form-field label="Hasil pemeriksaan" forId="cleanlinessCondition" [required]="true">
+              <select id="cleanlinessCondition" name="cleanlinessCondition" [ngModel]="cleanlinessDraft().condition" (ngModelChange)="updateCleanlinessDraft('condition', $event)">
+                <option value="clean">Bersih</option><option value="needs_attention">Perlu ditindaklanjuti</option>
+              </select>
+            </app-form-field>
+            <app-form-field label="Catatan / tindak lanjut" forId="cleanlinessNotes" [wide]="true">
+              <textarea id="cleanlinessNotes" name="cleanlinessNotes" rows="3" maxlength="1000" [ngModel]="cleanlinessDraft().notes" (ngModelChange)="updateCleanlinessDraft('notes', $event)"></textarea>
+            </app-form-field>
+          </div>
+          <app-button buttonClass="admin-primary-button" type="submit" [disabled]="saving()" [loading]="saving()">Simpan pemeriksaan</app-button>
+        </form>
+        <div class="admin-list-card">
+          <div class="form-card-heading"><div><h3>Riwayat kebersihan</h3><p>{{ cleanlinessLogs().length }} pemeriksaan terbaru</p></div></div>
+          @if (cleanlinessLogs().length) {
+            <div class="operation-record-list">
+              @for (check of cleanlinessLogs(); track check.id) {
+                <article class="operation-record">
+                  <div class="operation-record-heading"><strong>{{ check.area }}</strong><app-badge>{{ check.condition === 'clean' ? 'Bersih' : 'Perlu tindak lanjut' }}</app-badge></div>
+                  <small>{{ check.createdAt | date:'medium' }}</small>
+                  @if (check.notes) { <p>{{ check.notes }}</p> }
+                </article>
+              }
+            </div>
+          } @else { <div class="admin-empty">Belum ada pemeriksaan kebersihan.</div> }
+        </div>
+      </div>
+    } @else if (activeTab() === 'handovers') {
+      <div class="management-grid operation-panel">
+        <form class="admin-form-card" (ngSubmit)="createAssetHandover()">
+          <div class="form-card-heading"><div><h3>Serah-terima kunci dan aset</h3><p>Catat pemegang kunci, kartu akses, atau perangkat toko sampai pengembaliannya.</p></div></div>
+          <div class="form-grid">
+            <app-form-field label="Jenis aset" forId="handoverAssetType" [required]="true">
+              <select id="handoverAssetType" name="handoverAssetType" [ngModel]="assetHandoverDraft().assetType" (ngModelChange)="updateAssetHandoverDraft('assetType', $event)">
+                <option value="key">Kunci</option><option value="access_card">Kartu akses</option><option value="device">Perangkat</option><option value="other">Aset lain</option>
+              </select>
+            </app-form-field>
+            <app-form-field label="Nama / kode aset" forId="handoverAssetLabel" [required]="true">
+              <input id="handoverAssetLabel" name="handoverAssetLabel" required maxlength="160" [ngModel]="assetHandoverDraft().assetLabel" (ngModelChange)="updateAssetHandoverDraft('assetLabel', $event)" />
+            </app-form-field>
+            <app-form-field label="Diterima oleh" forId="handoverRecipient" [required]="true">
+              <select id="handoverRecipient" name="handoverRecipient" required [ngModel]="assetHandoverDraft().handedTo" (ngModelChange)="updateAssetHandoverDraft('handedTo', $event)">
+                <option value="" disabled>Pilih staf</option>
+                @for (user of users(); track user.id) { <option [value]="user.id">{{ user.name }} · {{ user.employeeCode || user.email }}</option> }
+              </select>
+            </app-form-field>
+            <app-form-field label="Catatan serah-terima" forId="handoverNote" [wide]="true">
+              <textarea id="handoverNote" name="handoverNote" rows="2" maxlength="1000" [ngModel]="assetHandoverDraft().handoverNote" (ngModelChange)="updateAssetHandoverDraft('handoverNote', $event)"></textarea>
+            </app-form-field>
+          </div>
+          <app-button buttonClass="admin-primary-button" type="submit" [disabled]="saving()" [loading]="saving()">Catat serah-terima</app-button>
+        </form>
+        <div class="admin-list-card">
+          <div class="form-card-heading"><div><h3>Riwayat penguasaan aset</h3><p>{{ assetHandovers().length }} catatan terbaru</p></div></div>
+          @if (assetHandovers().length) {
+            <div class="operation-record-list">
+              @for (handover of assetHandovers(); track handover.id) {
+                <article class="operation-record">
+                  <div class="operation-record-heading"><strong>{{ handover.assetLabel }}</strong><app-badge>{{ handover.status === 'out' ? 'Masih dibawa' : 'Sudah kembali' }}</app-badge></div>
+                  <small>{{ handover.assetType }} · diterima {{ userName(handover.handedTo) }} dari {{ userName(handover.handedBy) }} · {{ handover.receivedAt | date:'medium' }}</small>
+                  @if (handover.handoverNote) { <p>{{ handover.handoverNote }}</p> }
+                  @if (handover.status === 'out') {
+                    <div class="operation-filter-row">
+                      <input aria-label="Catatan pengembalian" maxlength="1000" placeholder="Catatan saat pengembalian (opsional)" [ngModel]="assetReturnNotes()[handover.id] || ''" (ngModelChange)="setAssetReturnNote(handover.id, $event)" />
+                      <button type="button" class="text-button" [disabled]="busyId() === handover.id" (click)="returnAssetHandover(handover)">Tandai dikembalikan</button>
+                    </div>
+                  } @else {
+                    <small>Dikembalikan {{ handover.returnedAt | date:'medium' }} oleh {{ userName(handover.returnedBy) }}. {{ handover.returnNote || '' }}</small>
+                  }
+                </article>
+              }
+            </div>
+          } @else { <div class="admin-empty">Belum ada catatan serah-terima aset.</div> }
         </div>
       </div>
     }

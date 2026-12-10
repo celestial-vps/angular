@@ -17,6 +17,14 @@ export interface CashierShift {
   closedAt: string | null;
 }
 
+export interface PosShiftNote {
+  id: string;
+  cashierShiftId: string;
+  userId: string;
+  note: string;
+  createdAt: string;
+}
+
 export interface PosPromotion {
   id: string;
   name: string;
@@ -123,6 +131,11 @@ export interface SaleVoidRequest {
   saleId: string;
   reason: string;
   status: 'pending' | 'approved' | 'rejected';
+  approvalStep?: number;
+  requiredApprovalSteps?: number;
+  firstApprovedBy?: string | null;
+  firstApproverName?: string | null;
+  firstApprovedAt?: string | null;
   requestedBy: string | null;
   requesterName: string | null;
   decisionBy: string | null;

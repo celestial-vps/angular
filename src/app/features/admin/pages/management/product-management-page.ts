@@ -10,8 +10,11 @@ import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { of, switchMap } from 'rxjs';
 import { AuthService } from '../../../../core/auth/auth.service';
+import { ProductDataQualityApiService } from '../../../../core/data-access/product-data-quality-api.service';
+import { StoreShippingApiService, StoreShippingZone } from '../../../../core/data-access/store-shipping-api.service';
 import { POS_REPOSITORY } from '../../../pos/application/pos-repository.token';
 import { PageResponse, Product, ProductBarcodeAlias, ProductRequest } from '../../../../shared/models/pos.models';
+import { ProductDataQualityReport } from '../../../../shared/models/product.models';
 import { PRODUCT_CATEGORY_REPOSITORY } from '../../application/product-category-repository.token';
 import { ProductCategory } from '../../domain/models/product-category.models';
 import { VENDOR_REPOSITORY } from '../../application/vendor-repository.token';
@@ -47,6 +50,7 @@ interface ProductForm {
   brand: string;
   description: string;
   warrantyDays: number;
+  shippingWeightKg: number;
   salePrice: number | null;
   costPrice: number | null;
   stock: number | null;
@@ -69,6 +73,7 @@ const emptyProduct = (): ProductForm => ({
   brand: '',
   description: '',
   warrantyDays: 0,
+  shippingWeightKg: 0,
   salePrice: null,
   costPrice: null,
   stock: 0,
@@ -114,12 +119,20 @@ const productImportColumns: SpreadsheetImportColumn[] = [
 export class ProductManagementPage implements OnDestroy, OnInit {
   protected readonly auth = inject(AuthService);
   private readonly api = inject(POS_REPOSITORY);
+  private readonly dataQualityApi = inject(ProductDataQualityApiService);
+  private readonly shippingApi = inject(StoreShippingApiService);
   private readonly categoriesRepository = inject(PRODUCT_CATEGORY_REPOSITORY);
   private readonly vendorsRepository = inject(VENDOR_REPOSITORY);
   private readonly router = inject(Router);
   protected readonly formatMoney = formatMoney;
 
   protected readonly products = signal<Product[]>([]);
+  protected readonly shippingZones = signal<StoreShippingZone[]>([]);
+  protected readonly shippingZoneDraft = signal({ name: '', postalPrefix: '', baseFee: 0, perKgFee: 0, etaMinDays: 1, etaMaxDays: 5, active: true });
+  protected readonly editingShippingZoneId = signal<string | null>(null);
+  protected readonly savingShippingZone = signal(false);
+  protected readonly productDataQuality = signal<ProductDataQualityReport | null>(null);
+  protected readonly loadingProductDataQuality = signal(false);
   protected readonly barcodeAliasProduct = signal<Product | null>(null);
   protected readonly barcodeAliases = signal<ProductBarcodeAlias[]>([]);
   protected readonly barcodeAliasDraft = signal({ barcode: '', label: '' });
@@ -150,8 +163,10 @@ export class ProductManagementPage implements OnDestroy, OnInit {
   protected readonly successMessage = signal('');
   ngOnInit(): void {
     this.loadProducts();
+    this.loadProductDataQuality();
     this.loadCategories('');
     this.loadVendors('');
+    this.loadShippingZones();
   }
 
   ngOnDestroy(): void {
@@ -160,6 +175,59 @@ export class ProductManagementPage implements OnDestroy, OnInit {
 
   updateProductField<K extends keyof ProductForm>(field: K, value: ProductForm[K]): void {
     this.productForm.update((form) => ({ ...form, [field]: value }));
+  }
+
+  protected updateShippingZone<K extends keyof ReturnType<typeof this.shippingZoneDraft>>(field: K, value: ReturnType<typeof this.shippingZoneDraft>[K]): void {
+    this.shippingZoneDraft.update((draft) => ({ ...draft, [field]: value }));
+  }
+
+  protected loadShippingZones(): void {
+    this.shippingApi.listZones().subscribe({
+      next: (zones) => this.shippingZones.set(zones),
+      error: (error: unknown) => this.errorMessage.set(apiErrorMessage(error, 'Tarif ongkir gagal dimuat.')),
+    });
+  }
+
+  protected editShippingZone(zone: StoreShippingZone): void {
+    this.editingShippingZoneId.set(zone.id);
+    this.shippingZoneDraft.set({
+      name: zone.name, postalPrefix: zone.postalPrefix, baseFee: Number(zone.baseFee),
+      perKgFee: Number(zone.perKgFee), etaMinDays: zone.etaMinDays, etaMaxDays: zone.etaMaxDays, active: zone.active,
+    });
+  }
+
+  protected resetShippingZone(): void {
+    this.editingShippingZoneId.set(null);
+    this.shippingZoneDraft.set({ name: '', postalPrefix: '', baseFee: 0, perKgFee: 0, etaMinDays: 1, etaMaxDays: 5, active: true });
+  }
+
+  protected saveShippingZone(): void {
+    const draft = this.shippingZoneDraft();
+    if (!draft.name.trim() || !/^\d{1,10}$/.test(draft.postalPrefix) || draft.baseFee < 0 || draft.perKgFee < 0 ||
+        draft.etaMinDays < 0 || draft.etaMaxDays < draft.etaMinDays) {
+      this.errorMessage.set('Lengkapi zona kode pos, biaya, dan rentang estimasi yang valid.');
+      return;
+    }
+    this.savingShippingZone.set(true);
+    const request = {
+      name: draft.name.trim(), postalPrefix: draft.postalPrefix, baseFee: String(draft.baseFee), perKgFee: String(draft.perKgFee),
+      etaMinDays: draft.etaMinDays, etaMaxDays: draft.etaMaxDays, active: draft.active,
+    };
+    const save = this.editingShippingZoneId()
+      ? this.shippingApi.updateZone(this.editingShippingZoneId()!, request)
+      : this.shippingApi.createZone(request);
+    save.subscribe({
+      next: () => {
+        this.successMessage.set('Tarif zona pengiriman tersimpan.');
+        this.savingShippingZone.set(false);
+        this.resetShippingZone();
+        this.loadShippingZones();
+      },
+      error: (error: unknown) => {
+        this.savingShippingZone.set(false);
+        this.errorMessage.set(apiErrorMessage(error, 'Tarif zona pengiriman gagal disimpan.'));
+      },
+    });
   }
 
   protected loadProducts(): void {
@@ -178,6 +246,25 @@ export class ProductManagementPage implements OnDestroy, OnInit {
       },
       error: (error: unknown) => this.fail(error, 'Daftar produk gagal dimuat.'),
     });
+  }
+
+  protected loadProductDataQuality(): void {
+    this.loadingProductDataQuality.set(true);
+    this.dataQualityApi.list().subscribe({
+      next: (report) => {
+        this.productDataQuality.set(report);
+        this.loadingProductDataQuality.set(false);
+      },
+      error: (error: unknown) => {
+        this.loadingProductDataQuality.set(false);
+        this.errorMessage.set(apiErrorMessage(error, 'Pemeriksaan kelengkapan katalog gagal dimuat.'));
+      },
+    });
+  }
+
+  protected missingProductFields(fields: string[]): string {
+    const labels: Record<string, string> = { image: 'foto', category: 'kategori', description: 'deskripsi', unit: 'satuan' };
+    return fields.map((field) => labels[field] ?? field).join(', ');
   }
 
   protected searchProducts(search: string): void {
@@ -295,6 +382,7 @@ export class ProductManagementPage implements OnDestroy, OnInit {
       brand: product.brand ?? '',
       description: product.description ?? '',
       warrantyDays: product.warrantyDays ?? 0,
+      shippingWeightKg: Number(product.shippingWeightKg ?? 0),
       salePrice: product.salePrice,
       costPrice: product.costPrice ?? null,
       stock: product.stock,
@@ -408,6 +496,7 @@ export class ProductManagementPage implements OnDestroy, OnInit {
       next: () => {
         this.productPage.set(1);
         this.loadProducts();
+        this.loadProductDataQuality();
         if (this.editingProductId() === product.id) this.resetProductForm();
         this.deactivatingProductId.set(null);
         this.successMessage.set(`Produk ${product.name} berhasil dinonaktifkan.`);
@@ -489,7 +578,8 @@ export class ProductManagementPage implements OnDestroy, OnInit {
       !Number.isSafeInteger(form.costPrice) ||
       !Number.isSafeInteger(form.stock) ||
       !Number.isSafeInteger(form.minStock) ||
-      form.minStock < 0
+      form.minStock < 0 ||
+      !Number.isFinite(form.shippingWeightKg) || form.shippingWeightKg < 0
     ) {
       this.errorMessage.set('Harga dan stok harus berupa bilangan bulat yang valid.');
       return;
@@ -505,6 +595,7 @@ export class ProductManagementPage implements OnDestroy, OnInit {
       brand: form.brand.trim() || null,
       description: form.description.trim() || null,
       warrantyDays: form.warrantyDays,
+      shippingWeightKg: form.shippingWeightKg,
       parentProductId: form.parentProductId || null,
       variantAttributes,
       unit: form.unit.trim(),
@@ -629,6 +720,7 @@ export class ProductManagementPage implements OnDestroy, OnInit {
         this.importingProducts.set(false);
         this.productPage.set(1);
         this.loadProducts();
+        this.loadProductDataQuality();
         if (result.failed) {
           this.errorMessage.set(`Impor produk selesai: ${result.created} berhasil, ${result.failed} gagal. ${result.failures.slice(0, 3).join(' ')}`);
         } else {
@@ -663,6 +755,7 @@ export class ProductManagementPage implements OnDestroy, OnInit {
     this.resetProductForm();
     this.productPage.set(1);
     this.loadProducts();
+    this.loadProductDataQuality();
   }
 
   private clearSelectedImage(): void {

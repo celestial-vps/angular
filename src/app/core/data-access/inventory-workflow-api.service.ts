@@ -70,6 +70,7 @@ export class InventoryWorkflowApiService {
     idempotencyKey?: string;
     landedCostAmount?: string;
     dueDate?: string;
+    evidenceUrls?: string[];
     lines: Array<{
       purchaseOrderLineId: string;
       quantity: string;
@@ -97,6 +98,7 @@ export class InventoryWorkflowApiService {
     sourceLocationId: string;
     destinationLocationId: string;
     notes?: string;
+    scheduledDispatchAt?: string;
     items: Array<{
       itemType: 'product' | 'raw-material';
       itemId: string;

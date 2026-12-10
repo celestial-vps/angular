@@ -1,9 +1,6 @@
+<app-admin-shell title="Workspace" description="Pusat notifikasi untuk aktivitas dan informasi akun." eyebrow="NOTIFIKASI" [roleLabel]="roleLabel()" (logout)="logout()">
 <main class="notification-page">
-  <header class="notification-header">
-    <a routerLink="/" aria-label="Kembali ke beranda">KASIR<span>.</span></a>
-    <a routerLink="/shop/orders">Pesanan saya</a>
-  </header>
-  <section class="notification-content">
+    <section class="notification-content">
     <div class="notification-heading">
       <div>
         <p class="notification-eyebrow">PUSAT NOTIFIKASI</p>
@@ -42,3 +39,4 @@
     }
   </section>
 </main>
+</app-admin-shell>

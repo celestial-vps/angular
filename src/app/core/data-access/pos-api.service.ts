@@ -8,6 +8,8 @@ import {
   ProductBarcodeAlias,
   ProductRequest,
   Sale,
+  SplitBillCheckoutRequest,
+  SplitBillCheckoutResponse,
   SaleReturnSummary,
   User,
   UserCreateRequest,
@@ -18,10 +20,14 @@ import {
 } from '../../shared/models/pos.models';
 import {
   CustomerAccountProfile,
+  CustomerAddress,
   CustomerLoyaltyHistory,
   CustomerOrderDraft,
   CustomerOrderSchedule,
   CustomerStoreCreditHistory,
+  UserBranchAccessHistory,
+  UserBranchPermission,
+  BranchPermissionAction,
 } from '../../shared/models/identity.models';
 import { PosRepository } from '../../features/pos/domain/pos-repository';
 
@@ -223,6 +229,27 @@ export class PosApiService implements PosRepository {
       .pipe(map(normalizeUserResponse));
   }
 
+  getUserBranchAccessHistory(id: string): Observable<UserBranchAccessHistory[]> {
+    return this.http
+      .get<{ data: UserBranchAccessHistory[] }>(`${this.baseUrl}/users/${id}/branch-access-history`)
+      .pipe(map((response) => response.data));
+  }
+
+  getUserBranchPermissions(id: string): Observable<UserBranchPermission[]> {
+    return this.http
+      .get<{ data: UserBranchPermission[] }>(`${this.baseUrl}/users/${id}/branch-permissions`)
+      .pipe(map((response) => response.data));
+  }
+
+  replaceUserBranchPermissions(id: string, request: {
+    branches: Array<{ branchId: string; actions: BranchPermissionAction[] }>;
+    changeReason: string;
+  }): Observable<UserBranchPermission[]> {
+    return this.http
+      .put<{ data: UserBranchPermission[] }>(`${this.baseUrl}/users/${id}/branch-permissions`, request)
+      .pipe(map((response) => response.data));
+  }
+
   updateSalesman(id: string, request: Omit<UserUpdateRequest, 'role'>): Observable<User> {
     return this.http
       .patch<ApiUser>(`${this.baseUrl}/salesmen/${id}`, request)
@@ -281,6 +308,13 @@ export class PosApiService implements PosRepository {
     });
   }
 
+
+  checkoutSplitBill(request: SplitBillCheckoutRequest, idempotencyKey = crypto.randomUUID()): Observable<SplitBillCheckoutResponse> {
+    return this.http.post<SplitBillCheckoutResponse>(`${this.baseUrl}/sales/split-bill`, request, {
+      headers: { 'Idempotency-Key': idempotencyKey },
+    });
+  }
+
   getSale(id: string): Observable<Sale> {
     return this.http.get<Sale>(`${this.baseUrl}/sales/${id}`);
   }
@@ -295,6 +329,22 @@ export class PosApiService implements PosRepository {
 
   getMyCustomerProfile(): Observable<CustomerAccountProfile> {
     return this.http.get<CustomerAccountProfile>(`${this.baseUrl}/customers/me`);
+  }
+
+  getMyAddresses(): Observable<CustomerAddress[]> {
+    return this.http.get<CustomerAddress[]>(`${this.baseUrl}/customers/me/addresses`);
+  }
+
+  createMyAddress(input: Omit<CustomerAddress, 'id' | 'createdAt' | 'updatedAt'>): Observable<CustomerAddress> {
+    return this.http.post<CustomerAddress>(`${this.baseUrl}/customers/me/addresses`, input);
+  }
+
+  updateMyAddress(id: string, input: Partial<Omit<CustomerAddress, 'id' | 'createdAt' | 'updatedAt'>>): Observable<CustomerAddress> {
+    return this.http.patch<CustomerAddress>(`${this.baseUrl}/customers/me/addresses/${id}`, input);
+  }
+
+  deleteMyAddress(id: string): Observable<{ deleted: boolean }> {
+    return this.http.delete<{ deleted: boolean }>(`${this.baseUrl}/customers/me/addresses/${id}`);
   }
 
   getMyStoreCreditHistory(): Observable<CustomerStoreCreditHistory> {

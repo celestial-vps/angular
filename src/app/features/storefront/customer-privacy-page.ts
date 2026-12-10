@@ -4,7 +4,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { CustomerPrivacyApiService } from '../../core/data-access/customer-privacy-api.service';
-import { CustomerPrivacyRequest, CustomerPrivacyRequestType } from '../../shared/models/customer-privacy.models';
+import { CustomerMarketingChannel, CustomerMarketingPreferences, CustomerPrivacyRequest, CustomerPrivacyRequestType } from '../../shared/models/customer-privacy.models';
 import { apiErrorMessage } from '../../shared/utils/api-error-message';
 
 @Component({
@@ -28,6 +28,27 @@ import { apiErrorMessage } from '../../shared/utils/api-error-message';
       </section>
       @if (errorMessage()) { <p class="store-error" role="alert">{{ errorMessage() }}</p> }
       @if (successMessage()) { <p class="store-success" role="status">{{ successMessage() }}</p> }
+
+      <section class="account-card privacy-card">
+        <h2>Preferensi pesan pemasaran</h2>
+        <p>Anda dapat mengubah pilihan kapan saja. Pesan transaksi dan keamanan akun tetap dikirim.</p>
+        <form class="store-form" (ngSubmit)="saveMarketingPreferences()">
+          <label><input type="checkbox" [ngModel]="marketingPreferences().preferences.email.enabled" (ngModelChange)="setMarketingPreference('email', $event)" name="marketingEmail" /> Email</label>
+          <label><input type="checkbox" [ngModel]="marketingPreferences().preferences.sms.enabled" (ngModelChange)="setMarketingPreference('sms', $event)" name="marketingSms" /> SMS</label>
+          <label><input type="checkbox" [ngModel]="marketingPreferences().preferences.whatsapp.enabled" (ngModelChange)="setMarketingPreference('whatsapp', $event)" name="marketingWhatsapp" /> WhatsApp</label>
+          <button class="store-button" type="submit" [disabled]="savingPreferences()">
+            {{ savingPreferences() ? 'Menyimpan...' : 'Simpan pilihan' }}
+          </button>
+        </form>
+        @if (marketingPreferences().history.length) {
+          <h3>Riwayat persetujuan</h3>
+          <ul class="order-items">
+            @for (event of marketingPreferences().history; track event.id) {
+              <li><span><strong>{{ channelLabel(event.channel) }}: {{ event.newConsent ? 'diaktifkan' : 'dinonaktifkan' }}</strong><small>{{ event.createdAt | date:'medium' }}</small></span></li>
+            }
+          </ul>
+        }
+      </section>
 
       <section class="account-card privacy-card">
         <h2>Ajukan permintaan</h2>
@@ -96,9 +117,50 @@ export class CustomerPrivacyPage implements OnInit {
   protected readonly downloadingId = signal<string | null>(null);
   protected readonly errorMessage = signal('');
   protected readonly successMessage = signal('');
+  protected readonly marketingPreferences = signal<CustomerMarketingPreferences>({
+    preferences: {
+      email: { enabled: false, changedAt: null },
+      sms: { enabled: false, changedAt: null },
+      whatsapp: { enabled: false, changedAt: null },
+    },
+    history: [],
+  });
+  protected readonly savingPreferences = signal(false);
 
   ngOnInit(): void {
     this.loadRequests();
+    this.loadMarketingPreferences();
+  }
+
+  protected setMarketingPreference(channel: CustomerMarketingChannel, enabled: boolean): void {
+    this.marketingPreferences.update((current) => ({
+      ...current,
+      preferences: { ...current.preferences, [channel]: { ...current.preferences[channel], enabled } },
+    }));
+  }
+
+  protected channelLabel(channel: CustomerMarketingChannel): string {
+    return { email: 'Email', sms: 'SMS', whatsapp: 'WhatsApp' }[channel];
+  }
+
+  protected saveMarketingPreferences(): void {
+    if (this.savingPreferences()) return;
+    const { email, sms, whatsapp } = this.marketingPreferences().preferences;
+    this.savingPreferences.set(true);
+    this.errorMessage.set('');
+    this.successMessage.set('');
+    this.api.updateMyMarketingPreferences({ email: email.enabled, sms: sms.enabled, whatsapp: whatsapp.enabled })
+      .pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+        next: (preferences) => {
+          this.marketingPreferences.set(preferences);
+          this.savingPreferences.set(false);
+          this.successMessage.set('Preferensi pemasaran berhasil disimpan.');
+        },
+        error: (error: unknown) => {
+          this.savingPreferences.set(false);
+          this.errorMessage.set(apiErrorMessage(error, 'Preferensi pemasaran gagal disimpan.'));
+        },
+      });
   }
 
   protected submitRequest(): void {
@@ -162,6 +224,13 @@ export class CustomerPrivacyPage implements OnInit {
         this.loading.set(false);
         this.errorMessage.set(apiErrorMessage(error, 'Riwayat permintaan tidak dapat dimuat.'));
       },
+    });
+  }
+
+  private loadMarketingPreferences(): void {
+    this.api.getMyMarketingPreferences().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (preferences) => this.marketingPreferences.set(preferences),
+      error: (error: unknown) => this.errorMessage.set(apiErrorMessage(error, 'Preferensi pemasaran tidak dapat dimuat.')),
     });
   }
 }

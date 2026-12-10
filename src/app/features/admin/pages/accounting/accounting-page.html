@@ -152,9 +152,28 @@
         <div class="accounting-form-actions">
           <button class="table-edit-button" type="button" (click)="addJournalLine()">Tambah baris</button>
           <span [class.accounting-unbalanced]="!journalBalanced()">{{ journalBalanced() ? 'Debit dan kredit seimbang' : 'Jurnal belum seimbang' }}</span>
+          <app-button buttonClass="table-edit-button" type="button" [disabled]="saving()" (click)="createJournal(true)">Simpan sebagai draft</app-button>
           <app-button buttonClass="admin-primary-button" type="submit" [disabled]="saving()" [loading]="saving()">Posting jurnal</app-button>
         </div>
       </form>
+      <section class="accounting-panel" aria-label="Jurnal belum diposting">
+        <h2>Jurnal belum diposting</h2>
+        @if (unpostedJournalDrafts().length) {
+          <div class="accounting-journal-list">
+            @for (draft of unpostedJournalDrafts(); track draft.id) {
+              <article class="accounting-journal-card">
+                <header><div><strong>{{ draft.description }}</strong><small>{{ draft.entryDate | date: 'mediumDate' }} · Draft</small></div><code>{{ draft.id }}</code></header>
+                <div class="admin-table-scroll"><table class="admin-table"><thead><tr><th>AKUN</th><th>KETERANGAN</th><th>DEBIT</th><th>KREDIT</th></tr></thead><tbody>
+                  @for (line of draft.lines; track line.id ?? $index) {
+                    <tr><td>{{ line.accountCode || line.accountId }} @if (line.accountName) { · {{ line.accountName }} }</td><td>{{ line.description || '—' }}</td><td>{{ formatMoney(line.debit) }}</td><td>{{ formatMoney(line.credit) }}</td></tr>
+                  }
+                </tbody></table></div>
+                <button class="table-edit-button" type="button" [disabled]="saving()" (click)="postJournalDraft(draft.id)">Posting draft</button>
+              </article>
+            }
+          </div>
+        } @else { <p class="admin-empty">Tidak ada jurnal yang menunggu posting.</p> }
+      </section>
       <div class="accounting-toolbar">
         <app-form-field label="Dari tanggal" forId="journalFrom"><input id="journalFrom" type="date" [ngModel]="fromDate()" (ngModelChange)="fromDate.set($event)" /></app-form-field>
         <app-form-field label="Sampai tanggal" forId="journalTo"><input id="journalTo" type="date" [ngModel]="toDate()" (ngModelChange)="toDate.set($event)" /></app-form-field>

@@ -15,6 +15,9 @@ import {
   StoreOperationsPeriodType,
   StoreOperationsTask,
   StoreWasteEntry,
+  StoreTemperatureLog,
+  StoreCleanlinessLog,
+  StoreAssetHandover,
 } from '../../shared/models/store-operations.models';
 import { InventoryWarehouse } from '../../features/admin/domain/models/inventory.models';
 
@@ -99,6 +102,52 @@ export class StoreOperationsApiService {
 
   getWaste(warehouseId: string): Observable<StoreOperationsPage<StoreWasteEntry>> {
     return this.getPage('waste', warehouseId);
+  }
+
+  getTemperatureLogs(warehouseId: string): Observable<StoreOperationsPage<StoreTemperatureLog>> {
+    return this.getPage('temperatures', warehouseId);
+  }
+
+  createTemperatureLog(input: {
+    warehouseId: string;
+    area: string;
+    temperatureCelsius: number;
+    minimumCelsius: number;
+    maximumCelsius: number;
+    notes: string | null;
+  }): Observable<StoreTemperatureLog> {
+    return this.post('temperatures', input);
+  }
+
+  getCleanlinessLogs(warehouseId: string): Observable<StoreOperationsPage<StoreCleanlinessLog>> {
+    return this.getPage('cleanliness', warehouseId);
+  }
+
+  createCleanlinessLog(input: {
+    warehouseId: string;
+    area: string;
+    condition: StoreCleanlinessLog['condition'];
+    notes: string | null;
+  }): Observable<StoreCleanlinessLog> {
+    return this.post('cleanliness', input);
+  }
+
+  getAssetHandovers(warehouseId: string): Observable<StoreOperationsPage<StoreAssetHandover>> {
+    return this.getPage('asset-handovers', warehouseId);
+  }
+
+  createAssetHandover(input: {
+    warehouseId: string;
+    assetType: StoreAssetHandover['assetType'];
+    assetLabel: string;
+    handedTo: string;
+    handoverNote: string | null;
+  }): Observable<StoreAssetHandover> {
+    return this.post('asset-handovers', input);
+  }
+
+  returnAssetHandover(id: string, returnNote: string | null): Observable<StoreAssetHandover> {
+    return this.post(`asset-handovers/${id}/return`, { returnNote });
   }
 
   getBranchOperatingCosts(input: {

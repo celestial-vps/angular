@@ -12,6 +12,7 @@ export interface Product {
   brand?: string | null;
   description?: string | null;
   warrantyDays?: number;
+  shippingWeightKg?: number | string;
   salePrice: number;
   costPrice?: number;
   stock: number;
@@ -30,6 +31,22 @@ export interface ProductBarcodeAlias {
   active: boolean;
 }
 
+export interface ProductDataQualityRecord {
+  id: string;
+  name: string;
+  sku: string;
+  category: string;
+  description: string | null;
+  imageUrl: string | null;
+  unit: string;
+  missingFields: Array<'image' | 'category' | 'description' | 'unit'>;
+}
+
+export interface ProductDataQualityReport {
+  data: ProductDataQualityRecord[];
+  pagination: { page: number; limit: number; total: number; totalPages: number };
+}
+
 export interface ProductRequest {
   name: string;
   sku: string;
@@ -42,6 +59,7 @@ export interface ProductRequest {
   brand?: string | null;
   description?: string | null;
   warrantyDays?: number;
+  shippingWeightKg?: number;
   salePrice: number;
   costPrice: number;
   stock: number;

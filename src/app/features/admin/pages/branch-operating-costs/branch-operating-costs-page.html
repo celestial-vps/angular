@@ -1,10 +1,5 @@
-<main class="branch-cost-page">
-  <header class="branch-cost-header">
-    <div><p class="branch-cost-eyebrow">OPERASIONAL KEUANGAN</p><h1>Biaya operasional cabang</h1></div>
-    <button type="button" class="branch-cost-button secondary" [disabled]="loading()" (click)="load()">
-      {{ loading() ? 'Memuat...' : 'Terapkan filter' }}
-    </button>
-  </header>
+<app-admin-shell title="Biaya operasional cabang" description="Kelola anggaran dan realisasi biaya untuk cabang." eyebrow="OPERASIONAL KEUANGAN" roleLabel="Administrator" (logout)="logout()">
+  <main class="branch-cost-page">
   @if (errorMessage()) { <p class="branch-cost-message error" role="alert">{{ errorMessage() }}</p> }
   @if (successMessage()) { <p class="branch-cost-message success" role="status">{{ successMessage() }}</p> }
 
@@ -131,3 +126,4 @@
     } @else { <p class="branch-cost-empty">{{ loading() ? 'Memuat biaya...' : 'Belum ada biaya untuk periode ini.' }}</p> }
   </section>
 </main>
+</app-admin-shell>

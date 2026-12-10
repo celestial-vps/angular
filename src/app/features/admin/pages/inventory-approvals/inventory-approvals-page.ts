@@ -51,7 +51,8 @@ export class InventoryApprovalsPage implements OnInit {
   }
 
   protected canDecide(approval: InventoryApproval): boolean {
-    return approval.requestedBy !== this.auth.user()?.id;
+    const actorId = this.auth.user()?.id;
+    return approval.requestedBy !== actorId && !(approval.approvalStep >= 1 && approval.firstApprovedBy === actorId);
   }
 
   protected approve(approval: InventoryApproval): void {
@@ -59,10 +60,13 @@ export class InventoryApprovalsPage implements OnInit {
       this.errorMessage.set('Pemohon tidak dapat menyetujui permintaannya sendiri.');
       return;
     }
+    const completingApproval = approval.approvalStep >= 1;
     this.savingId.set(approval.id);
     this.errorMessage.set('');
     this.inventory.approve(approval.id, this.decisionNote().trim() || undefined).subscribe({
-      next: () => this.completeDecision('Permintaan disetujui dan inventory berhasil diposting.'),
+      next: () => this.completeDecision(completingApproval
+        ? 'Tahap kedua disetujui dan perubahan inventory sudah diposting.'
+        : 'Tahap pertama disetujui. Permintaan menunggu admin kedua.'),
       error: (error: unknown) => this.fail(error, 'Persetujuan gagal diproses.'),
     });
   }

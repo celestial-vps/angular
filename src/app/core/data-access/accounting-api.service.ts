@@ -10,6 +10,7 @@ import {
   AccountingBankStatementLine,
   AccountingDashboard,
   AccountingJournal,
+  AccountingJournalDraft,
   AccountingJournalRequest,
   AccountingOpenItem,
   AccountingOpenItemKind,
@@ -103,6 +104,18 @@ export class AccountingApiService implements AccountingRepository {
 
   createJournal(input: AccountingJournalRequest): Observable<AccountingJournal> {
     return this.http.post<AccountingJournal>(`${this.baseUrl}/journals`, input);
+  }
+
+  getUnpostedJournalDrafts(): Observable<AccountingJournalDraft[]> {
+    return this.http.get<AccountingJournalDraft[]>(`${this.baseUrl}/journal-drafts`);
+  }
+
+  createJournalDraft(input: AccountingJournalRequest): Observable<AccountingJournalDraft> {
+    return this.http.post<AccountingJournalDraft>(`${this.baseUrl}/journal-drafts`, input);
+  }
+
+  postJournalDraft(id: string): Observable<AccountingJournal> {
+    return this.http.post<AccountingJournal>(`${this.baseUrl}/journal-drafts/${id}/post`, {});
   }
 
   getRecurringJournals(): Observable<AccountingRecurringJournal[]> {

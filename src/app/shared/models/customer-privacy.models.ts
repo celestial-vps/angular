@@ -1,4 +1,17 @@
 export type CustomerPrivacyRequestType = 'access' | 'erasure';
+export type CustomerMarketingChannel = 'email' | 'sms' | 'whatsapp';
+
+export interface CustomerMarketingPreferences {
+  preferences: Record<CustomerMarketingChannel, { enabled: boolean; changedAt: string | null }>;
+  history: Array<{
+    id: string;
+    channel: CustomerMarketingChannel;
+    previousConsent: boolean;
+    newConsent: boolean;
+    source: string;
+    createdAt: string;
+  }>;
+}
 export type CustomerPrivacyRequestStatus = 'submitted' | 'approved' | 'rejected' | 'completed';
 
 export interface CustomerPrivacyRequest {
@@ -70,6 +83,8 @@ export interface CustomerSupportRetentionCandidate {
 export interface CustomerPrivacyExport {
   exportedAt: string;
   profile: Record<string, unknown> | null;
+  addresses?: unknown[];
+  marketingPreferences?: unknown[];
   sales: unknown[];
   saleItems: unknown[];
   returns: unknown[];

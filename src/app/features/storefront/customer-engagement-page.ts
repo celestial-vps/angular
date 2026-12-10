@@ -23,6 +23,7 @@ export class CustomerEngagementPage implements OnInit {
 
   protected readonly products = signal<Product[]>([]);
   protected readonly wishlist = signal<CustomerWishlistItem[]>([]);
+  protected readonly wishlistShare = signal<{ id: string; url: string; expiresAt: string } | null>(null);
   protected readonly subscriptions = signal<CustomerStockSubscription[]>([]);
   protected readonly surveys = signal<CustomerSaleSurvey[]>([]);
   protected readonly recommendations = signal<Record<string, CompatibleProduct[]>>({});
@@ -67,6 +68,40 @@ export class CustomerEngagementPage implements OnInit {
 
   protected removeFavorite(item: CustomerWishlistItem): void {
     this.api.removeWishlist(item.productId).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({ next: () => this.refresh() });
+  }
+
+  protected createWishlistShare(): void {
+    this.api.createWishlistShare().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (share) => {
+        this.wishlistShare.set({
+          id: share.id,
+          url: `${window.location.origin}/shop/shared-wishlist/${share.token}`,
+          expiresAt: share.expiresAt,
+        });
+        this.message.set('Tautan berbagi wishlist dibuat dan berlaku selama 30 hari.');
+      },
+      error: (err: unknown) => this.error.set(apiErrorMessage(err, 'Tautan wishlist tidak dapat dibuat.')),
+    });
+  }
+
+  protected async copyWishlistShare(): Promise<void> {
+    const share = this.wishlistShare();
+    if (!share) return;
+    try {
+      await navigator.clipboard.writeText(share.url);
+      this.message.set('Tautan wishlist disalin.');
+    } catch {
+      this.message.set('Salin tautan dari kolom berbagi wishlist.');
+    }
+  }
+
+  protected revokeWishlistShare(): void {
+    const share = this.wishlistShare();
+    if (!share) return;
+    this.api.revokeWishlistShare(share.id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: () => { this.wishlistShare.set(null); this.message.set('Tautan berbagi dinonaktifkan.'); },
+      error: (err: unknown) => this.error.set(apiErrorMessage(err, 'Tautan wishlist tidak dapat dinonaktifkan.')),
+    });
   }
 
   protected cancelWatch(item: CustomerStockSubscription): void {

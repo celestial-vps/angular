@@ -16,6 +16,9 @@ import {
   StoreOperationsPeriodType,
   StoreOperationsTask,
   StoreWasteEntry,
+  StoreTemperatureLog,
+  StoreCleanlinessLog,
+  StoreAssetHandover,
   EquipmentMaintenanceRecord,
 } from '../../../../shared/models/store-operations.models';
 import { User } from '../../../../shared/models/identity.models';
@@ -29,7 +32,7 @@ import { UiSpinner } from '../../../../shared/ui/spinner/ui-spinner';
 import { apiErrorMessage } from '../../../../shared/utils/api-error-message';
 import { formatMoney } from '../../../../shared/utils/format-money';
 
-type OperationsTab = 'checklist' | 'tasks' | 'incidents' | 'maintenance' | 'waste';
+type OperationsTab = 'checklist' | 'tasks' | 'incidents' | 'maintenance' | 'waste' | 'temperature' | 'cleanliness' | 'handovers';
 
 const today = (): string => {
   const date = new Date();
@@ -83,6 +86,27 @@ interface WasteDraft {
   notes: string;
 }
 
+interface TemperatureDraft {
+  area: string;
+  temperatureCelsius: number | null;
+  minimumCelsius: number;
+  maximumCelsius: number;
+  notes: string;
+}
+
+interface CleanlinessDraft {
+  area: string;
+  condition: StoreCleanlinessLog['condition'];
+  notes: string;
+}
+
+interface AssetHandoverDraft {
+  assetType: StoreAssetHandover['assetType'];
+  assetLabel: string;
+  handedTo: string;
+  handoverNote: string;
+}
+
 @Component({
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [DatePipe, FormsModule, UiAdminShell, UiBadge, UiButton, UiButtonDirective, UiFormField, UiSpinner],
@@ -103,6 +127,9 @@ export class StoreOperationsPage implements OnInit {
     { id: 'incidents', label: 'Insiden' },
     { id: 'maintenance', label: 'Pemeliharaan aset' },
     { id: 'waste', label: 'Limbah & kemasan' },
+    { id: 'temperature', label: 'Suhu penyimpanan' },
+    { id: 'cleanliness', label: 'Kebersihan' },
+    { id: 'handovers', label: 'Kunci & aset akses' },
   ];
   protected readonly activeTab = signal<OperationsTab>('checklist');
   protected readonly warehouses = signal<InventoryWarehouse[]>([]);
@@ -113,6 +140,9 @@ export class StoreOperationsPage implements OnInit {
   protected readonly incidents = signal<StoreOperationsIncident[]>([]);
   protected readonly maintenance = signal<EquipmentMaintenanceRecord[]>([]);
   protected readonly wasteEntries = signal<StoreWasteEntry[]>([]);
+  protected readonly temperatureLogs = signal<StoreTemperatureLog[]>([]);
+  protected readonly cleanlinessLogs = signal<StoreCleanlinessLog[]>([]);
+  protected readonly assetHandovers = signal<StoreAssetHandover[]>([]);
   protected readonly checklist = signal<StoreOperationsChecklist | null>(null);
   protected readonly checklistMetrics = signal<StoreOperationsChecklistMetrics | null>(null);
   protected readonly checklistChecks = signal<StoreOperationsChecklistChecks>(emptyChecks());
@@ -163,6 +193,12 @@ export class StoreOperationsPage implements OnInit {
     occurredAt: today(),
     notes: '',
   });
+  protected readonly temperatureDraft = signal<TemperatureDraft>({
+    area: '', temperatureCelsius: null, minimumCelsius: 0, maximumCelsius: 5, notes: '',
+  });
+  protected readonly cleanlinessDraft = signal<CleanlinessDraft>({ area: '', condition: 'clean', notes: '' });
+  protected readonly assetHandoverDraft = signal<AssetHandoverDraft>({ assetType: 'key', assetLabel: '', handedTo: '', handoverNote: '' });
+  protected readonly assetReturnNotes = signal<Record<string, string>>({});
 
   ngOnInit(): void {
     this.loadReferences();
@@ -176,6 +212,14 @@ export class StoreOperationsPage implements OnInit {
     this.selectedWarehouseId.set(id);
     this.loadLists();
     this.loadChecklist();
+  }
+
+  protected updateTemperatureDraft(field: keyof TemperatureDraft, value: string | number | null): void {
+    this.temperatureDraft.update((current) => ({ ...current, [field]: value } as TemperatureDraft));
+  }
+
+  protected updateCleanlinessDraft(field: keyof CleanlinessDraft, value: string): void {
+    this.cleanlinessDraft.update((current) => ({ ...current, [field]: value } as CleanlinessDraft));
   }
 
   protected updateTaskDraft<K extends keyof TaskDraft>(key: K, value: TaskDraft[K]): void {
@@ -292,6 +336,86 @@ export class StoreOperationsPage implements OnInit {
         this.loadLists();
       },
       error: (error: unknown) => this.fail(error, 'Tugas cabang gagal dibuat.'),
+    });
+  }
+
+  protected saveTemperatureLog(): void {
+    const warehouseId = this.selectedWarehouseId();
+    const draft = this.temperatureDraft();
+    if (!warehouseId || !draft.area.trim() || draft.temperatureCelsius === null || draft.minimumCelsius >= draft.maximumCelsius) return;
+    this.saving.set(true);
+    this.clearMessages();
+    this.api.createTemperatureLog({
+      warehouseId,
+      area: draft.area.trim(),
+      temperatureCelsius: draft.temperatureCelsius,
+      minimumCelsius: draft.minimumCelsius,
+      maximumCelsius: draft.maximumCelsius,
+      notes: draft.notes.trim() || null,
+    }).subscribe({
+      next: (reading) => {
+        this.temperatureDraft.update((current) => ({ ...current, temperatureCelsius: null, notes: '' }));
+        this.saved(reading.withinRange ? 'Catatan suhu berhasil disimpan.' : 'Suhu di luar batas. Catatan disimpan untuk tindak lanjut.');
+        this.loadLists();
+      },
+      error: (error: unknown) => this.fail(error, 'Catatan suhu gagal disimpan.'),
+    });
+  }
+
+  protected saveCleanlinessLog(): void {
+    const warehouseId = this.selectedWarehouseId();
+    const draft = this.cleanlinessDraft();
+    if (!warehouseId || !draft.area.trim()) return;
+    this.saving.set(true);
+    this.clearMessages();
+    this.api.createCleanlinessLog({
+      warehouseId, area: draft.area.trim(), condition: draft.condition, notes: draft.notes.trim() || null,
+    }).subscribe({
+      next: () => {
+        this.cleanlinessDraft.set({ area: '', condition: 'clean', notes: '' });
+        this.saved('Pemeriksaan kebersihan berhasil dicatat.');
+        this.loadLists();
+      },
+      error: (error: unknown) => this.fail(error, 'Pemeriksaan kebersihan gagal dicatat.'),
+    });
+  }
+
+  protected updateAssetHandoverDraft<K extends keyof AssetHandoverDraft>(key: K, value: AssetHandoverDraft[K]): void {
+    this.assetHandoverDraft.update((draft) => ({ ...draft, [key]: value }));
+  }
+
+  protected setAssetReturnNote(id: string, value: string): void {
+    this.assetReturnNotes.update((notes) => ({ ...notes, [id]: value }));
+  }
+
+  protected createAssetHandover(): void {
+    const warehouseId = this.selectedWarehouseId();
+    const draft = this.assetHandoverDraft();
+    if (!warehouseId || !draft.assetLabel.trim() || !draft.handedTo) return;
+    this.saving.set(true);
+    this.clearMessages();
+    this.api.createAssetHandover({
+      warehouseId, assetType: draft.assetType, assetLabel: draft.assetLabel.trim(),
+      handedTo: draft.handedTo, handoverNote: draft.handoverNote.trim() || null,
+    }).subscribe({
+      next: () => {
+        this.assetHandoverDraft.set({ assetType: 'key', assetLabel: '', handedTo: '', handoverNote: '' });
+        this.saved('Serah-terima aset berhasil dicatat.');
+        this.loadLists();
+      },
+      error: (error: unknown) => this.fail(error, 'Serah-terima aset gagal dicatat.'),
+    });
+  }
+
+  protected returnAssetHandover(handover: StoreAssetHandover): void {
+    this.busyId.set(handover.id);
+    this.api.returnAssetHandover(handover.id, this.assetReturnNotes()[handover.id]?.trim() || null).subscribe({
+      next: () => {
+        this.assetReturnNotes.update((notes) => ({ ...notes, [handover.id]: '' }));
+        this.saved('Aset berhasil dicatat kembali.');
+        this.loadLists();
+      },
+      error: (error: unknown) => this.fail(error, 'Pengembalian aset gagal dicatat.'),
     });
   }
 
@@ -524,12 +648,18 @@ export class StoreOperationsPage implements OnInit {
       incidents: this.api.getIncidents(warehouseId),
       maintenance: this.api.getMaintenance(warehouseId),
       waste: this.api.getWaste(warehouseId),
+      temperatures: this.api.getTemperatureLogs(warehouseId),
+      cleanliness: this.api.getCleanlinessLogs(warehouseId),
+      assetHandovers: this.api.getAssetHandovers(warehouseId),
     }).subscribe({
-      next: ({ tasks, incidents, maintenance, waste }) => {
+      next: ({ tasks, incidents, maintenance, waste, temperatures, cleanliness, assetHandovers }) => {
         this.tasks.set(tasks.data);
         this.incidents.set(incidents.data);
         this.maintenance.set(maintenance.data);
         this.wasteEntries.set(waste.data);
+        this.temperatureLogs.set(temperatures.data);
+        this.cleanlinessLogs.set(cleanliness.data);
+        this.assetHandovers.set(assetHandovers.data);
         this.loading.set(false);
         this.busyId.set('');
       },

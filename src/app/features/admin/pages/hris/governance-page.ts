@@ -158,5 +158,18 @@ export class HrisGovernancePage implements OnInit {
   }
   protected label(key: string): string { return this.labels.get(key as never) || key; }
   protected json(value: unknown): string { return JSON.stringify(value ?? {}, null, 2); }
+  protected dateValue(row: Record<string, unknown>, field: string): string | number | Date | null {
+    const value = row[field];
+    return typeof value === 'string' || typeof value === 'number' || value instanceof Date ? value : null;
+  }
+  protected numberValue(row: Record<string, unknown>, field: string): number | null {
+    const value = row[field];
+    if (typeof value === 'number' && Number.isFinite(value)) return value;
+    if (typeof value === 'string' && value.trim() !== '') {
+      const parsed = Number(value);
+      return Number.isFinite(parsed) ? parsed : null;
+    }
+    return null;
+  }
   private fail(error: unknown): void { this.busy.set(false); this.error.set(error instanceof Error ? error.message : 'Permintaan gagal diproses.'); }
 }

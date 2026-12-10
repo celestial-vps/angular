@@ -15,7 +15,7 @@ import { FormsModule } from '@angular/forms';
 import { HttpErrorResponse } from '@angular/common/http';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Router } from '@angular/router';
-import { EMPTY, Subject, catchError, debounceTime, map, of, switchMap } from 'rxjs';
+import { EMPTY, Subject, catchError, debounceTime, firstValueFrom, map, of, switchMap } from 'rxjs';
 import { AuthService } from '../../../../core/auth/auth.service';
 import { AccountingApiService } from '../../../../core/data-access/accounting-api.service';
 import { InventoryApiService } from '../../../../core/data-access/inventory-api.service';
@@ -32,7 +32,7 @@ import { POS_REPOSITORY } from '../../application/pos-repository.token';
 import { UiControl } from '../../../../shared/ui/control/ui-control';
 import { User } from '../../../../shared/models/identity.models';
 import { PageResponse } from '../../../../shared/models/pagination.models';
-import { CheckoutRequest, Product, Sale } from '../../../../shared/models/pos.models';
+import { CheckoutRequest, Product, Sale, SplitBillCheckoutRequest } from '../../../../shared/models/pos.models';
 import { Customer } from '../../../admin/domain/models/customer.models';
 import { InventoryWarehouse, PosInventoryReservation } from '../../../admin/domain/models/inventory.models';
 import { UiAlert } from '../../../../shared/ui/alert/ui-alert';
@@ -44,6 +44,7 @@ import { apiErrorMessage } from '../../../../shared/utils/api-error-message';
 import { formatMoney } from '../../../../shared/utils/format-money';
 import {
   CashierShift,
+  PosShiftNote,
   PosBusinessPolicy,
   PosGiftCard,
   PosPriceRule,
@@ -63,6 +64,13 @@ interface CartAuditEntry {
   undone?: boolean;
   createdAt: string;
 }
+
+type SplitTenderMethod = 'cash' | 'qris' | 'edc';
+interface SplitTenderDraft { method: SplitTenderMethod; amount: number | null; }
+const defaultSplitTenders = (): SplitTenderDraft[] => [
+  { method: 'cash', amount: null },
+  { method: 'qris', amount: null },
+];
 
 @Component({
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -114,6 +122,7 @@ export class CashierPage implements OnInit {
   protected readonly selectedCustomerId = signal('');
   protected readonly warehouses = signal<InventoryWarehouse[]>([]);
   protected readonly reservations = signal<PosInventoryReservation[]>([]);
+  protected readonly reservationNotice = signal('');
   protected readonly selectedWarehouseId = signal('');
   protected readonly registers = signal<PosRegister[]>([]);
   protected readonly selectedRegisterId = signal('');
@@ -121,6 +130,9 @@ export class CashierPage implements OnInit {
   protected readonly favoriteProductIds = signal<string[]>([]);
   protected readonly favoriteCategoryIds = signal<string[]>([]);
   protected readonly cashierShift = signal<CashierShift | null>(null);
+  protected readonly shiftNotes = signal<PosShiftNote[]>([]);
+  protected readonly shiftNoteDraft = signal('');
+  protected readonly shiftNoteSaving = signal(false);
   protected readonly loyaltyPolicy = signal<PosBusinessPolicy | null>(null);
   protected readonly openingFloat = signal<number | null>(null);
   protected readonly cashDenominationValues = [100000, 50000, 20000, 10000, 5000, 2000, 1000, 500, 200, 100];
@@ -149,6 +161,13 @@ export class CashierPage implements OnInit {
   protected readonly deliveryAddress = signal('');
   protected readonly pickupLocation = signal('');
   protected readonly offlineQueue = signal<LocalOfflineCheckout[]>([]);
+  protected readonly transactionSearchQuery = signal('');
+  protected readonly transactionSearchResults = signal<Sale[]>([]);
+  protected readonly transactionSearchSelected = signal<Sale | null>(null);
+  protected readonly transactionSearchError = signal('');
+  protected readonly transactionSearchLoading = signal(false);
+  protected readonly receiptResendMessage = signal('');
+  protected readonly receiptResendLoading = signal(false);
   protected readonly parkedCarts = signal<ParkedCart[]>([]);
   protected readonly recoverableCashierDraft = signal<RecoverableCashierDraft | null>(null);
   protected readonly parkedCartName = signal('');
@@ -177,14 +196,24 @@ export class CashierPage implements OnInit {
   protected readonly highContrast = signal(false);
   protected readonly selectedCategory = signal('Semua');
   protected readonly paymentAmount = signal<number | null>(null);
-  protected readonly paymentMethod = signal<'cash' | 'bank_transfer' | 'card' | 'qris' | 'edc' | 'gift_card' | 'store_credit' | 'on_account'>('cash');
+  protected readonly paymentMethod = signal<'cash' | 'bank_transfer' | 'card' | 'qris' | 'edc' | 'gift_card' | 'store_credit' | 'on_account' | 'mixed'>('cash');
+  protected readonly splitTenders = signal<SplitTenderDraft[]>(defaultSplitTenders());
+  protected readonly splitTenderTotal = computed(() => Math.round(
+    this.splitTenders().reduce((sum, tender) => sum + (tender.amount ?? 0), 0) * 100,
+  ) / 100);
+  protected readonly splitNeedsConfirmation = computed(() =>
+    this.splitTenders().some((tender) => tender.method === 'qris' || tender.method === 'edc'),
+  );
   protected readonly paymentConfirmed = signal(false);
+  protected readonly splitBillEnabled = signal(false);
+  protected readonly splitBillAssignment = signal<Record<string, 1 | 2>>({});
   protected readonly giftCardCode = signal('');
   protected readonly giftCard = signal<PosGiftCard | null>(null);
   protected readonly giftCardLoading = signal(false);
   protected readonly storeCreditAmount = signal<number | null>(null);
   protected readonly discountAmount = signal<number | null>(null);
   protected readonly taxRate = signal(0);
+  protected readonly tipAmount = signal<number | null>(null);
   protected readonly taxRateLoaded = signal(false);
   protected readonly loyaltyPolicyLoaded = signal(false);
   protected readonly loadingProducts = signal(false);
@@ -193,6 +222,7 @@ export class CashierPage implements OnInit {
   protected readonly submitting = signal(false);
   protected readonly errorMessage = signal('');
   protected readonly successSale = signal<Sale | null>(null);
+  protected readonly splitBillReceipts = signal<Sale[]>([]);
   protected readonly voidReasonDraft = signal('');
   protected readonly voidRequestSaving = signal(false);
   protected readonly voidRequestSubmitted = signal(false);
@@ -373,7 +403,15 @@ export class CashierPage implements OnInit {
     const rateBasisPoints = Math.round(this.taxRate() * 100);
     return Math.round(taxableCents * rateBasisPoints / 10000) / 100;
   });
-  protected readonly totalWithTax = computed(() => this.total() + this.taxAmount());
+  protected readonly totalWithTax = computed(() => this.total() + this.taxAmount() + Math.max(0, this.tipAmount() ?? 0));
+  protected readonly splitBillTotals = computed(() => [1, 2].map((bill) => {
+    const subtotal = this.cart().reduce((sum, line) => sum +
+      ((this.splitBillAssignment()[line.product.id] ?? 1) === bill
+        ? this.unitPrice(line.product) * line.quantity : 0), 0);
+    const taxableCents = Math.round(subtotal * 100);
+    const rateBasisPoints = Math.round(this.taxRate() * 100);
+    return (taxableCents + Math.round(taxableCents * rateBasisPoints / 10000)) / 100;
+  }));
   protected readonly giftCardAmount = computed(() => Math.min(
     Number(this.giftCard()?.balance ?? 0),
     this.totalWithTax(),
@@ -450,6 +488,7 @@ export class CashierPage implements OnInit {
       warehouseId: this.selectedWarehouseId(),
       customerId: this.selectedCustomerId(),
       discountAmount: this.discountAmount(),
+      tipAmount: this.tipAmount(),
       couponCode: this.couponCode(),
       loyaltyPoints: this.loyaltyPointsToRedeem(),
       channel: this.salesChannel(),
@@ -641,6 +680,7 @@ export class CashierPage implements OnInit {
     this.dailyReport.set(null);
     this.successSale.set(null);
     this.cashierShift.set(null);
+    this.shiftNotes.set([]);
   }
 
   protected openCashierShift(): void {
@@ -656,6 +696,7 @@ export class CashierPage implements OnInit {
     }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (shift) => {
         this.cashierShift.set(shift);
+        this.loadShiftNotes(shift.id);
         this.openingFloat.set(null);
         this.offlineMessage.set('Shift kasir berhasil dibuka.');
       },
@@ -691,6 +732,7 @@ export class CashierPage implements OnInit {
         next: (closed) => {
           this.shiftReconciliation.set(closed);
           this.cashierShift.set(null);
+          this.shiftNotes.set([]);
           this.cashDenominations.set({});
           this.offlineMessage.set(`Rekonsiliasi selesai. Selisih kas: ${this.formatMoney(closed.cashDifference ?? 0)}.`);
         },
@@ -702,6 +744,24 @@ export class CashierPage implements OnInit {
     const count = value === null || value === '' ? 0 : Number(value);
     if (!Number.isInteger(count) || count < 0) return;
     this.cashDenominations.update((denominations) => ({ ...denominations, [denomination]: count }));
+  }
+
+  protected createShiftNote(): void {
+    const shift = this.cashierShift();
+    const note = this.shiftNoteDraft().trim();
+    if (!shift || !note) return;
+    this.shiftNoteSaving.set(true);
+    this.posOperationsApi.createShiftNote(shift.id, note).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: () => {
+        this.shiftNoteDraft.set('');
+        this.shiftNoteSaving.set(false);
+        this.loadShiftNotes(shift.id);
+      },
+      error: (error: unknown) => {
+        this.shiftNoteSaving.set(false);
+        this.handleError(error, 'Catatan shift gagal disimpan.');
+      },
+    });
   }
 
   protected syncQueuedSale(entry: LocalOfflineCheckout): void {
@@ -729,6 +789,7 @@ export class CashierPage implements OnInit {
     this.selectedWarehouseId.set(entry.sale.warehouseId ?? '');
     this.selectedCustomerId.set(entry.sale.customerId ?? '');
     this.discountAmount.set(0);
+    this.tipAmount.set(null);
     this.couponCode.set('');
     this.loyaltyPointsToRedeem.set(0);
     this.paymentAmount.set(null);
@@ -746,8 +807,18 @@ export class CashierPage implements OnInit {
 
   private loadCurrentShift(): void {
     this.posOperationsApi.getCurrentShift().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: (shift) => this.cashierShift.set(shift),
+      next: (shift) => {
+        this.cashierShift.set(shift);
+        if (shift) this.loadShiftNotes(shift.id);
+      },
       error: (error: unknown) => this.handleError(error, 'Shift kasir gagal dimuat.'),
+    });
+  }
+
+  private loadShiftNotes(shiftId: string): void {
+    this.posOperationsApi.getShiftNotes(shiftId).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (notes) => this.shiftNotes.set(notes),
+      error: (error: unknown) => this.handleError(error, 'Catatan shift gagal dimuat.'),
     });
   }
 
@@ -894,8 +965,17 @@ export class CashierPage implements OnInit {
       ...(this.cashierShift() ? { cashierShiftId: this.cashierShift()!.id } : {}),
       discount: { type: 'amount', value: String(this.discountAmount() ?? 0) },
       taxRate: String(this.taxRate()),
-      amountPaid: ['gift_card', 'store_credit', 'on_account'].includes(this.paymentMethod()) ? '0' : String(this.paymentAmount() ?? 0),
+      tipAmount: String(Math.max(0, this.tipAmount() ?? 0)),
+      amountPaid: this.paymentMethod() === 'mixed'
+        ? String(this.splitTenderTotal())
+        : ['gift_card', 'store_credit', 'on_account'].includes(this.paymentMethod()) ? '0' : String(this.paymentAmount() ?? 0),
       paymentMethod: this.paymentMethod(),
+      ...(this.paymentMethod() === 'mixed' ? {
+        paymentTenders: this.splitTenders().map((tender) => ({
+          method: tender.method,
+          amount: String(tender.amount ?? 0),
+        })),
+      } : {}),
       ...(this.giftCardCode().trim() ? { giftCardCode: this.giftCardCode().trim().toUpperCase() } : {}),
       ...(this.storeCreditTender() > 0 ? { storeCreditAmount: String(this.storeCreditTender()) } : {}),
       ...(this.selectedCustomerId() ? { customerId: this.selectedCustomerId() } : {}),
@@ -919,6 +999,39 @@ export class CashierPage implements OnInit {
               recipientName: this.recipientName().trim(),
               address: this.deliveryAddress().trim(),
             },
+    };
+  }
+
+  protected setSplitBillEnabled(enabled: boolean): void {
+    this.splitBillEnabled.set(enabled);
+    if (enabled) {
+      this.tipAmount.set(null);
+      this.paymentMethod.set('cash');
+      this.paymentAmount.set(null);
+      this.giftCardCode.set('');
+      this.giftCard.set(null);
+      this.storeCreditAmount.set(null);
+      this.splitBillAssignment.set(Object.fromEntries(this.cart().map((line) => [line.product.id, 1])));
+    }
+  }
+
+  protected assignSplitBill(productId: string, bill: number): void {
+    this.splitBillAssignment.update((current) => ({ ...current, [productId]: bill === 2 ? 2 : 1 }));
+  }
+
+  private buildSplitBillRequest(): SplitBillCheckoutRequest {
+    const checkout = this.buildCheckoutRequest();
+    return {
+      warehouseId: this.selectedWarehouseId(),
+      ...(this.cashierShift() ? { cashierShiftId: this.cashierShift()!.id } : {}),
+      taxRate: String(this.taxRate()),
+      bills: ([1, 2] as const).map((bill, index) => ({
+        label: `Tagihan ${index + 1}`,
+        ...(this.selectedCustomerId() ? { customerId: this.selectedCustomerId() } : {}),
+        items: checkout.items.filter((item) => (this.splitBillAssignment()[item.productId] ?? 1) === bill),
+        paymentMethod: 'cash' as const,
+        amountPaid: this.splitBillTotals()[index].toFixed(2),
+      })),
     };
   }
 
@@ -1292,12 +1405,29 @@ export class CashierPage implements OnInit {
     );
   }
 
-  protected setReservation(productId: string, reservationId: string): void {
+  protected setReservation(productId: string, reservationId: string, serialNumbers?: string[]): void {
+    const selected = this.reservations().find((reservation) => reservation.id === reservationId);
+    const reservedSerialNumbers = selected?.serialNumbers ?? serialNumbers;
     this.cart.update((lines) => lines.map((line) =>
       line.product.id === productId
-        ? { ...line, reservationId: reservationId || undefined }
+        ? {
+            ...line,
+            reservationId: reservationId || undefined,
+            ...(reservedSerialNumbers ? {
+              serialNumbers: [...reservedSerialNumbers],
+              serialInput: reservedSerialNumbers.join(', '),
+            } : {}),
+          }
         : line,
     ));
+  }
+
+  protected matchingBackorders(productId: string, quantity: number): PosInventoryReservation[] {
+    return this.reservations().filter((reservation) =>
+      reservation.productId === productId &&
+      Number(reservation.quantity) === quantity &&
+      reservation.status === 'backordered',
+    );
   }
 
   protected setItemNote(productId: string, note: string): void {
@@ -1308,6 +1438,7 @@ export class CashierPage implements OnInit {
 
   protected createReservationForLine(line: CartLine): void {
     this.errorMessage.set('');
+    this.reservationNotice.set('');
     this.inventoryApi.createPosReservation({
       productId: line.product.id,
       quantity: line.quantity,
@@ -1315,7 +1446,13 @@ export class CashierPage implements OnInit {
       ...(line.product.trackingMode === 'serial_number' ? { serialNumbers: line.serialNumbers } : {}),
     }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (reservation) => {
-        this.setReservation(line.product.id, reservation.id);
+        if (reservation.status === 'reserved') {
+          this.setReservation(line.product.id, reservation.id, reservation.serialNumbers);
+          this.reservationNotice.set('Stok berhasil dicadangkan untuk checkout ini.');
+        } else {
+          this.setReservation(line.product.id, '');
+          this.reservationNotice.set('Backorder dibuat. Stok akan dicadangkan otomatis saat tersedia; muat ulang status sebelum checkout.');
+        }
         this.loadReservations(this.selectedWarehouseId());
       },
       error: (error: unknown) => this.handleError(error, 'Reservasi stok gagal dibuat.'),
@@ -1335,6 +1472,10 @@ export class CashierPage implements OnInit {
       });
   }
 
+  protected refreshReservationStatus(): void {
+    this.loadReservations(this.selectedWarehouseId());
+  }
+
   protected async checkout(): Promise<void> {
     if (this.trainingMode()) {
       if (!this.cart().length) {
@@ -1347,9 +1488,27 @@ export class CashierPage implements OnInit {
       );
       return;
     }
-    const paidAmount = ['gift_card', 'store_credit', 'on_account'].includes(this.paymentMethod()) ? 0 : (this.paymentAmount() ?? 0);
+    const paidAmount = this.paymentMethod() === 'mixed'
+      ? this.splitTenderTotal()
+      : ['gift_card', 'store_credit', 'on_account'].includes(this.paymentMethod()) ? 0 : (this.paymentAmount() ?? 0);
     if (!this.taxRateLoaded()) {
       this.errorMessage.set('Pengaturan pajak belum dimuat. Coba muat ulang halaman.');
+      return;
+    }
+    if (this.splitBillEnabled() && (!this.isOnline() || this.salesChannel() !== 'in_store')) {
+      this.errorMessage.set('Split bill hanya tersedia saat online untuk transaksi di toko.');
+      return;
+    }
+    if (this.splitBillEnabled() && (this.discount() > 0 || this.couponCode().trim() || this.loyaltyPointsToRedeem() > 0 || this.giftCardCode().trim() || this.storeCreditTender() > 0)) {
+      this.errorMessage.set('Hapus diskon, promosi, kupon, poin, gift card, dan store credit sebelum memisahkan tagihan.');
+      return;
+    }
+    if (this.splitBillEnabled() && (this.giftReceipt() || this.businessInvoiceEnabled())) {
+      this.errorMessage.set('Matikan struk hadiah dan faktur bisnis untuk split bill.');
+      return;
+    }
+    if (this.splitBillEnabled() && this.splitBillTotals().some((amount) => amount <= 0)) {
+      this.errorMessage.set('Tempatkan barang ke kedua tagihan sebelum checkout.');
       return;
     }
     if (this.loyaltyPointsToRedeem() > 0 && !this.loyaltyPolicyLoaded()) {
@@ -1411,7 +1570,7 @@ export class CashierPage implements OnInit {
       this.errorMessage.set('Pilih pelanggan dengan plafon kredit aktif untuk pembayaran tempo.');
       return;
     }
-    if (this.paymentMethod() !== 'on_account' && paidAmount < this.remainingPayment()) {
+    if (!this.splitBillEnabled() && this.paymentMethod() !== 'on_account' && paidAmount < this.remainingPayment()) {
       this.errorMessage.set('Jumlah pembayaran setelah gift card masih kurang.');
       return;
     }
@@ -1420,8 +1579,17 @@ export class CashierPage implements OnInit {
       this.errorMessage.set('Untuk QRIS atau EDC, jumlah yang dibayar harus sama persis dengan total transaksi.');
       return;
     }
+    if (this.paymentMethod() === 'mixed' &&
+        Math.round(paidAmount * 100) !== Math.round(this.totalWithTax() * 100)) {
+      this.errorMessage.set('Jumlah seluruh metode pembayaran harus sama persis dengan total transaksi.');
+      return;
+    }
     if (['qris', 'edc'].includes(this.paymentMethod()) && !this.paymentConfirmed()) {
       this.errorMessage.set('Konfirmasikan bahwa pembayaran QRIS atau EDC sudah berhasil sebelum melanjutkan.');
+      return;
+    }
+    if (this.paymentMethod() === 'mixed' && this.splitNeedsConfirmation() && !this.paymentConfirmed()) {
+      this.errorMessage.set('Verifikasi pembayaran QRIS atau EDC dalam rincian pembayaran campuran.');
       return;
     }
     if (this.auth.user()?.role === 'salesman' && !this.selectedCustomerId()) {
@@ -1436,7 +1604,9 @@ export class CashierPage implements OnInit {
       return;
     }
 
-    if (!window.confirm(`Konfirmasi checkout ${this.itemCount()} item dengan total ${formatMoney(this.totalWithTax())}?`)) return;
+    if (!window.confirm(this.splitBillEnabled()
+      ? `Konfirmasi split bill ${formatMoney(this.splitBillTotals()[0])} dan ${formatMoney(this.splitBillTotals()[1])}?`
+      : `Konfirmasi checkout ${this.itemCount()} item dengan total ${formatMoney(this.totalWithTax())}?`)) return;
     this.errorMessage.set('');
     this.submitting.set(true);
     const request = this.buildCheckoutRequest();
@@ -1446,10 +1616,16 @@ export class CashierPage implements OnInit {
       this.submitting.set(false);
       return;
     }
-    this.api
-      .checkout(request, idempotencyKey)
+    const checkoutRequest = this.splitBillEnabled()
+      ? this.api.checkoutSplitBill(this.buildSplitBillRequest(), idempotencyKey).pipe(map((result) => {
+          this.splitBillReceipts.set(result.sales);
+          return result.sales[0];
+        }))
+      : this.api.checkout(request, idempotencyKey);
+    checkoutRequest
       .subscribe({
         next: (sale) => {
+          if (!this.splitBillEnabled()) this.splitBillReceipts.set([]);
           const userId = this.auth.user()?.id;
           if (userId) void this.removeCashierDraft(String(userId));
           this.successSale.set({
@@ -1466,9 +1642,12 @@ export class CashierPage implements OnInit {
           this.paymentMethod.set('cash');
           this.storeCreditAmount.set(null);
           this.paymentConfirmed.set(false);
+          this.splitBillEnabled.set(false);
+          this.splitBillAssignment.set({});
           this.giftCardCode.set('');
           this.giftCard.set(null);
           this.discountAmount.set(null);
+          this.tipAmount.set(null);
           this.couponCode.set('');
           this.loyaltyPointsToRedeem.set(0);
           this.fulfillmentType.set('counter');
@@ -1485,6 +1664,11 @@ export class CashierPage implements OnInit {
         },
         error: (error: unknown) => {
           const response = error instanceof HttpErrorResponse ? error : null;
+          if (this.splitBillEnabled()) {
+            this.handleError(error, 'Split bill gagal dibuat. Tidak ada tagihan yang disimpan.');
+            this.submitting.set(false);
+            return;
+          }
           if (response?.status === 0 || !this.isOnline()) {
             const userId = this.auth.user()?.id;
             if (!userId) {
@@ -1511,6 +1695,44 @@ export class CashierPage implements OnInit {
       });
   }
 
+  protected searchTransactions(): void {
+    const query = this.transactionSearchQuery().trim();
+    if (query.length < 3) {
+      this.transactionSearchError.set('Masukkan minimal 3 karakter untuk mencari transaksi.');
+      this.transactionSearchResults.set([]);
+      return;
+    }
+    this.transactionSearchLoading.set(true);
+    this.transactionSearchError.set('');
+    this.transactionSearchSelected.set(null);
+    this.posOperationsApi.searchSales(query).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (results) => {
+        this.transactionSearchResults.set(results);
+        this.transactionSearchLoading.set(false);
+      },
+      error: (error: unknown) => {
+        this.transactionSearchError.set(apiErrorMessage(error, 'Pencarian transaksi gagal.'));
+        this.transactionSearchResults.set([]);
+        this.transactionSearchLoading.set(false);
+      },
+    });
+  }
+
+  protected resendTransactionReceipt(sale: Sale): void {
+    this.receiptResendLoading.set(true);
+    this.receiptResendMessage.set('');
+    this.posOperationsApi.resendSaleReceipt(sale.id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: () => {
+        this.receiptResendMessage.set('Struk digital masuk antrean pengiriman email.');
+        this.receiptResendLoading.set(false);
+      },
+      error: (error: unknown) => {
+        this.receiptResendMessage.set(apiErrorMessage(error, 'Struk tidak dapat dikirim ulang.'));
+        this.receiptResendLoading.set(false);
+      },
+    });
+  }
+
   protected async parkCurrentCart(): Promise<void> {
     const userId = this.auth.user()?.id;
     if (!userId || !this.cart().length || this.parkingCart()) return;
@@ -1529,6 +1751,7 @@ export class CashierPage implements OnInit {
       warehouseId: this.selectedWarehouseId(),
       customerId: this.selectedCustomerId(),
       discountAmount: this.discountAmount(),
+      tipAmount: this.tipAmount(),
       couponCode: this.couponCode(),
       loyaltyPoints: this.loyaltyPointsToRedeem(),
       channel: this.salesChannel(),
@@ -1540,10 +1763,21 @@ export class CashierPage implements OnInit {
     };
     try {
       await this.offlineStore.saveParkedCart(parkedCart);
+      if (this.isOnline()) {
+        try {
+          await firstValueFrom(this.posOperationsApi.saveCashierDraft(parkedCart));
+        } catch {
+          this.offlineMessage.set(`Keranjang "${name}" tersimpan di perangkat ini. Sinkronisasi server gagal, coba lagi saat koneksi stabil.`);
+        }
+      }
       await this.loadParkedCarts(String(userId));
       this.clearCurrentCart(false);
       this.parkedCartName.set('');
-      this.offlineMessage.set(`Keranjang "${name}" disimpan di perangkat ini.`);
+      if (!this.offlineMessage().includes('Sinkronisasi server gagal')) {
+        this.offlineMessage.set(this.isOnline()
+          ? `Keranjang "${name}" tersimpan dan dapat dipulihkan dari perangkat lain.`
+          : `Keranjang "${name}" disimpan di perangkat ini.`);
+      }
       this.refreshPriceQuote();
     } catch (error) {
       this.handleError(error, 'Keranjang tidak dapat disimpan di perangkat ini.');
@@ -1566,6 +1800,7 @@ export class CashierPage implements OnInit {
     this.selectedWarehouseId.set(parkedCart.warehouseId);
     this.selectedCustomerId.set(parkedCart.customerId);
     this.discountAmount.set(parkedCart.discountAmount);
+    this.tipAmount.set(parkedCart.tipAmount ?? null);
     this.couponCode.set(parkedCart.couponCode);
     this.loyaltyPointsToRedeem.set(parkedCart.loyaltyPoints);
     this.salesChannel.set(parkedCart.channel);
@@ -1582,6 +1817,9 @@ export class CashierPage implements OnInit {
     this.refreshPriceQuote();
     try {
       await this.offlineStore.deleteParkedCart(parkedCart.id);
+      if (this.isOnline()) {
+        await firstValueFrom(this.posOperationsApi.deleteCashierDraft(parkedCart.id));
+      }
       const userId = this.auth.user()?.id;
       if (userId) await this.loadParkedCarts(String(userId));
       this.errorMessage.set('');
@@ -1613,6 +1851,7 @@ export class CashierPage implements OnInit {
     );
     this.selectedCustomerId.set(draft.customerId);
     this.discountAmount.set(draft.discountAmount);
+    this.tipAmount.set(draft.tipAmount ?? null);
     this.couponCode.set(draft.couponCode);
     this.loyaltyPointsToRedeem.set(draft.loyaltyPoints);
     this.salesChannel.set(draft.channel);
@@ -1647,6 +1886,9 @@ export class CashierPage implements OnInit {
   protected async deleteParkedCart(parkedCart: ParkedCart): Promise<void> {
     try {
       await this.offlineStore.deleteParkedCart(parkedCart.id);
+      if (this.isOnline()) {
+        await firstValueFrom(this.posOperationsApi.deleteCashierDraft(parkedCart.id));
+      }
       const userId = this.auth.user()?.id;
       if (userId) await this.loadParkedCarts(String(userId));
     } catch (error) {
@@ -1656,7 +1898,18 @@ export class CashierPage implements OnInit {
 
   private async loadParkedCarts(userId: string): Promise<void> {
     try {
-      this.parkedCarts.set(await this.offlineStore.listParkedCarts(userId));
+      const local = await this.offlineStore.listParkedCarts(userId);
+      if (!this.isOnline()) {
+        this.parkedCarts.set(local);
+        return;
+      }
+      try {
+        const remote = await firstValueFrom(this.posOperationsApi.listCashierDrafts(userId));
+        const carts = new Map([...local, ...remote].map((cart) => [cart.id, cart]));
+        this.parkedCarts.set([...carts.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt)));
+      } catch {
+        this.parkedCarts.set(local);
+      }
     } catch (error) {
       this.handleError(error, 'Daftar keranjang parkir tidak dapat dimuat.');
     }
@@ -1693,6 +1946,7 @@ export class CashierPage implements OnInit {
     this.cart.set([]);
     this.selectedCustomerId.set('');
     this.discountAmount.set(null);
+    this.tipAmount.set(null);
     this.couponCode.set('');
     this.loyaltyPointsToRedeem.set(0);
     this.salesChannel.set('in_store');
@@ -1729,15 +1983,40 @@ export class CashierPage implements OnInit {
       });
   }
 
-  protected setPaymentMethod(method: 'cash' | 'bank_transfer' | 'card' | 'qris' | 'edc' | 'gift_card' | 'store_credit' | 'on_account'): void {
+  protected setPaymentMethod(method: 'cash' | 'bank_transfer' | 'card' | 'qris' | 'edc' | 'gift_card' | 'store_credit' | 'on_account' | 'mixed'): void {
     this.paymentMethod.set(method);
     this.paymentAmount.set(null);
     this.storeCreditAmount.set(null);
     this.paymentConfirmed.set(false);
-    if (method === 'on_account' || method === 'store_credit') {
+    if (method === 'mixed') this.splitTenders.set(defaultSplitTenders());
+    if (method === 'on_account' || method === 'store_credit' || method === 'mixed') {
       this.giftCardCode.set('');
       this.giftCard.set(null);
     }
+  }
+
+  protected setSplitTenderAmount(index: number, amount: number | null): void {
+    this.splitTenders.update((tenders) => tenders.map((tender, current) =>
+      current === index ? { ...tender, amount } : tender));
+  }
+
+  protected setSplitTenderMethod(index: number, method: SplitTenderMethod): void {
+    this.splitTenders.update((tenders) => tenders.map((tender, current) =>
+      current === index ? { ...tender, method } : tender));
+    this.paymentConfirmed.set(false);
+  }
+
+  protected addSplitTender(): void {
+    if (this.splitTenders().length >= 3) return;
+    const available: SplitTenderMethod[] = ['cash', 'qris', 'edc'];
+    const method = available.find((candidate) => !this.splitTenders().some((tender) => tender.method === candidate));
+    if (method) this.splitTenders.update((tenders) => [...tenders, { method, amount: null }]);
+  }
+
+  protected removeSplitTender(index: number): void {
+    if (this.splitTenders().length <= 2) return;
+    this.splitTenders.update((tenders) => tenders.filter((_tender, current) => current !== index));
+    this.paymentConfirmed.set(false);
   }
 
   protected setGiftCardCode(code: string): void {

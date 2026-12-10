@@ -6,6 +6,25 @@
   font-size: 11px;
 }
 
+.split-tender-fieldset {
+  display: grid;
+  gap: 9px;
+  border: 1px solid #e3e3eb;
+  border-radius: 8px;
+  padding: 12px;
+}
+
+.split-tender-row {
+  display: grid;
+  grid-template-columns: minmax(100px, 0.8fr) minmax(120px, 1fr) auto;
+  gap: 8px;
+}
+
+.split-tender-row select,
+.split-tender-row input {
+  min-width: 0;
+}
+
 .serial-selection textarea {
   width: 100%;
   min-height: 48px;

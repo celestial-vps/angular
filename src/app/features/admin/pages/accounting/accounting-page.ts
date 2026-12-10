@@ -3,7 +3,7 @@ import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, OnIni
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
-import { forkJoin, Observable } from 'rxjs';
+import { forkJoin, map, Observable } from 'rxjs';
 import { AuthService } from '../../../../core/auth/auth.service';
 import { ACCOUNTING_REPOSITORY } from '../../application/accounting-repository.token';
 import {
@@ -16,6 +16,7 @@ import {
   AccountingBankStatementLine,
   AccountingDashboard,
   AccountingJournal,
+  AccountingJournalDraft,
   AccountingJournalRequest,
   AccountingOpenItem,
   AccountingOpenItemKind,
@@ -155,6 +156,7 @@ export class AccountingPage implements OnInit {
   protected readonly accounts = signal<AccountingAccount[]>([]);
   protected readonly accountNameDrafts = signal<Record<string, string>>({});
   protected readonly journals = signal<AccountingJournal[]>([]);
+  protected readonly unpostedJournalDrafts = signal<AccountingJournalDraft[]>([]);
   protected readonly report = signal<AccountingReport | null>(null);
   protected readonly settings = signal<AccountingSettings | null>(null);
   protected readonly fxRates = signal<AccountingFxRate[]>([]);
@@ -348,11 +350,13 @@ export class AccountingPage implements OnInit {
       forkJoin({
         accounts: this.accounting.getAccounts(),
         journals: this.accounting.getJournals(this.fromDate(), this.toDate()),
+        journalDrafts: this.accounting.getUnpostedJournalDrafts(),
         settings: this.accounting.getSettings(),
       }).subscribe({
         next: (result) => {
           this.accounts.set(result.accounts);
           this.journals.set(result.journals);
+          this.unpostedJournalDrafts.set(result.journalDrafts);
           this.settings.set(result.settings);
           this.journalCurrencyCode.set(result.settings.functionalCurrency);
           this.loading.set(false);
@@ -646,7 +650,7 @@ export class AccountingPage implements OnInit {
     this.journalLines.update((lines) => lines.filter((_line, current) => current !== index));
   }
 
-  protected createJournal(): void {
+  protected createJournal(asDraft = false): void {
     if (!this.journalBalanced()) {
       this.errorMessage.set('Jurnal harus memiliki minimal dua baris dengan total debit dan kredit yang seimbang.');
       return;
@@ -678,15 +682,30 @@ export class AccountingPage implements OnInit {
     }
     this.saving.set(true);
     this.errorMessage.set('');
-    this.accounting.createJournal(input).subscribe({
+    const saveRequest = asDraft
+      ? this.accounting.createJournalDraft(input).pipe(map(() => undefined))
+      : this.accounting.createJournal(input).pipe(map(() => undefined));
+    saveRequest.subscribe({
       next: () => {
-        this.successMessage.set('Jurnal umum berhasil diposting.');
+        this.successMessage.set(asDraft ? 'Draft jurnal berhasil disimpan.' : 'Jurnal umum berhasil diposting.');
         this.journalDescription.set('');
         this.journalLines.set([emptyLine(), emptyLine()]);
         this.saving.set(false);
         this.loadSection();
       },
       error: (error: unknown) => this.fail(error, 'Jurnal gagal disimpan.'),
+    });
+  }
+
+  protected postJournalDraft(id: string): void {
+    this.saving.set(true);
+    this.accounting.postJournalDraft(id).subscribe({
+      next: () => {
+        this.saving.set(false);
+        this.successMessage.set('Draft jurnal berhasil diposting.');
+        this.loadSection();
+      },
+      error: (error: unknown) => this.fail(error, 'Draft jurnal gagal diposting.'),
     });
   }
 

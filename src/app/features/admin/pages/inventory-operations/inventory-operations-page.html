@@ -85,6 +85,12 @@
         </form>
 
         @if (purchaseOrders().length) {
+          @if (lateDeliveryCount() > 0) {
+            <section class="workflow-overdue-alert" role="status">
+              <strong>{{ lateDeliveryCount() }} PO terlambat dikirim</strong>
+              <p>Periksa tanggal tiba yang dijanjikan supplier dan hubungi vendor bila pengiriman belum dikonfirmasi.</p>
+            </section>
+          }
           <div class="workflow-table-scroll">
             <table class="admin-table">
               <thead><tr><th>TANGGAL</th><th>VENDOR</th><th>GUDANG</th><th>BARANG</th><th>STATUS</th><th>AKSI</th></tr></thead>
@@ -100,6 +106,11 @@
                           @if (response.expectedArrivalDate) { · Tiba {{ response.expectedArrivalDate | date: 'mediumDate' }} }
                           @if (response.asnNumber) { · ASN {{ response.asnNumber }} }
                         </small>
+                      }
+                      @for (receipt of order.receipts || []; track receipt.id) {
+                        @for (evidenceUrl of receipt.evidenceUrls; track evidenceUrl) {
+                          <a [href]="evidenceUrl" target="_blank" rel="noopener noreferrer">Bukti penerimaan</a>
+                        }
                       }
                     </td>
                     <td>{{ order.warehouse?.name }}</td>
@@ -149,9 +160,20 @@
                         </div>
                       }
                     </td>
-                    <td>{{ order.status }}</td>
+                    <td>
+                      {{ order.status }}
+                      @if (lateDeliveryDays(order) > 0) {
+                        <small class="workflow-late-warning">Terlambat {{ lateDeliveryDays(order) }} hari</small>
+                      }
+                    </td>
                     <td class="workflow-actions">
                       @if (order.status === 'ordered' || order.status === 'partially_received') {
+                        <label class="landed-cost-field">
+                          <span>Tautan bukti foto/dokumen (HTTPS, satu per baris; maks. 10)</span>
+                          <textarea rows="2" maxlength="10000" [attr.aria-label]="'Tautan bukti penerimaan PO ' + order.id"
+                            [ngModel]="receiptEvidenceUrls()[order.id] || ''" [name]="'receipt-evidence-' + order.id"
+                            (ngModelChange)="setReceiptEvidenceUrls(order.id, $event)"></textarea>
+                        </label>
                         <label class="landed-cost-field">
                           <span>Jatuh tempo tagihan</span>
                           <input
@@ -549,6 +571,9 @@
           <app-form-field label="Catatan" forId="transferNotes">
             <input id="transferNotes" name="transferNotes" maxlength="500" [ngModel]="transferDraft().notes" (ngModelChange)="updateTransfer('notes', $event)" />
           </app-form-field>
+          <app-form-field label="Jadwalkan dispatch (opsional)" forId="transferSchedule">
+            <input id="transferSchedule" name="transferSchedule" type="datetime-local" [ngModel]="transferDraft().scheduledDispatchAt" (ngModelChange)="updateTransfer('scheduledDispatchAt', $event)" />
+          </app-form-field>
           <app-button buttonClass="admin-primary-button" type="submit" [disabled]="saving()">Ajukan persetujuan</app-button>
         </form>
         @if (transferOrders().length) {
@@ -560,7 +585,7 @@
                   <tr>
                     <td>@for (line of order.items; track line.id) { {{ line.product?.name || line.rawMaterial?.name }} × {{ line.quantity }}<br /> }</td>
                     <td>{{ order.sourceLocation?.code }} → {{ order.destinationLocation?.code }}</td>
-                    <td>{{ order.status }}</td>
+                    <td>{{ order.status }} @if (order.scheduledDispatchAt) {<br /><small>Dispatch: {{ order.scheduledDispatchAt | date:'short' }}</small>}</td>
                     <td>
                       @if (order.status === 'pending_approval') {
                         <input
@@ -578,7 +603,7 @@
                         <app-button buttonClass="admin-primary-button" [disabled]="saving()" (click)="decideTransfer(order, 'approved')">Setujui</app-button>
                         <app-button buttonClass="admin-secondary-button" [disabled]="saving()" (click)="decideTransfer(order, 'rejected')">Tolak</app-button>
                       }
-                      @if (order.status === 'approved') { <app-button buttonClass="admin-primary-button" [disabled]="saving()" (click)="dispatchTransfer(order)">Dispatch</app-button> }
+                      @if (order.status === 'approved') { <app-button buttonClass="admin-primary-button" [disabled]="saving() || isTransferScheduled(order)" (click)="dispatchTransfer(order)">Dispatch</app-button> }
                       @if (order.status === 'dispatched') { <app-button buttonClass="admin-primary-button" [disabled]="saving()" (click)="receiveTransfer(order)">Terima</app-button> }
                     </td>
                   </tr>
@@ -664,6 +689,14 @@
                           }
                         }
                       }
+                      @if (order.pickingGuide?.length) {
+                        <div class="fulfillment-picking-guide" aria-label="Panduan urutan lokasi picking">
+                          <strong>Urutan picking berdasarkan kode lokasi</strong>
+                          @for (pick of order.pickingGuide; track pick.productId + pick.locationCode) {
+                            <small>Stop {{ pick.stopNumber }} · {{ pick.locationCode }} · {{ pick.locationName }}: {{ pick.productName }} × {{ pick.quantity }}</small>
+                          }
+                        </div>
+                      }
                     </td>
                     <td>{{ order.fulfillmentType }}</td>
                     <td>{{ order.recipientName || order.sale?.customer?.name || '—' }}</td>
@@ -673,11 +706,15 @@
                       @if (order.shipments?.length) {
                         @for (shipment of order.shipments; track shipment.id) {
                           <small>{{ shipment.carrier }} · {{ shipment.trackingNumber }} · {{ shipment.status }}</small>
+                          @if (shipment.status !== 'cancelled') { <button class="table-edit-button" type="button" (click)="printShipmentLabel(order, shipment)">Cetak label</button> }
                           @if (shipment.status === 'shipped') {
                             <button class="table-edit-button" type="button" [disabled]="saving()" (click)="deliverShipment(shipment.id)">Tandai paket diterima</button>
                           }
                         }
-                      } @else { {{ order.carrier || '—' }} {{ order.trackingNumber || '' }} }
+                      } @else {
+                        {{ order.carrier || '—' }} {{ order.trackingNumber || '' }}
+                        @if (order.trackingNumber) { <button class="table-edit-button" type="button" (click)="printShipmentLabel(order)">Cetak label</button> }
+                      }
                     </td>
                     <td class="workflow-actions">
                       @if (usesShipmentPackages(order) && (order.status === 'packed' || order.status === 'partially_shipped')) {

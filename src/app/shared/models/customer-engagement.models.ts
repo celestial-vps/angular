@@ -11,6 +11,17 @@ export interface CustomerWishlistItem {
   createdAt: string;
 }
 
+export interface SharedCustomerWishlist {
+  expiresAt: string;
+  items: Array<{ productId: string; name: string; sku: string; currentPrice: number | string; stock: number }>;
+}
+
+export interface CustomerWishlistShare {
+  id: string;
+  token: string;
+  expiresAt: string;
+}
+
 export interface CustomerStockSubscription {
   id: string;
   productId: string;

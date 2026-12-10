@@ -19,6 +19,7 @@ export interface OfflinePurchaseReceipt {
     idempotencyKey: string;
     landedCostAmount?: string;
     dueDate?: string;
+    evidenceUrls?: string[];
     lines: Array<{
       purchaseOrderLineId: string;
       quantity: string;

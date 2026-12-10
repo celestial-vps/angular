@@ -1,6 +1,6 @@
 <app-admin-shell
   title="Persetujuan Inventory"
-  description="Tinjau perubahan stok sensitif. Pemohon tidak dapat menyetujui atau menolak permintaannya sendiri."
+  description="Perubahan stok sensitif memerlukan dua admin berbeda. Pemohon dan pemberi persetujuan tahap pertama tidak dapat mengesahkan tahap kedua."
   eyebrow="CONTROL & AUDIT"
   [errorMessage]="errorMessage()"
   [successMessage]="successMessage()"
@@ -38,6 +38,8 @@
             </header>
             <p>{{ requestSummary(approval) }}</p>
             <p class="approval-meta">
+              @if (approval.status === 'pending') { Persetujuan tahap {{ approval.approvalStep + 1 }}/{{ approval.requiredApprovalSteps }} }
+              @if (approval.firstApprovedBy) { Tahap pertama disetujui oleh {{ approval.firstApproverName || approval.firstApprovedBy }}. }
               Diajukan oleh {{ approval.requesterName || approval.requestedBy }}
               @if (approval.deciderName) { · Diputuskan oleh {{ approval.deciderName }} }
               @if (approval.decisionNote) { · Catatan: {{ approval.decisionNote }} }
@@ -49,7 +51,7 @@
                     buttonClass="admin-primary-button"
                     [disabled]="savingId() !== ''"
                     (click)="approve(approval)"
-                  >Setujui & posting</app-button>
+                  >{{ approval.approvalStep ? 'Setujui tahap 2 & posting' : 'Setujui tahap 1' }}</app-button>
                   <app-button
                     buttonClass="admin-secondary-button"
                     [disabled]="savingId() !== ''"

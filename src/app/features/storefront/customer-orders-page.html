@@ -21,6 +21,50 @@
   @if (errorMessage()) { <p class="store-error" role="alert">{{ errorMessage() }}</p> }
 
   <section class="account-card">
+    <h2>Buku alamat</h2>
+    <p>Simpan alamat rumah atau kantor untuk digunakan pada pesanan berikutnya.</p>
+    @if (addresses().length) {
+      <ul class="order-items">
+        @for (address of addresses(); track address.id) {
+          <li>
+            <span><strong>{{ address.label }}{{ address.isDefault ? ' · utama' : '' }}</strong>
+              <small>{{ address.recipientName }} · {{ address.phone }} · {{ address.address }}, {{ address.city }}{{ address.province ? ', ' + address.province : '' }} {{ address.postalCode ?? '' }}</small></span>
+            @if (!address.isDefault) { <button class="store-button button-secondary" type="button" (click)="setAddressDefault(address)">Jadikan utama</button> }
+            <button class="store-button button-secondary" type="button" (click)="editAddress(address)">Ubah</button>
+            <button class="store-button button-secondary" type="button" (click)="deleteAddress(address)">Hapus</button>
+          </li>
+        }
+      </ul>
+    } @else { <p>Belum ada alamat tersimpan.</p> }
+    <form class="store-form" (ngSubmit)="addAddress()">
+      <label>Label
+        <input name="addressLabel" required maxlength="80" [ngModel]="addressDraft().label" (ngModelChange)="updateAddressDraft('label', $event)" />
+      </label>
+      <label>Nama penerima
+        <input name="addressRecipient" required maxlength="160" [ngModel]="addressDraft().recipientName" (ngModelChange)="updateAddressDraft('recipientName', $event)" />
+      </label>
+      <label>Nomor telepon
+        <input name="addressPhone" required maxlength="30" [ngModel]="addressDraft().phone" (ngModelChange)="updateAddressDraft('phone', $event)" />
+      </label>
+      <label>Alamat lengkap
+        <textarea name="addressLine" required maxlength="500" [ngModel]="addressDraft().address" (ngModelChange)="updateAddressDraft('address', $event)"></textarea>
+      </label>
+      <label>Kota
+        <input name="addressCity" required maxlength="120" [ngModel]="addressDraft().city" (ngModelChange)="updateAddressDraft('city', $event)" />
+      </label>
+      <label>Provinsi
+        <input name="addressProvince" maxlength="120" [ngModel]="addressDraft().province" (ngModelChange)="updateAddressDraft('province', $event)" />
+      </label>
+      <label>Kode pos
+        <input name="addressPostalCode" maxlength="20" [ngModel]="addressDraft().postalCode" (ngModelChange)="updateAddressDraft('postalCode', $event)" />
+      </label>
+      <label><input type="checkbox" name="addressDefault" [ngModel]="addressDraft().isDefault" (ngModelChange)="updateAddressDraft('isDefault', $event)" /> Jadikan alamat utama</label>
+      <button class="store-button" type="submit" [disabled]="savingAddress()">{{ savingAddress() ? 'Menyimpan...' : (editingAddressId() ? 'Perbarui alamat' : 'Simpan alamat') }}</button>
+      @if (editingAddressId()) { <button class="store-button button-secondary" type="button" (click)="cancelAddressEdit()">Batal ubah</button> }
+    </form>
+  </section>
+
+  <section class="account-card">
     <h2>Saldo dan riwayat store credit</h2>
     <p>Saldo tersedia: <strong>{{ formatMoney(storeCreditHistory()?.balance ?? profile()?.storeCreditBalance ?? 0) }}</strong></p>
     @if (storeCreditHistory()?.transactions?.length) {

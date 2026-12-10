@@ -6,6 +6,11 @@ export interface InventoryApproval {
   requestType: InventoryApprovalType;
   payload: Record<string, unknown>;
   status: Exclude<InventoryApprovalStatus, 'all'>;
+  approvalStep: number;
+  requiredApprovalSteps: number;
+  firstApprovedBy: string | null;
+  firstApproverName?: string | null;
+  firstApprovedAt: string | null;
   requestedBy: string;
   requesterName: string | null;
   decisionBy: string | null;

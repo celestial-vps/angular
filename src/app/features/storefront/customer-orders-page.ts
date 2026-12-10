@@ -9,6 +9,7 @@ import { ProductWarrantyApiService } from '../../core/data-access/product-warran
 import { PosOperationsApiService } from '../../core/data-access/pos-operations-api.service';
 import {
   CustomerAccountProfile,
+  CustomerAddress,
   CustomerLoyaltyHistory,
   CustomerOrderDraft,
   CustomerOrderSchedule,
@@ -39,6 +40,10 @@ export class CustomerOrdersPage implements OnInit {
   private readonly destroyRef = inject(DestroyRef);
 
   protected readonly profile = signal<CustomerAccountProfile | null>(null);
+  protected readonly addresses = signal<CustomerAddress[]>([]);
+  protected readonly addressDraft = signal({ label: 'Rumah', recipientName: '', phone: '', address: '', city: '', province: '', postalCode: '', notes: '', isDefault: false });
+  protected readonly savingAddress = signal(false);
+  protected readonly editingAddressId = signal<string | null>(null);
   protected readonly storeCreditHistory = signal<CustomerStoreCreditHistory | null>(null);
   protected readonly loyaltyHistory = signal<CustomerLoyaltyHistory | null>(null);
   protected readonly orderSchedules = signal<CustomerOrderSchedule[]>([]);
@@ -76,6 +81,7 @@ export class CustomerOrdersPage implements OnInit {
       next: (profile) => this.profile.set(profile),
       error: (error: unknown) => this.errorMessage.set(apiErrorMessage(error, 'Profil pelanggan tidak dapat dimuat.')),
     });
+    this.loadAddresses();
     this.api.getMyStoreCreditHistory().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (history) => this.storeCreditHistory.set(history),
       error: (error: unknown) => this.errorMessage.set(apiErrorMessage(error, 'Riwayat store credit tidak dapat dimuat.')),
@@ -99,6 +105,78 @@ export class CustomerOrdersPage implements OnInit {
     this.warrantyApi.getMine().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: (page) => this.warrantyClaims.set(page.data),
       error: (error: unknown) => this.errorMessage.set(apiErrorMessage(error, 'Riwayat klaim garansi tidak dapat dimuat.')),
+    });
+  }
+
+  protected updateAddressDraft(
+    key: 'label' | 'recipientName' | 'phone' | 'address' | 'city' | 'province' | 'postalCode' | 'notes' | 'isDefault',
+    value: string | boolean,
+  ): void {
+    this.addressDraft.update((draft) => ({ ...draft, [key]: value }));
+  }
+
+  protected addAddress(): void {
+    if (this.savingAddress()) return;
+    const draft = this.addressDraft();
+    if (!draft.label.trim() || !draft.recipientName.trim() || !draft.phone.trim() ||
+        !draft.address.trim() || !draft.city.trim()) return;
+    this.savingAddress.set(true);
+    const request = {
+      ...draft,
+      label: draft.label.trim(), recipientName: draft.recipientName.trim(), phone: draft.phone.trim(),
+      address: draft.address.trim(), city: draft.city.trim(), province: draft.province.trim() || null,
+      postalCode: draft.postalCode.trim() || null, notes: draft.notes.trim() || null,
+    };
+    const editingId = this.editingAddressId();
+    const save = editingId
+      ? this.api.updateMyAddress(editingId, request)
+      : this.api.createMyAddress(request);
+    save.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: () => {
+        this.savingAddress.set(false);
+        this.editingAddressId.set(null);
+        this.addressDraft.set({ label: 'Rumah', recipientName: '', phone: '', address: '', city: '', province: '', postalCode: '', notes: '', isDefault: false });
+        this.loadAddresses();
+      },
+      error: (error: unknown) => {
+        this.savingAddress.set(false);
+        this.errorMessage.set(apiErrorMessage(error, 'Alamat gagal disimpan.'));
+      },
+    });
+  }
+
+  protected editAddress(address: CustomerAddress): void {
+    this.editingAddressId.set(address.id);
+    this.addressDraft.set({
+      label: address.label, recipientName: address.recipientName, phone: address.phone,
+      address: address.address, city: address.city, province: address.province ?? '',
+      postalCode: address.postalCode ?? '', notes: address.notes ?? '', isDefault: address.isDefault,
+    });
+  }
+
+  protected cancelAddressEdit(): void {
+    this.editingAddressId.set(null);
+    this.addressDraft.set({ label: 'Rumah', recipientName: '', phone: '', address: '', city: '', province: '', postalCode: '', notes: '', isDefault: false });
+  }
+
+  protected setAddressDefault(address: CustomerAddress): void {
+    this.api.updateMyAddress(address.id, { isDefault: true }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: () => this.loadAddresses(),
+      error: (error: unknown) => this.errorMessage.set(apiErrorMessage(error, 'Alamat utama gagal diubah.')),
+    });
+  }
+
+  protected deleteAddress(address: CustomerAddress): void {
+    this.api.deleteMyAddress(address.id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: () => this.loadAddresses(),
+      error: (error: unknown) => this.errorMessage.set(apiErrorMessage(error, 'Alamat gagal dihapus.')),
+    });
+  }
+
+  private loadAddresses(): void {
+    this.api.getMyAddresses().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (addresses) => this.addresses.set(addresses),
+      error: (error: unknown) => this.errorMessage.set(apiErrorMessage(error, 'Buku alamat tidak dapat dimuat.')),
     });
   }
 

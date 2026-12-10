@@ -2,8 +2,11 @@ import { HttpClient, HttpErrorResponse, HttpParams } from '@angular/common/http'
 import { inject, Injectable } from '@angular/core';
 import { catchError, map, Observable, of, throwError } from 'rxjs';
 import { PageResponse } from '../../shared/models/pagination.models';
+import { ParkedCart } from './offline-checkout-store.service';
+import { Sale } from '../../shared/models/sales.models';
 import {
   CashierShift,
+  PosShiftNote,
   ApiErrorLogEntry,
   LoyaltyReward,
   LoyaltyRewardRedemption,
@@ -56,6 +59,52 @@ export class PosOperationsApiService {
   private readonly loyaltyUrl = '/api/v1/loyalty';
   private readonly salesUrl = '/api/v1/sales';
   private readonly registersUrl = `${this.baseUrl}/registers`;
+
+  searchSales(query: string, limit = 20): Observable<Sale[]> {
+    const params = new HttpParams().set('q', query.trim()).set('limit', limit);
+    return this.http.get<ApiResponse<Sale[]>>(`${this.salesUrl}/search`, { params }).pipe(map(unwrapApiResponse));
+  }
+
+  resendSaleReceipt(saleId: string): Observable<{ saleId: string; status: 'queued' }> {
+    return this.http.post<ApiResponse<{ saleId: string; status: 'queued' }>>(
+      `${this.salesUrl}/${encodeURIComponent(saleId)}/receipt/resend`, {},
+    ).pipe(map(unwrapApiResponse));
+  }
+
+  listCashierDrafts(userId: string): Observable<ParkedCart[]> {
+    return this.http.get<ApiResponse<Array<{
+      id: string; name: string; warehouseId: string; draft: Omit<ParkedCart, 'id' | 'name' | 'userId' | 'warehouseId'>;
+      createdAt: string; createdByName?: string;
+    }>>>(`${this.baseUrl}/cashier-drafts`).pipe(
+      map(unwrapApiResponse),
+      map((rows) => rows.map((row) => ({
+        ...row.draft,
+        id: row.id,
+        name: row.name,
+        userId,
+        warehouseId: row.warehouseId,
+        createdAt: row.createdAt,
+        ownerName: row.createdByName,
+      }))),
+    );
+  }
+
+  saveCashierDraft(cart: ParkedCart): Observable<ParkedCart> {
+    const { userId: _userId, ...input } = cart;
+    return this.http.post<ApiResponse<{
+      id: string; name: string; warehouseId: string; draft: Omit<ParkedCart, 'id' | 'name' | 'userId' | 'warehouseId'>;
+      createdAt: string; createdByName: string;
+    }>>(`${this.baseUrl}/cashier-drafts`, input).pipe(
+      map(unwrapApiResponse),
+      map((row) => ({ ...row.draft, id: row.id, name: row.name, userId: cart.userId,
+        warehouseId: row.warehouseId, createdAt: row.createdAt, ownerName: row.createdByName })),
+    );
+  }
+
+  deleteCashierDraft(id: string): Observable<{ deleted: boolean }> {
+    return this.http.delete<ApiResponse<{ deleted: boolean }>>(`${this.baseUrl}/cashier-drafts/${id}`)
+      .pipe(map(unwrapApiResponse));
+  }
 
   listRegisters(): Observable<PosRegister[]> {
     return this.http.get<ApiResponse<PosRegister[]>>(this.registersUrl).pipe(map(unwrapApiResponse));
@@ -156,6 +205,16 @@ export class PosOperationsApiService {
 
   getCurrentShift(): Observable<CashierShift | null> {
     return this.http.get<ApiResponse<CashierShift | null>>(`${this.baseUrl}/shifts/current`).pipe(map(unwrapApiResponse));
+  }
+
+  getShiftNotes(shiftId: string): Observable<PosShiftNote[]> {
+    return this.http.get<ApiResponse<PosShiftNote[]>>(`${this.baseUrl}/shifts/${encodeURIComponent(shiftId)}/notes`).pipe(map(unwrapApiResponse));
+  }
+
+  createShiftNote(shiftId: string, note: string): Observable<PosShiftNote> {
+    return this.http.post<ApiResponse<PosShiftNote>>(
+      `${this.baseUrl}/shifts/${encodeURIComponent(shiftId)}/notes`, { note },
+    ).pipe(map(unwrapApiResponse));
   }
 
   openShift(request: { warehouseId?: string; openingFloat: string; openingNote?: string }): Observable<CashierShift> {

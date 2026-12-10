@@ -9,6 +9,7 @@ import {
   CustomerPrivacyRequestType,
   CustomerPrivacyRetentionCandidates,
   CustomerPrivacyRetentionPolicy,
+  CustomerMarketingPreferences,
 } from '../../shared/models/customer-privacy.models';
 
 interface ApiResponse<T> {
@@ -24,6 +25,17 @@ export class CustomerPrivacyApiService {
     const params = new HttpParams().set('page', 1).set('limit', 100);
     return this.http.get<ApiResponse<CustomerPrivacyRequestPage>>(`${this.baseUrl}/me/requests`, { params })
       .pipe(map((response) => response.data));
+  }
+
+  getMyMarketingPreferences(): Observable<CustomerMarketingPreferences> {
+    return this.http.get<ApiResponse<CustomerMarketingPreferences>>('/api/v1/customers/me/marketing-preferences')
+      .pipe(map((response) => response.data));
+  }
+
+  updateMyMarketingPreferences(preferences: { email: boolean; sms: boolean; whatsapp: boolean }): Observable<CustomerMarketingPreferences> {
+    return this.http.put<ApiResponse<CustomerMarketingPreferences>>(
+      '/api/v1/customers/me/marketing-preferences', { preferences },
+    ).pipe(map((response) => response.data));
   }
 
   createMyRequest(requestType: CustomerPrivacyRequestType, reason: string): Observable<CustomerPrivacyRequest> {

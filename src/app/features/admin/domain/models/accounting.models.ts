@@ -44,6 +44,18 @@ export interface AccountingJournal {
   lines: AccountingJournalLine[];
 }
 
+export interface AccountingJournalDraft {
+  id: string;
+  branchId: string | null;
+  entryDate: string;
+  description: string;
+  currencyCode: string;
+  exchangeRate: string | number | null;
+  status: 'draft';
+  createdAt?: string;
+  lines: Array<Partial<AccountingJournalLine> & Pick<AccountingJournalLine, 'accountId' | 'debit' | 'credit'>>;
+}
+
 export interface AccountingDashboard {
   from: string;
   to: string;

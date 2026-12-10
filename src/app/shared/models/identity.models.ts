@@ -7,10 +7,32 @@ export interface User {
   employeeCode?: string | null;
   territory?: string | null;
   commissionRate?: number | null;
+  maxTransactionAmount?: number | null;
   imageId?: string | null;
   imageUrl?: string | null;
   branchIds?: string[];
   active: boolean;
+}
+
+export interface UserBranchAccessHistory {
+  id: string;
+  targetUserId: string;
+  actorUserId: string | null;
+  action: 'assigned' | 'updated';
+  previousBranchIds: string[];
+  newBranchIds: string[];
+  changeReason: string;
+  createdAt: string;
+}
+
+export type BranchPermissionAction = 'view' | 'approve' | 'change' | 'export';
+
+export interface UserBranchPermission {
+  branchId: string;
+  branchCode?: string;
+  branchName?: string;
+  configured: boolean;
+  actions: BranchPermissionAction[];
 }
 
 export interface CustomerAccountProfile {
@@ -35,6 +57,21 @@ export interface CustomerStoreCreditHistory {
     saleReturnId: string | null;
     createdAt: string;
   }>;
+}
+
+export interface CustomerAddress {
+  id: string;
+  label: string;
+  recipientName: string;
+  phone: string;
+  address: string;
+  city: string;
+  province: string | null;
+  postalCode: string | null;
+  notes: string | null;
+  isDefault: boolean;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface CustomerLoyaltyHistory {
@@ -98,7 +135,9 @@ export interface UserCreateRequest {
   employeeCode?: string | null;
   territory?: string | null;
   commissionRate?: number | null;
+  maxTransactionAmount?: number | null;
   branchIds?: string[];
+  changeReason?: string;
 }
 
 export interface UserUpdateRequest {
@@ -110,7 +149,9 @@ export interface UserUpdateRequest {
   employeeCode?: string | null;
   territory?: string | null;
   commissionRate?: number | null;
+  maxTransactionAmount?: number | null;
   branchIds?: string[];
+  changeReason?: string;
 }
 
 export interface UserRole {
@@ -124,6 +165,7 @@ export interface UserRole {
 export interface UserRoleUpdateRequest {
   name?: string;
   permissions?: string[];
+  changeReason?: string;
   active?: boolean;
 }
 
@@ -131,5 +173,6 @@ export interface UserRoleCreateRequest {
   code: string;
   name: string;
   permissions?: string[];
+  changeReason?: string;
   active?: boolean;
 }

@@ -6,6 +6,7 @@ export type SpecialOrderStatus = 'requested' | 'quoted' | 'approved' | 'ordered'
 
 export interface PosServiceTicket {
   id: string;
+  branchId: string;
   ticketNumber: string;
   instructionTemplateId: string | null;
   customerId: string | null;

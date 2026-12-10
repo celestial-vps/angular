@@ -983,16 +983,17 @@ export class PosOperationsPage implements OnInit {
       this.errorMessage.set('Catatan keputusan void wajib diisi.');
       return;
     }
-    if (status === 'approved' && !window.confirm(
-      'Void akan mencatat refund penuh, mengembalikan semua barang ke stok, dan menandai transaksi void. Pembayaran eksternal tetap diselesaikan sesuai prosedur provider/kas. Lanjutkan?',
-    )) return;
+    const finalApproval = (request.approvalStep ?? 0) >= 1;
+    if (status === 'approved' && !window.confirm(finalApproval
+      ? 'Persetujuan tahap kedua akan mencatat refund penuh, mengembalikan barang ke stok, dan menandai transaksi void. Lanjutkan?'
+      : 'Persetujuan tahap pertama hanya mencatat review. Admin lain harus menyetujui sebelum refund dan perubahan stok dilakukan. Lanjutkan?')) return;
     this.saving.set(true);
     this.api.decideSaleVoidRequest(request.id, { status, decisionNote })
       .pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
         next: () => {
           this.saving.set(false);
           this.successMessage.set(status === 'approved'
-            ? 'Void disetujui; refund penuh dan pengembalian stok tercatat.'
+            ? (finalApproval ? 'Void disetujui; refund penuh dan pengembalian stok tercatat.' : 'Persetujuan tahap pertama dicatat; menunggu admin kedua.')
             : 'Pengajuan void ditolak dengan catatan keputusan.');
           this.load();
         },

@@ -101,7 +101,7 @@
             </select>
           </label>
           <label>Pesanan dipenuhi dengan
-            <select [ngModel]="fulfillmentType()" (ngModelChange)="fulfillmentType.set($event)">
+            <select [ngModel]="fulfillmentType()" (ngModelChange)="setFulfillmentType($event)">
               <option value="pickup">Ambil di toko</option>
               <option value="delivery">Pengiriman</option>
             </select>
@@ -111,12 +111,31 @@
               <input [ngModel]="pickupLocation()" (ngModelChange)="pickupLocation.set($event)" />
             </label>
           } @else {
+            @if (addresses().length) {
+              <label>Gunakan alamat tersimpan
+                <select [ngModel]="selectedAddressId()" (ngModelChange)="selectSavedAddress($event)">
+                  <option value="">Isi alamat manual</option>
+                  @for (address of addresses(); track address.id) {
+                    <option [value]="address.id">{{ address.label }}{{ address.isDefault ? ' · utama' : '' }} — {{ address.city }}</option>
+                  }
+                </select>
+              </label>
+            }
             <label>Nama penerima
               <input [ngModel]="recipientName()" (ngModelChange)="recipientName.set($event)" required />
             </label>
             <label>Alamat pengiriman
-              <textarea rows="3" [ngModel]="deliveryAddress()" (ngModelChange)="deliveryAddress.set($event)" required></textarea>
+              <textarea rows="3" [ngModel]="deliveryAddress()" (ngModelChange)="setDeliveryAddress($event)" required></textarea>
             </label>
+            <label>Kode pos
+              <input inputmode="numeric" maxlength="10" pattern="[0-9]{5,10}" [ngModel]="deliveryPostalCode()" (ngModelChange)="setDeliveryPostalCode($event)" required />
+            </label>
+            <button type="button" class="store-button" [disabled]="shippingQuoteLoading() || !cart().length" (click)="calculateShipping()">
+              {{ shippingQuoteLoading() ? 'Menghitung ongkir...' : 'Hitung ongkir & estimasi tiba' }}
+            </button>
+            @if (shippingQuote(); as quote) {
+              <p class="muted">{{ quote.zoneName }} · {{ quote.totalWeightKg }} kg · Ongkir {{ formatMoney(quote.amount) }} · Estimasi {{ quote.etaMinDays }}–{{ quote.etaMaxDays }} hari.</p>
+            }
           }
           <button type="button" class="store-button" [disabled]="submitting() || !warehouses().length" (click)="checkout()">
             {{ submitting() ? 'Memproses...' : 'Buat pesanan & bayar' }}
@@ -134,6 +153,9 @@
       <p class="store-eyebrow">PESANAN {{ sale.id.slice(0, 8) }}</p>
       <h2>Status: {{ sale.status === 'done' ? 'Lunas' : sale.status === 'failed' ? 'Gagal' : 'Menunggu pembayaran' }}</h2>
       <p>Total {{ formatMoney(sale.total) }} · {{ sale.fulfillmentType === 'delivery' ? 'Pengiriman' : 'Pickup' }}</p>
+      @if (sale.shippingAmount && +sale.shippingAmount > 0) {
+        <p>Ongkir {{ formatMoney(sale.shippingAmount) }} · Zona {{ sale.fulfillmentDetails?.shippingZoneName }} · Estimasi {{ sale.fulfillmentDetails?.shippingEtaMinDays }}–{{ sale.fulfillmentDetails?.shippingEtaMaxDays }} hari</p>
+      }
       @if (sale.paymentUrl) {
         <a class="store-button" [href]="sale.paymentUrl" target="_blank" rel="noopener noreferrer">Buka tautan pembayaran</a>
       } @else if (sale.status === 'waiting') {

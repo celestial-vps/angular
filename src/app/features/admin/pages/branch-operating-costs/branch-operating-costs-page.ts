@@ -2,6 +2,8 @@ import { DatePipe } from '@angular/common';
 import { ChangeDetectionStrategy, Component, DestroyRef, inject, OnInit, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
+import { Router } from '@angular/router';
+import { AuthService } from '../../../../core/auth/auth.service';
 import { BranchApiService } from '../../../../core/data-access/branch-api.service';
 import { StoreOperationsApiService } from '../../../../core/data-access/store-operations-api.service';
 import {
@@ -11,6 +13,7 @@ import {
   BranchBudgetReportRow,
 } from '../../../../shared/models/store-operations.models';
 import { StoreBranch } from '../../../../shared/models/branch.models';
+import { UiAdminShell } from '../../../../shared/ui/admin-shell/ui-admin-shell';
 import { apiErrorMessage } from '../../../../shared/utils/api-error-message';
 
 const localDate = (date: Date): string => {
@@ -20,12 +23,14 @@ const localDate = (date: Date): string => {
 
 @Component({
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [DatePipe, FormsModule],
+  imports: [DatePipe, FormsModule, UiAdminShell],
   selector: 'app-branch-operating-costs-page',
   templateUrl: './branch-operating-costs-page.html',
   styleUrl: './branch-operating-costs-page.scss',
 })
 export class BranchOperatingCostsPage implements OnInit {
+  protected readonly auth = inject(AuthService);
+  private readonly router = inject(Router);
   private readonly branchesApi = inject(BranchApiService);
   private readonly operationsApi = inject(StoreOperationsApiService);
   private readonly destroyRef = inject(DestroyRef);
@@ -177,6 +182,13 @@ export class BranchOperatingCostsPage implements OnInit {
       currency: 'IDR',
       maximumFractionDigits: 0,
     }).format(Number(value));
+  }
+
+  protected logout(): void {
+    this.auth.logout().subscribe({
+      next: () => void this.router.navigate(['/login']),
+      error: () => void this.router.navigate(['/login']),
+    });
   }
 
   protected categoryLabel(category: BranchOperatingCostCategory): string {

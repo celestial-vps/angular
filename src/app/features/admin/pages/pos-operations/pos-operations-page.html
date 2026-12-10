@@ -477,19 +477,20 @@
         @if (!saleVoidRequests().length) { <p>Tidak ada pengajuan void yang menunggu.</p> }
         <div class="pos-table-wrap">
           <table>
-            <thead><tr><th>TRANSAKSI</th><th>NILAI</th><th>PEMOHON</th><th>ALASAN</th><th>CATATAN KEPUTUSAN</th><th>AKSI</th></tr></thead>
+            <thead><tr><th>TRANSAKSI</th><th>NILAI</th><th>PEMOHON</th><th>ALASAN</th><th>PERSETUJUAN</th><th>CATATAN KEPUTUSAN</th><th>AKSI</th></tr></thead>
             <tbody>@for (request of saleVoidRequests(); track request.id) {
               <tr>
                 <td>{{ request.saleId }}<small>{{ request.createdAt | date:'short' }}</small></td>
                 <td>{{ formatMoney(request.sale?.total || 0) }}</td>
                 <td>{{ request.requesterName || request.requestedBy || '—' }}</td>
                 <td>{{ request.reason }}</td>
+                <td>{{ (request.approvalStep || 0) + 1 }}/2 · {{ request.approvalStep ? 'Menunggu admin kedua' : 'Menunggu tahap pertama' }}@if (request.firstApproverName) {<small> Tahap pertama: {{ request.firstApproverName }}</small>}</td>
                 <td><textarea rows="2" maxlength="500" [attr.aria-label]="'Catatan keputusan void ' + request.saleId" [name]="'void-note-' + request.id" [ngModel]="voidDecisionDrafts()[request.id] || ''" (ngModelChange)="updateVoidDecision(request.id, $event)"></textarea></td>
                 <td>
                   @if (request.requestedBy === auth.user()?.id) {
                     <span>Pemohon tidak dapat memutuskan pengajuannya.</span>
                   } @else {
-                    <app-button buttonClass="admin-primary-button" [disabled]="saving()" (click)="decideVoidRequest(request, 'approved')">Setujui void</app-button>
+                    <app-button buttonClass="admin-primary-button" [disabled]="saving()" (click)="decideVoidRequest(request, 'approved')">{{ request.approvalStep ? 'Setujui tahap 2 dan jalankan void' : 'Setujui tahap 1' }}</app-button>
                     <app-button buttonClass="admin-secondary-button" [disabled]="saving()" (click)="decideVoidRequest(request, 'rejected')">Tolak</app-button>
                   }
                 </td>

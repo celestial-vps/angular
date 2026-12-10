@@ -8,6 +8,7 @@ import {
   AccountingBankStatementLine,
   AccountingDashboard,
   AccountingJournal,
+  AccountingJournalDraft,
   AccountingJournalRequest,
   AccountingOpenItem,
   AccountingOpenItemKind,
@@ -53,6 +54,9 @@ export interface AccountingRepository {
   updateAccount(id: string, input: { name?: string; active?: boolean }): Observable<AccountingAccount>;
   getJournals(from: string, to: string): Observable<AccountingJournal[]>;
   createJournal(input: AccountingJournalRequest): Observable<AccountingJournal>;
+  getUnpostedJournalDrafts(): Observable<AccountingJournalDraft[]>;
+  createJournalDraft(input: AccountingJournalRequest): Observable<AccountingJournalDraft>;
+  postJournalDraft(id: string): Observable<AccountingJournal>;
   getRecurringJournals(): Observable<AccountingRecurringJournal[]>;
   createRecurringJournal(input: {
     name: string;

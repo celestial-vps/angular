@@ -1,10 +1,12 @@
-import { Component, EventEmitter, inject, Output, signal } from '@angular/core';
+import { Component, EventEmitter, inject, OnInit, Output, signal } from '@angular/core';
+import { FormsModule } from '@angular/forms';
 import { Router, RouterLink, RouterLinkActive } from '@angular/router';
 import { AuthService } from '../../core/auth/auth.service';
 import { UiButtonDirective } from '../ui/button/ui-button.directive';
+import { BranchSelectionService } from '../../core/state/branch-selection.service';
 
 @Component({
-  imports: [RouterLink, RouterLinkActive, UiButtonDirective],
+  imports: [FormsModule, RouterLink, RouterLinkActive, UiButtonDirective],
   selector: 'app-navigation',
   template: `
     <aside class="sidebar">
@@ -13,8 +15,16 @@ import { UiButtonDirective } from '../ui/button/ui-button.directive';
         <span>KASIR<span class="brand-dot">.</span></span>
       </a>
       <div class="store-switcher">
+        @if (auth.user()?.role === 'admin') {
+          <select [ngModel]="branchSelection.selectedBranchId() ?? ''" (ngModelChange)="selectBranch($event)" aria-label="Pilih cabang laporan">
+            <option value="">Semua cabang yang diizinkan</option>
+            @for (branch of branchSelection.branches(); track branch.id) {
+              <option [value]="branch.id">{{ branch.name }}</option>
+            }
+          </select>
+        }
         <span class="store-avatar">T</span>
-        <span class="store-info"><strong>Toko Utama</strong><small>Cabang pusat</small></span>
+        <span class="store-info"><strong>{{ branchSelection.selectedBranch()?.name ?? 'Semua cabang' }}</strong><small>Laporan dan data cabang</small></span>
         <span class="chevron">⌄</span>
       </div>
 
@@ -42,6 +52,11 @@ import { UiButtonDirective } from '../ui/button/ui-button.directive';
         @if (auth.user() && auth.user()?.role !== 'admin' && auth.user()?.role !== 'customer' && auth.user()?.role !== 'supplier') {
           <a class="nav-item nav-item-muted" routerLink="/my-hr/attendance" routerLinkActive="nav-item-active">
             <span class="nav-icon">◷</span><span>HR Saya</span><span class="nav-active-mark"></span>
+          </a>
+        }
+        @if (['manager', 'branch_manager', 'supervisor'].includes(auth.user()?.role ?? '')) {
+          <a class="nav-item nav-item-muted" routerLink="/branch-dashboard" routerLinkActive="nav-item-active">
+            <span class="nav-icon">▦</span><span>Dashboard Cabang</span><span class="nav-active-mark"></span>
           </a>
         }
         @if (auth.user()?.role === 'admin') {
@@ -117,8 +132,9 @@ import { UiButtonDirective } from '../ui/button/ui-button.directive';
     </aside>
   `,
 })
-export class AppNavigation {
+export class AppNavigation implements OnInit {
   protected readonly auth = inject(AuthService);
+  protected readonly branchSelection = inject(BranchSelectionService);
   private readonly router = inject(Router);
   protected readonly adminNavigationGroups = [
     {
@@ -134,6 +150,7 @@ export class AppNavigation {
         { label: 'Kategori Produk', path: '/admin/product-categories', icon: '▦' },
         { label: 'Pengguna', path: '/admin/users', icon: '♙' },
         { label: 'Cabang', path: '/admin/branches', icon: '⌂' },
+        { label: 'Dashboard Cabang', path: '/branch-dashboard', icon: '▦' },
         { label: 'Role', path: '/admin/roles', icon: '⚙' },
         { label: 'Vendor', path: '/admin/vendors', icon: '▣' },
         { label: 'Bahan Baku', path: '/admin/raw-materials', icon: '◈' },
@@ -268,6 +285,7 @@ export class AppNavigation {
       label: 'KUALITAS & IMPOR',
       items: [
         { label: 'Platform & Tata Kelola', path: '/admin/platform-governance', icon: '⚙' },
+        { label: 'Integrasi & Webhook', path: '/admin/integrations', icon: '↗' },
         { label: 'Pusat Kualitas Data', path: '/admin/data-quality', icon: '✓' },
         { label: 'Riwayat Impor', path: '/admin/import-history', icon: '↻' },
       ],
@@ -281,6 +299,14 @@ export class AppNavigation {
   );
 
   @Output() readonly logout = new EventEmitter<void>();
+
+  ngOnInit(): void {
+    if (this.auth.user()?.role === 'admin') this.branchSelection.load();
+  }
+
+  protected selectBranch(branchId: string): void {
+    this.branchSelection.select(branchId || null);
+  }
 
   protected isGroupExpanded(groupId: string): boolean {
     return this.expandedGroups()[groupId] ?? false;

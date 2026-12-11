@@ -67,7 +67,7 @@ export class ShiftPlanningPage implements OnInit {
   protected logout(): void { this.auth.logout().pipe(takeUntilDestroyed(this.destroyRef)).subscribe(); }
 }
 
-@Component({ changeDetection: ChangeDetectionStrategy.OnPush, imports: [DatePipe, FormsModule], selector: 'app-my-shift-swaps-page', templateUrl: './my-shift-swaps-page.html', styleUrl: './shift-planning-page.scss' })
+@Component({ changeDetection: ChangeDetectionStrategy.OnPush, imports: [DatePipe, FormsModule, UiAdminShell], selector: 'app-my-shift-swaps-page', templateUrl: './my-shift-swaps-page.html', styleUrl: './shift-planning-page.scss' })
 export class MyShiftSwapsPage implements OnInit {
   private readonly api = inject(HrWorkforcePlanningApiService);
   private readonly auth = inject(AuthService);

@@ -10,6 +10,7 @@ import { InventoryWorkflowApiService } from '../../../../core/data-access/invent
 import { VendorApiService } from '../../../../core/data-access/vendor-api.service';
 import {
   InventoryAuditReport,
+  InventoryAgeingReport,
   InventoryBin,
   InventoryForecastRow,
   InventoryPlanningApiService,
@@ -29,7 +30,7 @@ import { downloadCsv } from '../../../../shared/utils/csv-export';
 import { downloadXlsx } from '../../../../shared/utils/spreadsheet';
 import { printBarcodeLabels } from '../../../../shared/utils/barcode-label-print';
 
-type PlanningSection = 'forecast' | 'reservations' | 'bins' | 'suppliers' | 'audit';
+type PlanningSection = 'forecast' | 'reservations' | 'bins' | 'suppliers' | 'audit' | 'ageing';
 type ItemType = 'product' | 'raw-material';
 
 const today = (): string => {
@@ -86,6 +87,7 @@ export class InventoryPlanningPage implements OnInit {
   protected readonly putawayTasks = signal<PutawayTask[]>([]);
   protected readonly scorecards = signal<SupplierScorecard[]>([]);
   protected readonly auditReport = signal<InventoryAuditReport | null>(null);
+  protected readonly ageingReport = signal<InventoryAgeingReport | null>(null);
   protected readonly allLocations = computed(() => this.warehouses().flatMap((warehouse) =>
     (warehouse.locations ?? []).map((location) => ({ ...location, warehouseName: warehouse.name })),
   ));
@@ -99,6 +101,7 @@ export class InventoryPlanningPage implements OnInit {
     { id: 'bins', label: 'Bin / Putaway' },
     { id: 'suppliers', label: 'Scorecard Supplier' },
     { id: 'audit', label: 'Audit Inventory' },
+    { id: 'ageing', label: 'Umur Stok' },
   ];
 
   protected readonly forecastDraft = signal({
@@ -291,7 +294,19 @@ export class InventoryPlanningPage implements OnInit {
             },
             error: (error: unknown) => onError(error, 'Laporan audit inventory gagal dimuat.'),
           });
+        return;
       }
+      case 'ageing':
+        this.planningApi.getStockAgeing({ warehouseId: this.forecastDraft().warehouseId || undefined })
+          .pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+            next: (result) => {
+              this.ageingReport.set(result);
+              this.total.set(result.data.length);
+              this.loading.set(false);
+            },
+            error: (error: unknown) => onError(error, 'Laporan umur stok gagal dimuat.'),
+          });
+        return;
     }
   }
 
@@ -449,6 +464,17 @@ export class InventoryPlanningPage implements OnInit {
             'Perubahan Kuantitas': row.quantityDelta,
             'Perubahan Nilai (Rp)': row.valueDelta,
             Operator: row.actorName ?? '',
+          }));
+          break;
+        }
+        case 'ageing': {
+          const report = await firstValueFrom(this.planningApi.getStockAgeing({ warehouseId: this.forecastDraft().warehouseId || undefined }));
+          filename = 'inventory-stock-ageing';
+          sheetName = 'Umur Stok';
+          rows = report.data.map((row) => ({
+            SKU: row.sku, Barang: row.itemName, Gudang: row.warehouseName, Lokasi: row.locationCode,
+            'Kelompok Umur (hari)': row.ageBucket, Kuantitas: row.quantity,
+            'Nilai Persediaan (Rp)': row.inventoryValue, 'Umur Tertua (hari)': row.oldestDays,
           }));
           break;
         }

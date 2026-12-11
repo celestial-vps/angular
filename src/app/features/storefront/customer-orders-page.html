@@ -36,7 +36,7 @@
         }
       </ul>
     } @else { <p>Belum ada alamat tersimpan.</p> }
-    <form class="store-form" (ngSubmit)="addAddress()">
+    <form ngNativeValidate class="store-form" (ngSubmit)="addAddress()">
       <label>Label
         <input name="addressLabel" required maxlength="80" [ngModel]="addressDraft().label" (ngModelChange)="updateAddressDraft('label', $event)" />
       </label>
@@ -212,6 +212,12 @@
               {{ statusLabel(sale.status) }}
             </strong>
           </div>
+          @if (sale.fulfillmentType === 'delivery') {
+            <div class="tracking-share">
+              <button type="button" class="store-button button-secondary" (click)="createTrackingLink(sale)">Buat tautan pelacakan publik</button>
+              @if (publicTrackingLinks()[sale.id]; as trackingUrl) { <a [href]="trackingUrl" target="_blank" rel="noopener noreferrer">Buka status pengiriman</a> }
+            </div>
+          }
           <ul class="order-items">
             @for (item of sale.items; track $index) {
               <li>
@@ -225,7 +231,7 @@
               </li>
               @if (warrantyTarget()?.saleItemId === item.id && warrantyTarget()?.saleId === sale.id) {
                 <li>
-                  <form class="return-summary" (ngSubmit)="submitWarrantyClaim()">
+                  <form ngNativeValidate class="return-summary" (ngSubmit)="submitWarrantyClaim()">
                     <h3>Ajukan garansi · {{ item.name }}</h3>
                     <label>
                       Jumlah unit
@@ -289,7 +295,7 @@
             }
           </div>
           @if (scheduleTarget()?.id === sale.id) {
-            <form class="return-summary" (ngSubmit)="saveOrderSchedule()">
+            <form ngNativeValidate class="return-summary" (ngSubmit)="saveOrderSchedule()">
               <h3>Jadwalkan pesanan rutin</h3>
               <label>Nama jadwal
                 <input required minlength="2" maxlength="120" [ngModel]="scheduleName()" (ngModelChange)="scheduleName.set($event)" name="scheduleName" />
@@ -313,7 +319,7 @@
           }
           @if (returnableSale(); as requestableSale) {
             @if (requestableSale.id === sale.id) {
-              <form class="return-summary" (ngSubmit)="submitReturnRequest()">
+              <form ngNativeValidate class="return-summary" (ngSubmit)="submitReturnRequest()">
                 <h3>Ajukan retur</h3>
                 @for (item of requestableSale.items; track item.id) {
                   <div class="order-summary">

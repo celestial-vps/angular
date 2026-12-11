@@ -29,7 +29,7 @@
       <div class="admin-empty">Memuat data inventory...</div>
     } @else if (activeTab() === 'stock') {
       <section class="inventory-panel" aria-label="Saldo stok">
-        <form class="inventory-form" (ngSubmit)="saveTrackingMode()">
+        <form ngNativeValidate class="inventory-form" (ngSubmit)="saveTrackingMode()">
           <h2>Atur pelacakan barang</h2>
           <app-form-field label="Jenis" forId="trackingType"><select id="trackingType" name="trackingType" [ngModel]="trackingDraft().itemType" (ngModelChange)="setTrackingType($event)"><option value="product">Produk</option><option value="raw-material">Bahan baku</option></select></app-form-field>
           <app-form-field label="Barang" forId="trackingItem" [required]="true"><select id="trackingItem" name="trackingItem" required [disabled]="loadingItems()" [ngModel]="trackingDraft().itemId" (ngModelChange)="updateTrackingItemId($event)"><option value="" disabled>Pilih barang</option>@for (item of itemOptions(); track item.id) { <option [value]="item.id">{{ item.sku }} · {{ item.name }}</option> }</select></app-form-field>
@@ -75,7 +75,7 @@
       </section>
     } @else if (activeTab() === 'reorder') {
       <section class="inventory-panel" aria-label="Rekomendasi restock">
-        <form class="inventory-form inventory-form-wide" (ngSubmit)="saveReorderSetting()">
+        <form ngNativeValidate class="inventory-form inventory-form-wide" (ngSubmit)="saveReorderSetting()">
           <h2>Atur minimum dan target restock per gudang</h2>
           <app-form-field label="Gudang" forId="reorderWarehouse" [required]="true">
             <select id="reorderWarehouse" name="reorderWarehouse" required [ngModel]="reorderWarehouseId()" (ngModelChange)="setReorderWarehouse($event)">
@@ -142,7 +142,7 @@
       </section>
     } @else if (activeTab() === 'warehouses') {
       <section class="inventory-panel">
-        <form class="inventory-form" (ngSubmit)="saveWarehouse()">
+        <form ngNativeValidate class="inventory-form" (ngSubmit)="saveWarehouse()">
           <h2>Tambah gudang</h2>
           <app-form-field label="Kode" forId="warehouseCode" [required]="true"><input id="warehouseCode" name="warehouseCode" required maxlength="40" [ngModel]="warehouseDraft().code" (ngModelChange)="updateWarehouseDraft('code', $event)" /></app-form-field>
           <app-form-field label="Nama gudang" forId="warehouseName" [required]="true"><input id="warehouseName" name="warehouseName" required maxlength="160" [ngModel]="warehouseDraft().name" (ngModelChange)="updateWarehouseDraft('name', $event)" /></app-form-field>
@@ -157,7 +157,7 @@
           <app-button buttonClass="admin-primary-button" type="submit" [disabled]="saving()">Simpan gudang</app-button>
         </form>
 
-        <form class="inventory-form" (ngSubmit)="saveLocation()">
+        <form ngNativeValidate class="inventory-form" (ngSubmit)="saveLocation()">
           <h2>Tambah lokasi</h2>
           <app-form-field label="Gudang" forId="locationWarehouse" [required]="true">
             <select id="locationWarehouse" name="locationWarehouse" required [ngModel]="locationDraft().warehouseId" (ngModelChange)="updateLocationDraft('warehouseId', $event)">
@@ -187,7 +187,7 @@
       </section>
     } @else if (activeTab() === 'receipt') {
       <section class="inventory-panel">
-        <form class="inventory-form inventory-form-wide" (ngSubmit)="addReceiptLine()">
+        <form ngNativeValidate class="inventory-form inventory-form-wide" (ngSubmit)="addReceiptLine()">
           <h2>Penerimaan stok</h2>
           <app-form-field label="Lokasi tujuan" forId="receiptLocation" [required]="true">
             <select id="receiptLocation" name="receiptLocation" required [ngModel]="receiptDraft().locationId" (ngModelChange)="updateReceiptDraft('locationId', $event)">
@@ -195,7 +195,7 @@
             </select>
           </app-form-field>
           <app-form-field label="Jenis barang" forId="receiptType" [required]="true">
-            <select id="receiptType" name="receiptType" [ngModel]="receiptDraft().itemType" (ngModelChange)="setReceiptType($event)"><option value="product">Produk</option><option value="raw-material">Bahan baku</option></select>
+            <select required id="receiptType" name="receiptType" [ngModel]="receiptDraft().itemType" (ngModelChange)="setReceiptType($event)"><option value="product">Produk</option><option value="raw-material">Bahan baku</option></select>
           </app-form-field>
           <app-form-field label="Barang" forId="receiptItem" [required]="true">
             <select id="receiptItem" name="receiptItem" required [disabled]="loadingItems()" [ngModel]="receiptDraft().itemId" (ngModelChange)="updateReceiptDraft('itemId', $event)">
@@ -238,7 +238,7 @@
       </section>
     } @else if (activeTab() === 'adjustment') {
       <section class="inventory-panel">
-        <form class="inventory-form inventory-form-wide" (ngSubmit)="adjust()">
+        <form ngNativeValidate class="inventory-form inventory-form-wide" (ngSubmit)="adjust()">
           <h2>Penyesuaian stok</h2>
           <app-form-field label="Lokasi" forId="adjustLocation" [required]="true"><select id="adjustLocation" name="adjustLocation" required [ngModel]="adjustmentDraft().locationId" (ngModelChange)="updateAdjustmentDraft('locationId', $event)">@for (location of locations(); track location.id) { <option [value]="location.id">{{ location.warehouseName }} · {{ location.code }}</option> }</select></app-form-field>
           <app-form-field label="Jenis" forId="adjustType"><select id="adjustType" name="adjustType" [ngModel]="adjustmentDraft().itemType" (ngModelChange)="setAdjustmentType($event)"><option value="product">Produk</option><option value="raw-material">Bahan baku</option></select></app-form-field>
@@ -256,7 +256,7 @@
       </section>
     } @else if (activeTab() === 'transfer') {
       <section class="inventory-panel">
-        <form class="inventory-form inventory-form-wide" (ngSubmit)="addTransferLine()">
+        <form ngNativeValidate class="inventory-form inventory-form-wide" (ngSubmit)="addTransferLine()">
           <h2>Transfer antar lokasi</h2>
           <app-form-field label="Dari lokasi" forId="transferFrom" [required]="true"><select id="transferFrom" name="transferFrom" required [ngModel]="transferDraft().fromLocationId" (ngModelChange)="updateTransferDraft('fromLocationId', $event)">@for (location of locations(); track location.id) { <option [value]="location.id">{{ location.warehouseName }} · {{ location.code }}</option> }</select></app-form-field>
           <app-form-field label="Ke lokasi" forId="transferTo" [required]="true"><select id="transferTo" name="transferTo" required [ngModel]="transferDraft().toLocationId" (ngModelChange)="updateTransferDraft('toLocationId', $event)">@for (location of locations(); track location.id) { <option [value]="location.id">{{ location.warehouseName }} · {{ location.code }}</option> }</select></app-form-field>
@@ -287,7 +287,7 @@
       </section>
     } @else if (activeTab() === 'stocktake') {
       <section class="inventory-panel">
-        <form class="inventory-form inventory-form-wide" (ngSubmit)="addStocktakeLine()">
+        <form ngNativeValidate class="inventory-form inventory-form-wide" (ngSubmit)="addStocktakeLine()">
           <h2>Buat draft stock opname</h2>
           <app-form-field label="Tanggal hitung" forId="stocktakeDate" [required]="true"><input id="stocktakeDate" name="stocktakeDate" type="date" required [ngModel]="stocktakeDraft().countDate" (ngModelChange)="updateStocktakeDraft('countDate', $event)" /></app-form-field>
           <app-form-field label="Lokasi" forId="stocktakeLocation" [required]="true"><select id="stocktakeLocation" name="stocktakeLocation" required [ngModel]="stocktakeDraft().locationId" (ngModelChange)="updateStocktakeDraft('locationId', $event)">@for (location of locations(); track location.id) { <option [value]="location.id">{{ location.warehouseName }} · {{ location.code }}</option> }</select></app-form-field>

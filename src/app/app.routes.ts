@@ -25,6 +25,13 @@ export const routes: Routes = [
       import('./features/storefront/shared-wishlist-page').then((module) => module.SharedWishlistPage),
   },
   {
+    path: 'track/:token',
+    loadComponent: () =>
+      import('./features/storefront/public-order-tracking-page').then(
+        (module) => module.PublicOrderTrackingPage,
+      ),
+  },
+  {
     path: 'shop/register',
     loadComponent: () =>
       import('./features/storefront/customer-register-page').then(
@@ -145,6 +152,13 @@ export const routes: Routes = [
           ),
       },
       {
+        path: 'marketplace',
+        loadComponent: () =>
+          import('./features/admin/pages/marketplace-operations-page').then(
+            (module) => module.MarketplaceOperationsPage,
+          ),
+      },
+      {
         path: 'data-quality',
         loadComponent: () =>
           import('./features/admin/pages/data-quality/data-quality-page').then(
@@ -230,6 +244,20 @@ export const routes: Routes = [
         loadComponent: () =>
           import('./features/admin/pages/customer-analytics/customer-rfm-page').then(
             (module) => module.CustomerRfmPage,
+          ),
+      },
+      {
+        path: 'business-planning',
+        loadComponent: () =>
+          import('./features/admin/pages/business-planning/business-planning-page').then(
+            (module) => module.BusinessPlanningPage,
+          ),
+      },
+      {
+        path: 'business-risk',
+        loadComponent: () =>
+          import('./features/admin/pages/business-risk/business-risk-page').then(
+            (module) => module.BusinessRiskPage,
           ),
       },
       {
@@ -402,6 +430,13 @@ export const routes: Routes = [
         loadComponent: () =>
           import('./features/admin/pages/store-operations/store-operations-page').then(
             (module) => module.StoreOperationsPage,
+          ),
+      },
+      {
+        path: 'internal-workflows',
+        loadComponent: () =>
+          import('./features/admin/pages/internal-workflows/internal-workflows-page').then(
+            (module) => module.InternalWorkflowsPage,
           ),
       },
       {

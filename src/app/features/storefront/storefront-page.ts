@@ -6,6 +6,7 @@ import { firstValueFrom, interval, switchMap, take, takeWhile } from 'rxjs';
 import { AuthService } from '../../core/auth/auth.service';
 import { InventoryApiService } from '../../core/data-access/inventory-api.service';
 import { PosApiService } from '../../core/data-access/pos-api.service';
+import { ProductImageSearchApiService } from '../../core/data-access/product-image-search-api.service';
 import { StoreShippingApiService, StoreShippingQuote } from '../../core/data-access/store-shipping-api.service';
 import { CustomerAccountProfile, CustomerAddress } from '../../shared/models/identity.models';
 import { InventoryWarehouse } from '../admin/domain/models/inventory.models';
@@ -41,6 +42,7 @@ export class StorefrontPage implements OnInit {
   @ViewChild('barcodeVideo') private barcodeVideo?: ElementRef<HTMLVideoElement>;
   protected readonly auth = inject(AuthService);
   private readonly api = inject(PosApiService);
+  private readonly imageSearchApi = inject(ProductImageSearchApiService);
   private readonly shippingApi = inject(StoreShippingApiService);
   private readonly inventoryApi = inject(InventoryApiService);
   private readonly reorderHandoff = inject(StoreReorderHandoffService);
@@ -56,6 +58,8 @@ export class StorefrontPage implements OnInit {
   protected readonly selectedAddressId = signal('');
   protected readonly currentSale = signal<Sale | null>(null);
   protected readonly search = signal('');
+  protected readonly imageSearchResults = signal<Product[] | null>(null);
+  protected readonly imageSearching = signal(false);
   protected readonly scannedBarcode = signal('');
   protected readonly barcodeScanning = signal(false);
   protected readonly fulfillmentType = signal<'pickup' | 'delivery'>('pickup');
@@ -74,7 +78,8 @@ export class StorefrontPage implements OnInit {
   protected readonly isCustomer = computed(() => this.auth.user()?.role === 'customer');
   protected readonly filteredProducts = computed(() => {
     const term = this.search().trim().toLowerCase();
-    return this.products().filter((product) =>
+    const source = this.imageSearchResults() ?? this.products();
+    return source.filter((product) =>
       !term || `${product.name} ${product.sku} ${product.category}`.toLowerCase().includes(term),
     );
   });
@@ -87,20 +92,15 @@ export class StorefrontPage implements OnInit {
 
   ngOnInit(): void {
     this.destroyRef.onDestroy(() => this.stopBarcodeScan());
-    this.api.getProducts({ page: 1, limit: 100 }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: (page) => {
-        const products = page.data.filter((product) => product.active);
-        this.products.set(products);
-        this.restoreReorder(products);
-        this.loading.set(false);
-      },
-      error: (error: unknown) => {
-        this.errorMessage.set(apiErrorMessage(error, 'Katalog tidak dapat dimuat.'));
-        this.loading.set(false);
-      },
-    });
-
     if (this.isCustomer()) this.loadCustomerCheckoutData();
+    else this.loadProducts();
+  }
+
+  protected selectWarehouse(warehouseId: string): void {
+    this.selectedWarehouseId.set(warehouseId);
+    const warehouse = this.warehouses().find((item) => item.id === warehouseId);
+    if (warehouse) this.pickupLocation.set(warehouse.name);
+    this.loadProducts(warehouseId);
   }
 
   protected addToCart(product: Product): void {
@@ -114,6 +114,36 @@ export class StorefrontPage implements OnInit {
     });
     this.shippingQuote.set(null);
     this.successMessage.set('');
+  }
+
+  protected updateSearch(value: string): void {
+    this.search.set(value);
+    if (value) this.imageSearchResults.set(null);
+  }
+
+  protected async searchProductsByImage(event: Event): Promise<void> {
+    const input = event.target as HTMLInputElement;
+    const image = input.files?.[0];
+    input.value = '';
+    if (!image) return;
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(image.type) || image.size > 5 * 1024 * 1024) {
+      this.errorMessage.set('Pilih foto JPEG, PNG, atau WebP dengan ukuran maksimum 5 MB.');
+      return;
+    }
+    this.imageSearching.set(true);
+    this.errorMessage.set('');
+    try {
+      const result = await firstValueFrom(this.imageSearchApi.search(image));
+      this.imageSearchResults.set(result.products);
+      this.search.set('');
+      this.successMessage.set(result.products.length
+        ? `Ditemukan ${result.products.length} produk dari foto${result.queryTerms.length ? `: ${result.queryTerms.slice(0, 4).join(', ')}` : ''}.`
+        : 'Tidak ditemukan produk yang cocok dari foto tersebut.');
+    } catch (error) {
+      this.errorMessage.set(apiErrorMessage(error, 'Pencarian dari foto gagal.'));
+    } finally {
+      this.imageSearching.set(false);
+    }
   }
 
   protected async scanBarcode(): Promise<void> {
@@ -347,10 +377,30 @@ export class StorefrontPage implements OnInit {
         if (preferred) {
           this.selectedWarehouseId.set(preferred.id);
           this.pickupLocation.set(preferred.name);
+          this.loadProducts(preferred.id);
+        } else {
+          this.loadProducts();
         }
       },
       error: (error: unknown) => this.errorMessage.set(apiErrorMessage(error, 'Pilihan gudang tidak dapat dimuat.')),
     });
+  }
+
+  private loadProducts(warehouseId?: string): void {
+    this.loading.set(true);
+    this.api.getProducts({ page: 1, limit: 100, ...(warehouseId ? { warehouseId } : {}) })
+      .pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+        next: (page) => {
+          const products = page.data.filter((product) => product.active);
+          this.products.set(products);
+          this.restoreReorder(products);
+          this.loading.set(false);
+        },
+        error: (error: unknown) => {
+          this.errorMessage.set(apiErrorMessage(error, 'Katalog tidak dapat dimuat.'));
+          this.loading.set(false);
+        },
+      });
   }
 
   private restoreReorder(products: Product[]): void {

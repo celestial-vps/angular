@@ -1,7 +1,10 @@
 import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
 import { CurrencyPipe, DatePipe, JsonPipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
+import { Router } from '@angular/router';
+import { AuthService } from '../../../../core/auth/auth.service';
 import { HrisGovernanceApiService, HrisGovernanceAnalytics, HrisGovernanceRecord } from '../../../../core/data-access/hris-governance-api.service';
+import { UiAdminShell } from '../../../../shared/ui/admin-shell/ui-admin-shell';
 
 const RECORD_TYPES = [
   ['vacant_position','Posisi kosong'],['employment_status_change','Perubahan status kerja'],['probation_review','Evaluasi masa percobaan'],
@@ -35,9 +38,11 @@ const RECORD_TYPES = [
   ['internal_obligation','Kalender kewajiban HR'],['hr_template','Template HR'],['data_quality_task','Perbaikan kualitas data']
 ] as const;
 
-@Component({ selector: 'app-hris-governance-page', standalone: true, imports: [CurrencyPipe, DatePipe, JsonPipe, FormsModule],
+@Component({ selector: 'app-hris-governance-page', standalone: true, imports: [CurrencyPipe, DatePipe, JsonPipe, FormsModule, UiAdminShell],
   templateUrl: './governance-page.html', styleUrl: './governance-page.scss', changeDetection: ChangeDetectionStrategy.OnPush })
 export class HrisGovernancePage implements OnInit {
+  private readonly auth = inject(AuthService);
+  private readonly router = inject(Router);
   private readonly api = inject(HrisGovernanceApiService);
   protected readonly types = RECORD_TYPES;
   protected readonly records = signal<HrisGovernanceRecord[]>([]);
@@ -172,4 +177,8 @@ export class HrisGovernancePage implements OnInit {
     return null;
   }
   private fail(error: unknown): void { this.busy.set(false); this.error.set(error instanceof Error ? error.message : 'Permintaan gagal diproses.'); }
+
+  protected logout(): void {
+    this.auth.logout().subscribe({ next: () => void this.router.navigate(['/login']), error: () => void this.router.navigate(['/login']) });
+  }
 }

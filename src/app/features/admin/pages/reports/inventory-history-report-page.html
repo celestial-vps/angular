@@ -23,7 +23,7 @@
       </div>
     }
 
-    <form class="report-filter inventory-history-filter" (ngSubmit)="load()">
+    <form ngNativeValidate class="report-filter inventory-history-filter" (ngSubmit)="load()">
       <app-form-field label="Dari tanggal" forId="inventoryReportFrom" [required]="true">
         <input id="inventoryReportFrom" name="from" type="date" required [ngModel]="from()" (ngModelChange)="updateFrom($event)" />
       </app-form-field>

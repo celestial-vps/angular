@@ -1,0 +1,25 @@
+<app-admin-shell title="Pusat Layanan Internal" description="Kelola kasus pelanggan, persetujuan harga, dan pengumuman internal." eyebrow="LAYANAN & KONTROL">
+  <section class="workflow-page">
+    <header><div><h1>Pusat Layanan Internal</h1><p>Kelola keluhan pelanggan, persetujuan harga, dan pengumuman cabang.</p></div></header>
+    @if (error()) { <p class="message error">{{ error() }}</p> }
+    @if (notice()) { <p class="message success">{{ notice() }}</p> }
+    <nav class="tabs" aria-label="Jenis pekerjaan">
+      <button type="button" [class.active]="tab()==='cases'" (click)="selectTab('cases')">Kasus layanan</button>
+      <button type="button" [class.active]="tab()==='prices'" (click)="selectTab('prices')">Persetujuan harga</button>
+      <button type="button" [class.active]="tab()==='announcements'" (click)="selectTab('announcements')">Pengumuman</button>
+    </nav>
+    @if (loading()) { <p>Memuat data…</p> }
+    @if (tab()==='cases') {
+      <div class="panel create-case">
+        <h2>Buat kasus layanan</h2>
+        <label>Judul<input [ngModel]="title()" (ngModelChange)="setTitle($event)" maxlength="180"></label>
+        <label>Kategori<select [ngModel]="category()" (ngModelChange)="setCategory($event)"><option value="complaint">Keluhan</option><option value="return">Retur</option><option value="product_question">Pertanyaan produk</option><option value="delivery">Pengiriman</option><option value="payment">Pembayaran</option><option value="other">Lainnya</option></select></label>
+        <label>Uraian<textarea [ngModel]="description()" (ngModelChange)="setDescription($event)" rows="3"></textarea></label>
+        <button type="button" (click)="createCase()">Simpan kasus</button>
+      </div>
+      <div class="cards">@for (row of cases(); track row['id']) { <article class="panel"><div class="row"><h3>{{ asText(row['title']) }}</h3><span class="priority">{{ asText(row['priority']) }}</span></div><p>{{ asText(row['description']) }}</p><small>{{ asText(row['customerName']) }} · {{ asText(row['category']) }} · tenggat {{ asText(row['dueAt']) }}</small>@if(row['status']!=='resolved'&&row['status']!=='closed'){<button type="button" (click)="resolveCase(row['id'])">Tandai selesai</button>}</article> } @empty { <p>Belum ada kasus terbuka.</p> }</div>
+    }
+    @if (tab()==='prices') { <div class="cards">@for(row of prices();track row['id']){<article class="panel"><h3>{{ asText(row['productName']) }} <small>{{ asText(row['sku']) }}</small></h3><p>Harga {{ asText(row['previousPrice']) }} → {{ asText(row['requestedPrice']) }}</p><p>{{ asText(row['reason']) }}</p><small>Diminta oleh {{ asText(row['requesterName']) }}</small><div class="row"><button type="button" (click)="decidePrice(row,'approved')">Setujui</button><button class="secondary" type="button" (click)="decidePrice(row,'rejected')">Tolak</button></div></article>} @empty {<p>Tidak ada permintaan harga yang menunggu.</p>}</div> }
+    @if (tab()==='announcements') { <div class="cards">@for(row of announcements();track row.id){<article class="panel"><div class="row"><h3>{{ row.title }}</h3>@if(!row.read){<button type="button" (click)="markRead(row.id)">Tandai dibaca</button>}@else{<span class="read">Sudah dibaca</span>}</div><p>{{ row.body }}</p><small>{{ row.startsAt | date:'medium' }}</small></article>} @empty {<p>Belum ada pengumuman aktif.</p>}</div> }
+  </section>
+</app-admin-shell>

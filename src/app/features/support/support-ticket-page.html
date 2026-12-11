@@ -12,7 +12,7 @@
   <div class="support-layout">
     <section class="support-panel">
       @if (!isAdmin) {
-        <form class="support-form" (ngSubmit)="createTicket()">
+        <form ngNativeValidate class="support-form" (ngSubmit)="createTicket()">
           <h2>Buat tiket baru</h2>
           <label for="supportSubject">Subjek</label>
           <input id="supportSubject" name="subject" required minlength="3" maxlength="160"
@@ -79,7 +79,7 @@
         </div>
         <p class="support-empty">Percakapan diperbarui otomatis setiap beberapa detik.</p>
         @if (ticket.status !== 'closed') {
-          <form class="support-reply" (ngSubmit)="sendReply()">
+          <form ngNativeValidate class="support-reply" (ngSubmit)="sendReply()">
             <label for="supportReply">Balas percakapan</label>
             <textarea id="supportReply" name="reply" required maxlength="2000"
               [ngModel]="reply()" (ngModelChange)="reply.set($event)"></textarea>
@@ -97,7 +97,7 @@
   <section class="support-panel support-knowledge" aria-label="Basis pengetahuan">
     <header class="support-knowledge-heading">
       <div><p class="support-eyebrow">PANDUAN DAN SOLUSI</p><h2>Basis pengetahuan</h2></div>
-      <form class="support-knowledge-search" (ngSubmit)="searchKnowledgeArticles()">
+      <form ngNativeValidate class="support-knowledge-search" (ngSubmit)="searchKnowledgeArticles()">
         <input id="knowledgeSearch" name="knowledgeSearch" type="search" placeholder="Cari artikel..."
             aria-label="Cari artikel" [ngModel]="knowledgeSearch()" (ngModelChange)="knowledgeSearch.set($event)" />
         <button type="submit" class="support-button secondary">Cari</button>
@@ -105,7 +105,7 @@
     </header>
 
     @if (isAdmin) {
-      <form class="support-form support-article-editor" (ngSubmit)="saveKnowledgeArticle()">
+      <form ngNativeValidate class="support-form support-article-editor" (ngSubmit)="saveKnowledgeArticle()">
         <h3>{{ editingArticleId() ? 'Perbarui artikel' : 'Tambah artikel' }}</h3>
         <label for="knowledgeTitle">Judul</label>
         <input id="knowledgeTitle" name="knowledgeTitle" required minlength="3" maxlength="180"

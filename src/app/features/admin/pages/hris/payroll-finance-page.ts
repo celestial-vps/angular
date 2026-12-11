@@ -1,10 +1,13 @@
 import { ChangeDetectionStrategy, Component, inject, OnInit, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
+import { Router } from '@angular/router';
+import { AuthService } from '../../../../core/auth/auth.service';
 import { HrisApiService } from '../../../../core/data-access/hris-api.service';
 import { HrisEmployee, HrisPayrollRun } from '../../domain/models/hris.models';
 import { apiErrorMessage } from '../../../../shared/utils/api-error-message';
 import { formatMoney } from '../../../../shared/utils/format-money';
+import { UiAdminShell } from '../../../../shared/ui/admin-shell/ui-admin-shell';
 
 const firstOfNextMonth = (): string => {
   const now = new Date();
@@ -13,12 +16,14 @@ const firstOfNextMonth = (): string => {
 
 @Component({
   selector: 'app-payroll-finance-page',
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, UiAdminShell],
   templateUrl: './payroll-finance-page.html',
   styleUrl: './payroll-finance-page.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class PayrollFinancePage implements OnInit {
+  private readonly auth = inject(AuthService);
+  private readonly router = inject(Router);
   private readonly api = inject(HrisApiService);
   protected readonly runs = signal<HrisPayrollRun[]>([]);
   protected readonly entries = signal<Array<Record<string, unknown>>>([]);
@@ -351,4 +356,8 @@ export class PayrollFinancePage implements OnInit {
   }
 
   private fail(error: unknown): void { this.error.set(apiErrorMessage(error, 'Data payroll-keuangan gagal dimuat.')); }
+
+  protected logout(): void {
+    this.auth.logout().subscribe({ next: () => void this.router.navigate(['/login']), error: () => void this.router.navigate(['/login']) });
+  }
 }

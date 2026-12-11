@@ -15,7 +15,7 @@
     </div>
     <app-spreadsheet-import [columns]="importColumns" [busy]="importing()" (importRows)="importEquipment($event)" />
     <div class="management-grid">
-      <form class="admin-form-card" (ngSubmit)="save()">
+      <form ngNativeValidate class="admin-form-card" (ngSubmit)="save()">
         <div class="form-card-heading">
           <div><h3>{{ editingId() ? 'Ubah peralatan' : 'Tambah peralatan' }}</h3><p>Data harga dan tanggal perolehan aset.</p></div>
           @if (editingId()) { <button class="text-button" type="button" (click)="reset()">Batal ubah</button> }
@@ -34,7 +34,7 @@
           <app-form-field label="Servis terakhir" forId="equipmentLastService"><input id="equipmentLastService" name="equipmentLastService" type="date" [ngModel]="draft().lastMaintenanceDate" (ngModelChange)="update('lastMaintenanceDate', $event || null)" /></app-form-field>
           <app-form-field label="Servis berikutnya" forId="equipmentNextService"><input id="equipmentNextService" name="equipmentNextService" type="date" [ngModel]="draft().nextMaintenanceDate" (ngModelChange)="update('nextMaintenanceDate', $event || null)" /></app-form-field>
           <app-form-field label="Status" forId="equipmentStatus" [required]="true">
-            <select id="equipmentStatus" name="equipmentStatus" [ngModel]="draft().status" (ngModelChange)="update('status', $event)">
+            <select required id="equipmentStatus" name="equipmentStatus" [ngModel]="draft().status" (ngModelChange)="update('status', $event)">
               <option value="active">Digunakan</option><option value="maintenance">Perawatan</option><option value="disposed">Dihapus</option>
             </select>
           </app-form-field>

@@ -37,7 +37,7 @@
 
     <app-spreadsheet-import [columns]="productImportColumns" [uniqueBy]="productImportUniqueKeys" [busy]="importingProducts()" (importRows)="importProducts($event)" />
     <div class="management-grid">
-      <form id="product-form" class="admin-form-card" (ngSubmit)="saveProduct()">
+      <form ngNativeValidate id="product-form" class="admin-form-card" (ngSubmit)="saveProduct()">
         <div class="form-card-heading">
           <div>
             <h3>{{ editingProductId() ? 'Ubah produk' : 'Tambah produk baru' }}</h3>
@@ -269,7 +269,7 @@
               </div>
               <button class="text-button" type="button" (click)="closeBarcodeAliases()">Tutup</button>
             </div>
-            <form class="form-grid" (ngSubmit)="saveBarcodeAlias()">
+            <form ngNativeValidate class="form-grid" (ngSubmit)="saveBarcodeAlias()">
               <app-form-field label="Barcode" forId="productAliasBarcode" [required]="true">
                 <input id="productAliasBarcode" name="productAliasBarcode" required maxlength="120" [ngModel]="barcodeAliasDraft().barcode" (ngModelChange)="updateBarcodeAliasDraft('barcode', $event)" />
               </app-form-field>
@@ -396,7 +396,7 @@
     <div class="admin-section-heading">
       <div><h2 id="shipping-rates-heading">Tarif pengiriman per zona</h2><p>Prefix kode pos terpanjang yang cocok akan digunakan. Tarif dihitung dari biaya dasar ditambah berat × tarif per kg.</p></div>
     </div>
-    <form class="admin-form-card" (ngSubmit)="saveShippingZone()">
+    <form ngNativeValidate class="admin-form-card" (ngSubmit)="saveShippingZone()">
       <div class="form-grid">
         <app-form-field label="Nama zona" forId="shippingZoneName" [required]="true"><input id="shippingZoneName" name="shippingZoneName" required maxlength="120" [ngModel]="shippingZoneDraft().name" (ngModelChange)="updateShippingZone('name', $event)" /></app-form-field>
         <app-form-field label="Prefix kode pos" forId="shippingZonePrefix" [required]="true"><input id="shippingZonePrefix" name="shippingZonePrefix" required inputmode="numeric" pattern="[0-9]{1,10}" maxlength="10" [ngModel]="shippingZoneDraft().postalPrefix" (ngModelChange)="updateShippingZone('postalPrefix', $event)" /></app-form-field>

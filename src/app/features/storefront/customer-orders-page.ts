@@ -22,6 +22,7 @@ import { CustomerReturnRequestRecord, ReturnableSale, SalesReturnRequest } from 
 import { ProductWarrantyClaim } from '../admin/domain/models/product-warranty.models';
 import { apiErrorMessage } from '../../shared/utils/api-error-message';
 import { StoreReorderHandoffService } from './store-reorder-handoff.service';
+import { PublicOrderTrackingApiService } from '../../core/data-access/public-order-tracking-api.service';
 
 @Component({
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -37,6 +38,7 @@ export class CustomerOrdersPage implements OnInit {
   private readonly loyaltyApi = inject(PosOperationsApiService);
   private readonly router = inject(Router);
   private readonly reorderHandoff = inject(StoreReorderHandoffService);
+  private readonly trackingApi = inject(PublicOrderTrackingApiService);
   private readonly destroyRef = inject(DestroyRef);
 
   protected readonly profile = signal<CustomerAccountProfile | null>(null);
@@ -58,6 +60,7 @@ export class CustomerOrdersPage implements OnInit {
   protected readonly scheduleInterval = signal(1);
   protected readonly savingSchedule = signal(false);
   protected readonly orders = signal<Sale[]>([]);
+  protected readonly publicTrackingLinks = signal<Record<string, string>>({});
   protected readonly returns = signal<SaleReturnSummary[]>([]);
   protected readonly returnRequests = signal<CustomerReturnRequestRecord[]>([]);
   protected readonly warrantyClaims = signal<ProductWarrantyClaim[]>([]);
@@ -75,6 +78,13 @@ export class CustomerOrdersPage implements OnInit {
   protected readonly submittingWarrantyClaim = signal(false);
   protected readonly loading = signal(true);
   protected readonly errorMessage = signal('');
+
+  protected createTrackingLink(sale: Sale): void {
+    this.trackingApi.createLink(sale.id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: ({ url }) => this.publicTrackingLinks.update((links) => ({ ...links, [sale.id]: url })),
+      error: (error: unknown) => this.errorMessage.set(apiErrorMessage(error, 'Tautan pelacakan tidak dapat dibuat.')),
+    });
+  }
 
   ngOnInit(): void {
     this.api.getMyCustomerProfile().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({

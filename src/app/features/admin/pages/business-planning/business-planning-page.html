@@ -1,0 +1,105 @@
+<app-admin-shell title="Perencanaan bisnis" description="Simulasikan laba, kapasitas cabang, inflasi, dan kebutuhan modal dengan asumsi yang tersimpan." eyebrow="ANALITIK & PERENCANAAN" roleLabel="Administrator" (logout)="logout()">
+  <main class="business-planning-page">
+    @if (error()) { <p class="planning-alert error" role="alert">{{ error() }}</p> }
+    @if (success()) { <p class="planning-alert success" role="status">{{ success() }}</p> }
+
+    <section class="planning-panel">
+      <h2>Buat proyeksi</h2>
+      <p>Basis penjualan dihitung dari transaksi selesai. Jika data historis belum ada, isi nilai fallback.</p>
+      <div class="planning-form">
+        <label>Nama skenario<input [ngModel]="draft().name" (ngModelChange)="update('name', $event)" /></label>
+        <label>Cabang (kosong = semua cabang)<select [ngModel]="draft().branchId ?? ''" (ngModelChange)="update('branchId', $event || null)"><option value="">Semua cabang</option>@for (branch of branches(); track branch.id) { <option [value]="branch.id">{{ branch.code }} · {{ branch.name }}</option> }</select></label>
+        <label>Bulan data dasar<input type="number" min="1" max="24" [ngModel]="draft().baselineMonths" (ngModelChange)="update('baselineMonths', +$event)" /></label>
+        <label>Bulan proyeksi<input type="number" min="1" max="36" [ngModel]="draft().projectionMonths" (ngModelChange)="update('projectionMonths', +$event)" /></label>
+        <label>Penjualan bulanan fallback (Rp)<input type="number" min="0" [ngModel]="draft().fallbackMonthlyRevenue" (ngModelChange)="update('fallbackMonthlyRevenue', +$event)" /></label>
+        <label>Margin fallback (%)<input type="number" min="0" max="99.99" step="0.1" [ngModel]="draft().fallbackMarginPct" (ngModelChange)="update('fallbackMarginPct', +$event)" /></label>
+        <label>Biaya tetap bulanan (Rp)<input type="number" min="0" [ngModel]="draft().monthlyFixedCost" (ngModelChange)="update('monthlyFixedCost', +$event)" /></label>
+        <label>Alokasi biaya kantor pusat/bulan (Rp)<input type="number" min="0" [ngModel]="draft().monthlyHeadOfficeAllocation" (ngModelChange)="update('monthlyHeadOfficeAllocation', +$event)" /></label>
+        <label>Biaya tenaga kerja bulanan (Rp)<input type="number" min="0" [ngModel]="draft().monthlyLaborCost" (ngModelChange)="update('monthlyLaborCost', +$event)" /></label>
+        <label>Kenaikan upah per bulan (%)<input type="number" min="-50" max="200" step="0.1" [ngModel]="draft().wageIncreasePct" (ngModelChange)="update('wageIncreasePct', +$event)" /></label>
+        <label>Biaya logistik bulanan (Rp)<input type="number" min="0" [ngModel]="draft().monthlyLogisticsCost" (ngModelChange)="update('monthlyLogisticsCost', +$event)" /></label>
+        <label>Kenaikan biaya logistik (%)<input type="number" min="-50" max="500" step="0.1" [ngModel]="draft().logisticsIncreasePct" (ngModelChange)="update('logisticsIncreasePct', +$event)" /></label>
+        <label>Biaya transisi pemasok (Rp)<input type="number" min="0" [ngModel]="draft().supplierTransitionCost" (ngModelChange)="update('supplierTransitionCost', +$event)" /></label>
+        <label>Pertumbuhan normal per bulan (%)<input type="number" min="-100" max="200" step="0.1" [ngModel]="draft().monthlySalesGrowthPct" (ngModelChange)="update('monthlySalesGrowthPct', +$event)" /></label>
+        <label>Pertumbuhan optimistis (%)<input type="number" min="-100" max="300" step="0.1" [ngModel]="draft().optimisticGrowthPct" (ngModelChange)="update('optimisticGrowthPct', +$event)" /></label>
+        <label>Pertumbuhan konservatif (%)<input type="number" min="-100" max="200" step="0.1" [ngModel]="draft().conservativeGrowthPct" (ngModelChange)="update('conservativeGrowthPct', +$event)" /></label>
+        <label>Inflasi bulanan (%)<input type="number" min="0" max="100" step="0.1" [ngModel]="draft().inflationPct" (ngModelChange)="update('inflationPct', +$event)" /></label>
+        <label>Kenaikan biaya pemasok/bulan (%)<input type="number" min="0" max="100" step="0.1" [ngModel]="draft().supplierCostInflationPct ?? 0" (ngModelChange)="update('supplierCostInflationPct', +$event)" /><small>Kosongkan/0 untuk memakai angka inflasi umum.</small></label>
+        <label>Perubahan kurs impor (%)<input type="number" min="-100" max="500" step="0.1" [ngModel]="draft().exchangeRateChangePct" (ngModelChange)="update('exchangeRateChangePct', +$event)" /></label>
+        <label>Porsi HPP barang impor (%)<input type="number" min="0" max="100" [ngModel]="draft().importedCostSharePct" (ngModelChange)="update('importedCostSharePct', +$event)" /></label>
+        <label>Porsi inflasi diteruskan ke harga (%)<input type="number" min="0" max="100" step="1" [ngModel]="draft().pricePassThroughPct" (ngModelChange)="update('pricePassThroughPct', +$event)" /></label>
+        <label>Hari buka per bulan<input type="number" min="1" max="31" [ngModel]="draft().openDaysPerMonth" (ngModelChange)="update('openDaysPerMonth', +$event)" /></label>
+        <label>Jam buka saat ini per hari<input type="number" min="1" max="24" step="0.5" [ngModel]="draft().currentHoursPerDay" (ngModelChange)="update('currentHoursPerDay', +$event)" /></label>
+        <label>Jam buka rencana per hari<input type="number" min="1" max="24" step="0.5" [ngModel]="draft().plannedHoursPerDay" (ngModelChange)="update('plannedHoursPerDay', +$event)" /></label>
+        <label>Elastisitas penjualan terhadap jam buka<input type="number" min="0" max="2" step="0.1" [ngModel]="draft().hoursSalesElasticity" (ngModelChange)="update('hoursSalesElasticity', +$event)" /></label>
+        <label>Kapasitas transaksi per jam<input type="number" min="0" [ngModel]="draft().transactionsPerHourCapacity" (ngModelChange)="update('transactionsPerHourCapacity', +$event)" /></label>
+        <label>Jumlah staf operasional<input type="number" min="0" [ngModel]="draft().staffCount" (ngModelChange)="update('staffCount', +$event)" /></label>
+        <label>Transaksi per staf per jam<input type="number" min="0" step="0.1" [ngModel]="draft().transactionsPerStaffPerHour" (ngModelChange)="update('transactionsPerStaffPerHour', +$event)" /></label>
+        <label>Kapasitas gudang, order per hari<input type="number" min="0" [ngModel]="draft().warehouseOrdersPerDay" (ngModelChange)="update('warehouseOrdersPerDay', +$event)" /></label>
+        <label>Rata-rata nilai keranjang (Rp)<input type="number" min="0" [ngModel]="draft().averageBasket" (ngModelChange)="update('averageBasket', +$event)" /></label>
+        <label>Utilisasi target kapasitas (%)<input type="number" min="0" max="100" [ngModel]="draft().targetUtilizationPct" (ngModelChange)="update('targetUtilizationPct', +$event)" /></label>
+        <label>Deposit/sewa awal cabang (Rp)<input type="number" min="0" [ngModel]="draft().rentDepositCapital" (ngModelChange)="update('rentDepositCapital', +$event)" /></label>
+        <label>Renovasi dan fit-out (Rp)<input type="number" min="0" [ngModel]="draft().renovationCapital" (ngModelChange)="update('renovationCapital', +$event)" /></label>
+        <label>Peralatan awal (Rp)<input type="number" min="0" [ngModel]="draft().equipmentCapital" (ngModelChange)="update('equipmentCapital', +$event)" /></label>
+        <label>Persediaan awal (Rp)<input type="number" min="0" [ngModel]="draft().initialInventoryCapital" (ngModelChange)="update('initialInventoryCapital', +$event)" /></label>
+        <label>Perizinan (Rp)<input type="number" min="0" [ngModel]="draft().licensingCapital" (ngModelChange)="update('licensingCapital', +$event)" /></label>
+        <label>Pemasaran pembukaan (Rp)<input type="number" min="0" [ngModel]="draft().launchMarketingCapital" (ngModelChange)="update('launchMarketingCapital', +$event)" /></label>
+        <label>Cadangan modal kerja (Rp)<input type="number" min="0" [ngModel]="draft().workingCapitalReserve" (ngModelChange)="update('workingCapitalReserve', +$event)" /></label>
+        <label>Bulan perlindungan dana darurat<input type="number" min="1" max="12" [ngModel]="draft().emergencyFundMonths" (ngModelChange)="update('emergencyFundMonths', +$event)" /></label>
+        <label>Penurunan penjualan mendadak (%)<input type="number" min="1" max="100" [ngModel]="draft().stressSalesDropPct" (ngModelChange)="update('stressSalesDropPct', +$event)" /></label>
+        <label>Pergeseran bauran ke kategori margin tertinggi (poin %)<input type="number" min="0" max="50" [ngModel]="draft().categoryMixShiftPct" (ngModelChange)="update('categoryMixShiftPct', +$event)" /></label>
+        <label>Tanggal tinjauan asumsi berikutnya<input type="date" [ngModel]="draft().reviewDueAt ?? ''" (ngModelChange)="update('reviewDueAt', $event || null)" /></label>
+        <label>Rencana tanggal pembukaan cabang<input type="date" [ngModel]="draft().plannedOpeningDate ?? ''" (ngModelChange)="update('plannedOpeningDate', $event || null)" /></label>
+        <label>Anggaran pembukaan cabang (Rp)<input type="number" min="0" [ngModel]="draft().openingBudget" (ngModelChange)="update('openingBudget', +$event)" /></label>
+        <label>Batas margin minimum (%)<input type="number" min="0" max="99.99" step="0.1" [ngModel]="draft().minimumMarginPct" (ngModelChange)="update('minimumMarginPct', +$event)" /></label>
+        <label>Target penjualan bulanan manual (Rp, 0 = dari kapasitas)<input type="number" min="0" [ngModel]="draft().targetMonthlyRevenue" (ngModelChange)="update('targetMonthlyRevenue', +$event)" /></label>
+      </div>
+      <button type="button" class="planning-button" [disabled]="saving()" (click)="simulate()">{{ saving() ? 'Menghitung…' : 'Simpan & hitung proyeksi' }}</button>
+    </section>
+
+    @if (scenario(); as result) {
+      <section class="planning-panel">
+        <h2>{{ result.name }}</h2>
+        <div class="planning-metrics">
+          <article><small>Penjualan bulanan dasar</small><strong>{{ money(result.baseline.monthlyRevenue) }}</strong></article>
+          <article><small>Margin kotor dasar</small><strong>{{ result.baseline.grossMarginPct }}%</strong></article>
+          <article><small>Kapasitas penjualan/bulan</small><strong>{{ money(result.snapshot.capacityMonthlyRevenue) }}</strong></article>
+          <article><small>Target penjualan/bulan</small><strong>{{ money(result.snapshot.targetMonthlyRevenue) }}</strong></article>
+          <article><small>Estimasi modal cabang</small><strong>{{ money(result.snapshot.estimatedBranchStartupCapital) }}</strong></article>
+          <article><small>Dampak perubahan jam</small><strong>{{ result.snapshot.hoursChangeRevenueFactor }}×</strong></article>
+          <article><small>Estimasi dana darurat</small><strong>{{ money(result.snapshot.emergencyFundEstimate) }}</strong></article>
+          <article><small>Kontribusi bauran margin</small><strong>{{ result.snapshot.currentWeightedCategoryMarginPct }}% → {{ result.snapshot.optimizedProductMixMarginPct }}%</strong></article>
+        </div>
+        @if (result.riskSummary.length) { <div class="planning-risks"><h3>Risiko dan peringatan</h3>@for (risk of result.riskSummary; track risk.code) { <p [class.high-risk]="risk.level === 'high'">{{ risk.message }}</p> }</div> }
+        <div class="projection-grid">
+          @for (projection of result.projections; track projection.key) {
+            <article class="projection-card"><h3>{{ projection.label }} · {{ projection.monthlyGrowthPct }}% / bulan</h3><p>Perkiraan balik modal: {{ projection.paybackMonth ? 'bulan ke-' + projection.paybackMonth : 'belum tercapai pada periode proyeksi' }}</p>
+              <div class="planning-table-wrap"><table><thead><tr><th>Bulan</th><th>Penjualan</th><th>HPP + kurs</th><th>Tenaga kerja</th><th>Logistik</th><th>Biaya transisi</th><th>Total biaya operasional</th><th>Laba</th></tr></thead><tbody>
+                @for (month of projection.months; track month.month) { <tr><td>{{ month.month | date:'MMM y' }}</td><td>{{ money(month.revenue) }}</td><td>{{ money(month.costOfGoods) }}<small>Efek kurs {{ money(month.fxCost) }}</small></td><td>{{ money(month.laborCost) }}</td><td>{{ money(month.logisticsCost) }}</td><td>{{ money(month.supplierTransitionCost) }}</td><td>{{ money(month.operatingCost) }}</td><td>{{ money(month.profit) }}</td></tr> }
+              </tbody></table></div>
+            </article>
+          }
+        </div>
+        <div class="planning-grid-two">
+          <section><h3>Ketergantungan produk</h3><div class="planning-table-wrap"><table><thead><tr><th>Produk</th><th>SKU</th><th>Kontribusi</th></tr></thead><tbody>@for (item of result.snapshot.productRevenueConcentration; track item.sku) { <tr><td>{{ item.productName }}</td><td>{{ item.sku }}</td><td>{{ item.sharePct }}%</td></tr> } @empty { <tr><td colspan="3">Belum ada data produk.</td></tr> }</tbody></table></div></section>
+          <section><h3>Produk di bawah batas margin</h3><div class="planning-table-wrap"><table><thead><tr><th>Produk</th><th>SKU</th><th>Margin</th></tr></thead><tbody>@for (item of result.snapshot.lowMarginProducts; track item.sku) { <tr><td>{{ item.name }}</td><td>{{ item.sku }}</td><td>{{ item.marginPct }}%</td></tr> } @empty { <tr><td colspan="3">Tidak ada produk di bawah batas.</td></tr> }</tbody></table></div></section>
+        </div>
+        <div class="planning-grid-two">
+          <section><h3>Titik impas kategori dan cabang</h3><div class="planning-table-wrap"><table><thead><tr><th>Cabang</th><th>Kategori</th><th>Margin</th><th>Alokasi biaya tetap</th><th>Penjualan titik impas/bulan</th></tr></thead><tbody>@for (item of result.snapshot.categoryBreakEven; track item.branchName + item.category) { <tr><td>{{ item.branchName }}</td><td>{{ item.category }}</td><td>{{ item.marginPct }}%</td><td>{{ money(item.allocatedFixedCost) }}</td><td>{{ item.breakEvenRevenue === null ? 'Tidak tercapai (margin ≤ 0)' : money(item.breakEvenRevenue) }}</td></tr> } @empty { <tr><td colspan="5">Belum ada data kategori untuk dihitung.</td></tr> }</tbody></table></div></section>
+          <section><h3>Kapasitas operasi bulanan</h3><p>Staf: {{ money(result.snapshot.staffMonthlyCapacityRevenue) }} · Gudang: {{ money(result.snapshot.warehouseMonthlyCapacityRevenue) }} · Batas efektif: {{ money(result.snapshot.capacityMonthlyRevenue) }}</p><p>Volatilitas penjualan bulanan: {{ money(result.snapshot.salesVolatilityMonthlyStdDev) }}</p></section>
+        </div>
+        <section class="planning-progress">
+          <h3>Rencana pembukaan cabang</h3><p>Rencana {{ result.plannedOpeningDate ? (result.plannedOpeningDate | date:'mediumDate') : 'belum diatur' }} · Anggaran {{ money(result.assumptions.openingBudget) }} · Aktual {{ result.actualOpeningDate ? (result.actualOpeningDate | date:'mediumDate') : 'belum dibuka' }} · Modal aktual {{ result.actualStartupCapital === null ? 'belum dicatat' : money(result.actualStartupCapital) }} @if (result.openingDateVarianceDays !== undefined && result.openingDateVarianceDays !== null) { · Selisih tanggal {{ result.openingDateVarianceDays }} hari } @if (result.openingBudgetVariance !== undefined && result.openingBudgetVariance !== null) { · Selisih modal {{ money(result.openingBudgetVariance) }} }</p>
+          <div class="progress-fields"><label>Tahap<select [ngModel]="openingStageDraft()" (ngModelChange)="openingStageDraft.set($event)"><option value="planning">Perencanaan</option><option value="site_selected">Lokasi dipilih</option><option value="permits">Perizinan</option><option value="renovation">Renovasi</option><option value="staffing">Pengisian staf</option><option value="stocking">Pengisian stok</option><option value="open">Sudah buka</option><option value="paused">Ditunda</option></select></label><label>Tanggal buka aktual<input type="date" [ngModel]="actualOpeningDateDraft()" (ngModelChange)="actualOpeningDateDraft.set($event)" /></label><label>Modal aktual (Rp)<input type="number" min="0" [ngModel]="actualStartupCapitalDraft()" (ngModelChange)="actualStartupCapitalDraft.set($event === null ? null : +$event)" /></label><button type="button" class="planning-button secondary" (click)="saveOpeningProgress()">Simpan progres</button></div>
+        </section>
+        <section class="planning-progress"><h3>Kalender tinjauan asumsi</h3><p>Tinjauan berikutnya: {{ result.reviewDueAt ? (result.reviewDueAt | date:'mediumDate') : 'belum dijadwalkan' }} · Terakhir ditinjau: {{ result.lastReviewedAt ? (result.lastReviewedAt | date:'medium') : 'belum ditinjau' }}</p><label>Catatan tinjauan<input maxlength="500" [ngModel]="reviewNoteDraft()" (ngModelChange)="reviewNoteDraft.set($event)" /></label><button type="button" class="planning-button secondary" (click)="reviewAssumptions()">Catat tinjauan</button></section>
+        <button type="button" class="planning-button secondary" [disabled]="loading()" (click)="loadActuals()">Bandingkan dengan realisasi</button>
+        @if (actuals(); as actual) { <div class="planning-table-wrap"><table><thead><tr><th>Bulan</th><th>Proyeksi penjualan normal</th><th>Realisasi</th><th>Selisih</th></tr></thead><tbody>@for (month of actual.months; track month.month) { <tr><td>{{ month.month | date:'MMM y' }}</td><td>{{ money(month.projectedRevenue) }}</td><td>{{ month.actualRevenue === null ? 'Belum tersedia' : money(month.actualRevenue) }}</td><td>{{ month.revenueVariance === null ? '—' : money(month.revenueVariance) }}</td></tr> }</tbody></table></div> }
+      </section>
+    }
+
+    <section class="planning-panel"><h2>Riwayat asumsi</h2>
+      <div class="planning-history">@for (item of history(); track item.id) { <button type="button" [class.selected]="scenario()?.id === item.id" (click)="selectScenario(item)"><strong>{{ item.name }}</strong><small>{{ item.createdAt | date:'medium' }} · {{ item.assumptions.projectionMonths }} bulan · dasar {{ item.assumptions.baselineMonths }} bulan · tinjauan: {{ item.reviewDueAt ? (item.reviewDueAt | date:'mediumDate') : 'belum dijadwalkan' }}</small></button> } @empty { <p>Belum ada skenario tersimpan.</p> }</div>
+    </section>
+  </main>
+</app-admin-shell>

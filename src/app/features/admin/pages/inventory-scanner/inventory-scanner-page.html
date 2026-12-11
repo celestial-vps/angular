@@ -14,22 +14,22 @@
     </div>
     <div class="scanner-toolbar">
       <app-form-field label="Gudang" forId="scanWarehouse" [required]="true">
-        <select id="scanWarehouse" [ngModel]="selectedWarehouseId()" (ngModelChange)="setWarehouse($event)">
+        <select required id="scanWarehouse" [ngModel]="selectedWarehouseId()" (ngModelChange)="setWarehouse($event)">
           @for (warehouse of warehouses(); track warehouse.id) {
             <option [value]="warehouse.id">{{ warehouse.code }} · {{ warehouse.name }}</option>
           }
         </select>
       </app-form-field>
       <app-form-field label="Lokasi hitung" forId="scanLocation" [required]="true">
-        <select id="scanLocation" [ngModel]="selectedLocationId()" (ngModelChange)="selectedLocationId.set($event)">
+        <select required id="scanLocation" [ngModel]="selectedLocationId()" (ngModelChange)="selectedLocationId.set($event)">
           @for (location of locations(); track location.id) {
             <option [value]="location.id">{{ location.code }} · {{ location.name }}</option>
           }
         </select>
       </app-form-field>
-      <form class="scanner-input" (ngSubmit)="scan()">
+      <form ngNativeValidate class="scanner-input" (ngSubmit)="scan()">
         <app-form-field label="Scan barcode atau masukkan SKU" forId="scanCode" [required]="true">
-          <input
+          <input required
             id="scanCode"
             name="scanCode"
             autocomplete="off"
@@ -58,15 +58,15 @@
         </div>
         @if (item.trackingMode === 'serial_number') {
           <app-form-field label="Nomor seri" forId="scanSerial" [required]="true">
-            <input id="scanSerial" [ngModel]="serialNumber()" (ngModelChange)="serialNumber.set($event)" />
+            <input required id="scanSerial" [ngModel]="serialNumber()" (ngModelChange)="serialNumber.set($event)" />
           </app-form-field>
         }
         @if (item.trackingMode === 'batch_expiry') {
           <app-form-field label="Nomor lot" forId="scanLot" [required]="true">
-            <input id="scanLot" [ngModel]="lotNumber()" (ngModelChange)="lotNumber.set($event)" />
+            <input required id="scanLot" [ngModel]="lotNumber()" (ngModelChange)="lotNumber.set($event)" />
           </app-form-field>
           <app-form-field label="Kedaluwarsa" forId="scanExpiry" [required]="true">
-            <input id="scanExpiry" type="date" [ngModel]="expiryDate()" (ngModelChange)="expiryDate.set($event)" />
+            <input required id="scanExpiry" type="date" [ngModel]="expiryDate()" (ngModelChange)="expiryDate.set($event)" />
           </app-form-field>
         }
         <app-button buttonClass="admin-primary-button" (click)="addCount()">Tambah hasil hitung</app-button>

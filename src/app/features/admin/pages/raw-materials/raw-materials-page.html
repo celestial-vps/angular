@@ -15,7 +15,7 @@
     </div>
     <app-spreadsheet-import [columns]="importColumns" [busy]="importing()" (importRows)="importMaterials($event)" />
     <div class="management-grid">
-      <form class="admin-form-card" (ngSubmit)="save()">
+      <form ngNativeValidate class="admin-form-card" (ngSubmit)="save()">
         <div class="form-card-heading">
           <div><h3>{{ editingId() ? 'Ubah bahan baku' : 'Tambah bahan baku' }}</h3><p>Harga modal digunakan untuk valuasi stok.</p></div>
           @if (editingId()) { <button class="text-button" type="button" (click)="reset()">Batal ubah</button> }

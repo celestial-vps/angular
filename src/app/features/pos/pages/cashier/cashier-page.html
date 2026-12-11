@@ -42,7 +42,7 @@
       @if (canCreateSales()) {
         <details class="summary-strip transaction-lookup">
           <summary>Cari transaksi lama</summary>
-          <form class="barcode-scan-form" (ngSubmit)="searchTransactions()">
+          <form ngNativeValidate class="barcode-scan-form" (ngSubmit)="searchTransactions()">
             <label for="transaction-lookup-query">Nomor struk, telepon pelanggan, SKU, atau barcode</label>
             <div>
               <input id="transaction-lookup-query" name="transactionLookup" minlength="3" maxlength="120"
@@ -128,7 +128,7 @@
             <small>Faktur bisnis: {{ invoice.companyName }} · {{ invoice.taxId }}</small>
           }
           @if (sale.status === 'done' && !voidRequestSubmitted()) {
-            <form class="void-request-form" (ngSubmit)="requestSaleVoid(sale)">
+            <form ngNativeValidate class="void-request-form" (ngSubmit)="requestSaleVoid(sale)">
               <label>Ajukan void (alasan wajib)
                 <input required minlength="3" maxlength="500" name="saleVoidReason" [ngModel]="voidReasonDraft()" (ngModelChange)="voidReasonDraft.set($event)" />
               </label>
@@ -165,7 +165,7 @@
               @for (entry of shiftNotes(); track entry.id) {
                 <p>{{ entry.createdAt | date:'shortTime' }} · {{ entry.note }}</p>
               }
-              <form (ngSubmit)="createShiftNote()">
+              <form ngNativeValidate (ngSubmit)="createShiftNote()">
                 <textarea aria-label="Catatan kejadian shift" required maxlength="1000" rows="2"
                   placeholder="Catat kejadian penting selama shift"
                   [ngModel]="shiftNoteDraft()" (ngModelChange)="shiftNoteDraft.set($event)"></textarea>
@@ -206,6 +206,23 @@
           }
         </section>
       }
+      @if (pendingSaleHandoffs().length) {
+        <section class="summary-strip pending-handoffs" aria-label="Permintaan alih transaksi menunggu persetujuan">
+          <div class="summary-item"><span class="summary-icon summary-icon-violet">⇄</span><span><small>PERMINTAAN ALIH TRANSAKSI</small><strong>{{ pendingSaleHandoffs().length }} menunggu persetujuan Anda</strong></span></div>
+          @for (handoff of pendingSaleHandoffs(); track handoff.id) {
+            <article class="pending-handoff-card">
+              <div><strong>Transaksi {{ handoff.saleId.slice(0, 8) }} · {{ formatMoney(+handoff.total) }}</strong>
+                <p>{{ handoff.fromCashier || 'Kasir asal' }} meminta alih transaksi · {{ handoff.warehouseName }} · {{ handoff.requestedAt | date:'short' }}</p>
+                <p>Alasan: {{ handoff.reason }}</p>
+              </div>
+              <div class="pending-handoff-actions">
+                <button type="button" class="button button-primary" [disabled]="!!handoffDecisionId()" (click)="decidePendingSaleHandoff(handoff.id, 'accepted')">{{ handoffDecisionId() === handoff.id ? 'Memproses...' : 'Terima' }}</button>
+                <button type="button" class="button button-quiet" [disabled]="!!handoffDecisionId()" (click)="decidePendingSaleHandoff(handoff.id, 'rejected')">Tolak</button>
+              </div>
+            </article>
+          }
+        </section>
+      }
       @if (offlineQueue().length) {
         <section class="summary-strip" aria-label="Antrean transaksi offline">
           <div class="summary-item"><span class="summary-icon summary-icon-mint">↻</span><span><small>ANTREAN OFFLINE</small><strong>{{ offlineQueue().length }} transaksi</strong></span></div>
@@ -231,7 +248,7 @@
           <div class="catalog-heading">
             <div>
               <h2>Pilih produk</h2>
-              <p>{{ productTotal() }} produk dalam katalog</p>
+              <p>{{ products().length }} produk dimuat</p>
             </div>
             <span class="catalog-result">{{ filteredProducts().length }} ditemukan</span>
           </div>
@@ -252,10 +269,10 @@
               ☷ <span>Filter</span>
             </button>
           </div>
-          <form class="barcode-scan-form" (ngSubmit)="scanProduct()">
+          <form ngNativeValidate class="barcode-scan-form" (ngSubmit)="scanProduct()">
             <label for="pos-barcode-scan">Pindai barcode atau SKU</label>
             <div>
-              <input id="pos-barcode-scan" name="barcodeScan" autocomplete="off" [ngModel]="scanInput()" (ngModelChange)="scanInput.set($event)" />
+              <input id="pos-barcode-scan" name="barcodeScan" required autocomplete="off" [ngModel]="scanInput()" (ngModelChange)="scanInput.set($event)" />
               <button type="submit" class="button button-primary" [disabled]="!scanInput().trim()">Tambah</button>
             </div>
           </form>
@@ -280,8 +297,20 @@
             </div>
           } @else {
             @if (filteredProducts().length) {
-              <div class="product-grid">
-                @for (product of filteredProducts(); track trackProduct($index, product)) {
+              <cdk-virtual-scroll-viewport
+                #productViewport
+                class="product-virtual-viewport"
+                [itemSize]="productRowSize"
+                [minBufferPx]="744"
+                [maxBufferPx]="1488"
+                (scrolledIndexChange)="onProductListScroll($event)"
+              >
+                <div
+                  *cdkVirtualFor="let productRow of productRows(); trackBy: trackProductRow"
+                  class="product-grid-row"
+                  [style.--product-columns]="productColumnCount()"
+                >
+                @for (product of productRow; track trackProduct($index, product)) {
                   <div class="product-card-wrapper">
                     <button
                       class="product-card"
@@ -318,7 +347,8 @@
                     </button>
                   </div>
                 }
-              </div>
+                </div>
+              </cdk-virtual-scroll-viewport>
             } @else if (!loadingProducts()) {
               <div class="empty-catalog">
                 <span class="empty-icon">⌕</span>
@@ -332,9 +362,6 @@
                 <app-spinner spinnerClass="spinner spinner-dark" />
                 <span>Memuat produk lainnya...</span>
               </div>
-            }
-            @if (hasMoreProducts()) {
-              <div #productLoadMore class="product-load-sentinel" aria-hidden="true"></div>
             }
           }
         </section>

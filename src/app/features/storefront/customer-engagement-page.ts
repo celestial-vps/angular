@@ -4,6 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { PosApiService } from '../../core/data-access/pos-api.service';
+import { InventoryApiService } from '../../core/data-access/inventory-api.service';
 import { CustomerEngagementApiService } from '../../core/data-access/customer-engagement-api.service';
 import { CompatibleProduct, CustomerSaleSurvey, CustomerStockSubscription, CustomerWishlistItem } from '../../shared/models/customer-engagement.models';
 import { Product } from '../../shared/models/pos.models';
@@ -18,6 +19,7 @@ import { apiErrorMessage } from '../../shared/utils/api-error-message';
 })
 export class CustomerEngagementPage implements OnInit {
   private readonly catalog = inject(PosApiService);
+  private readonly inventory = inject(InventoryApiService);
   private readonly api = inject(CustomerEngagementApiService);
   private readonly destroyRef = inject(DestroyRef);
 
@@ -34,9 +36,19 @@ export class CustomerEngagementPage implements OnInit {
   protected readonly message = signal('');
 
   ngOnInit(): void {
-    this.catalog.getProducts({ page: 1, limit: 100 }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-      next: (result) => this.products.set(result.data.filter((product) => product.active)),
-      error: (err: unknown) => this.error.set(apiErrorMessage(err, 'Katalog tidak dapat dimuat.')),
+    this.inventory.getPosWarehouses().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (warehouses) => {
+        const warehouse = warehouses.find((item) => item.isPosDefault) ?? warehouses[0];
+        this.catalog.getProducts({
+          page: 1,
+          limit: 100,
+          ...(warehouse ? { warehouseId: warehouse.id } : {}),
+        }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+          next: (result) => this.products.set(result.data.filter((product) => product.active)),
+          error: (err: unknown) => this.error.set(apiErrorMessage(err, 'Katalog tidak dapat dimuat.')),
+        });
+      },
+      error: (err: unknown) => this.error.set(apiErrorMessage(err, 'Gudang POS tidak dapat dimuat.')),
     });
     this.refresh();
   }

@@ -11,7 +11,7 @@
       </label>
       <button type="button" class="branch-cost-button secondary" (click)="loadBudgetReport()">Muat laporan</button>
     </div>
-    <form class="branch-cost-form" (ngSubmit)="saveBudget()">
+    <form ngNativeValidate class="branch-cost-form" (ngSubmit)="saveBudget()">
       <label>Kategori
         <select [ngModel]="budgetDraft().category" (ngModelChange)="updateBudgetDraft('category', $event)" name="budgetCategory">
           <option value="rent">Sewa</option><option value="utilities">Utilitas</option>
@@ -49,7 +49,7 @@
 
   <section class="branch-cost-panel">
     <h2>Catat biaya</h2>
-    <form class="branch-cost-form" (ngSubmit)="createExpense()">
+    <form ngNativeValidate class="branch-cost-form" (ngSubmit)="createExpense()">
       <label>Cabang
         <select required [ngModel]="branchId()" (ngModelChange)="branchId.set($event)" name="branchId">
           <option value="" disabled>Pilih cabang</option>

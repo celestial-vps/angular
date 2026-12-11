@@ -19,7 +19,7 @@
         <p class="store-error" role="alert">{{ errorMessage() }}</p>
       }
 
-      <form class="store-form" #form="ngForm" (ngSubmit)="register(form.value)">
+      <form ngNativeValidate class="store-form" #form="ngForm" (ngSubmit)="register(form.value)">
         <label>Nama lengkap
           <input name="name" ngModel required maxlength="160" autocomplete="name" />
         </label>

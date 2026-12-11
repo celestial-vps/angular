@@ -214,6 +214,7 @@ export class AppNavigation implements OnInit {
       label: 'OPERASIONAL TOKO',
       items: [
         { label: 'Pusat Operasional', path: '/admin/store-operations', icon: '◉' },
+        { label: 'Kasus Layanan & Pengumuman', path: '/admin/internal-workflows', icon: '✦' },
         { label: 'Biaya Operasional Cabang', path: '/admin/branch-operating-costs', icon: '⊖' },
       ],
     },
@@ -239,6 +240,8 @@ export class AppNavigation implements OnInit {
       id: 'reports',
       label: 'LAPORAN',
       items: [
+        { label: 'Perencanaan Bisnis', path: '/admin/business-planning', icon: '◫' },
+        { label: 'Peta Risiko Bisnis', path: '/admin/business-risk', icon: '⚠' },
         { label: 'Penjualan', path: '/admin/reports/sales', icon: '↗' },
         { label: 'Pembelian', path: '/admin/reports/purchases', icon: '↙' },
         { label: 'Bahan Baku', path: '/admin/reports/raw-materials', icon: '◈' },
@@ -286,6 +289,7 @@ export class AppNavigation implements OnInit {
       items: [
         { label: 'Platform & Tata Kelola', path: '/admin/platform-governance', icon: '⚙' },
         { label: 'Integrasi & Webhook', path: '/admin/integrations', icon: '↗' },
+        { label: 'Marketplace & Kanal', path: '/admin/marketplace', icon: '▣' },
         { label: 'Pusat Kualitas Data', path: '/admin/data-quality', icon: '✓' },
         { label: 'Riwayat Impor', path: '/admin/import-history', icon: '↻' },
       ],

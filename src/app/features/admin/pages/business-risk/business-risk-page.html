@@ -1,0 +1,47 @@
+<app-admin-shell title="Peta dependensi & risiko bisnis" description="Tinjau ketergantungan operasional, simulasikan gangguan, dan kelola mitigasi risiko." eyebrow="PERENCANAAN & KONTINUITAS" roleLabel="Administrator" (logout)="logout()">
+  <main class="business-risk-page">
+    @if (error()) { <p class="risk-alert error" role="alert">{{ error() }}</p> }
+    @if (success()) { <p class="risk-alert success" role="status">{{ success() }}</p> }
+
+    <section class="risk-panel"><div class="risk-heading"><div><h2>Peta dependensi bisnis</h2><p>Penjualan dan stok 90 hari terakhir.</p></div><button type="button" (click)="load()" [disabled]="loading()">Muat ulang</button></div>
+      @if (dependencies(); as map) {
+        <div class="risk-metrics"><article><small>Cabang</small><strong>{{ map.branches.length }}</strong></article><article><small>Gudang aktif</small><strong>{{ map.warehouses.length }}</strong></article><article><small>Pemasok produk</small><strong>{{ map.suppliers.length }}</strong></article><article><small>Kanal penjualan</small><strong>{{ map.channels.length }}</strong></article></div>
+        <div class="risk-grid">
+          <section><h3>Ketergantungan cabang</h3><div class="risk-table-wrap"><table><thead><tr><th>Cabang</th><th>Gudang</th><th>SKU</th><th>Penjualan 90 hari</th><th>Nilai stok</th></tr></thead><tbody>@for (item of map.branches; track item.id) { <tr><td>{{ item.code }} · {{ item.name }}</td><td>{{ item.warehouses }}</td><td>{{ item.products }}</td><td>{{ money(item.revenue90d) }}</td><td>{{ money(item.stockValue) }}</td></tr> }</tbody></table></div></section>
+          <section><h3>Ketergantungan gudang</h3><div class="risk-table-wrap"><table><thead><tr><th>Gudang</th><th>Cabang</th><th>SKU</th><th>Nilai stok</th><th>Stok terikat</th></tr></thead><tbody>@for (item of map.warehouses; track item.id) { <tr><td>{{ item.code }} · {{ item.name }}</td><td>{{ item.branchName }}</td><td>{{ item.products }}</td><td>{{ money(item.stockValue) }}</td><td>{{ money(item.reservedValue) }}</td></tr> }</tbody></table></div></section>
+          <section><h3>Ketergantungan pemasok</h3><div class="risk-table-wrap"><table><thead><tr><th>Pemasok</th><th>SKU</th><th>Penjualan terkait</th><th>Nilai stok</th></tr></thead><tbody>@for (item of map.suppliers; track item.id) { <tr><td>{{ item.name }}</td><td>{{ item.products }}</td><td>{{ money(item.revenue90d) }}</td><td>{{ money(item.stockValue) }}</td></tr> }</tbody></table></div></section>
+          <section><h3>Ketergantungan kanal</h3><div class="risk-table-wrap"><table><thead><tr><th>Kanal</th><th>Transaksi</th><th>Penjualan 90 hari</th></tr></thead><tbody>@for (item of map.channels; track item.channel) { <tr><td>{{ item.channel }}</td><td>{{ item.transactions }}</td><td>{{ money(item.revenue90d) }}</td></tr> }</tbody></table></div></section>
+        </div>
+      }
+    </section>
+
+    @if (dependencies(); as map) {
+      <div class="risk-grid">
+        <section class="risk-panel"><h2>Simulasi gudang tutup sementara</h2><label>Gudang<select [ngModel]="selectedWarehouseId()" (ngModelChange)="selectedWarehouseId.set($event)">@for (item of map.warehouses; track item.id) { <option [value]="item.id">{{ item.code }} · {{ item.name }} ({{ item.branchName }})</option> }</select></label><button type="button" (click)="simulateWarehouse()">Hitung dampak</button>
+          @if (warehouseImpact(); as impact) { <p>{{ impact.warehouse.name }}: {{ impact.affectedSkuCount }} SKU terdampak, {{ money(impact.affectedStockValue) }} nilai stok; {{ impact.potentiallyUncoveredSkuCount }} SKU berpotensi tidak tertutup stok gudang lain.</p><div class="risk-table-wrap"><table><thead><tr><th>SKU</th><th>Stok gudang tutup</th><th>Stok alternatif</th><th>Penjualan 90 hari</th><th>Potensi unit tidak tertutup</th></tr></thead><tbody>@for (item of impact.items; track item.productId) { <tr><td>{{ item.sku }} · {{ item.name }}</td><td>{{ item.closedWarehouseStock }}</td><td>{{ item.alternateWarehouseStock }}</td><td>{{ item.soldAtWarehouse90d }}</td><td>{{ item.potentialUncoveredUnits }}</td></tr> }</tbody></table></div> }
+        </section>
+        <section class="risk-panel"><h2>Simulasi cabang tutup</h2><label>Cabang<select [ngModel]="selectedBranchId()" (ngModelChange)="selectedBranchId.set($event)">@for (item of map.branches; track item.id) { <option [value]="item.id">{{ item.code }} · {{ item.name }}</option> }</select></label><label>Persentase penjualan yang dapat dialihkan (%)<input type="number" min="0" max="100" [ngModel]="reroutePct()" (ngModelChange)="reroutePct.set(+$event)" /></label><fieldset class="recipient-branches"><legend>Cabang penerima untuk cek stok tersedia</legend>@for (item of map.branches; track item.id) { @if (item.id !== selectedBranchId()) { <label><input type="checkbox" [checked]="recipientBranchIds().includes(item.id)" (change)="toggleRecipientBranch(item.id, $any($event.target).checked)" />{{ item.code }} · {{ item.name }}</label> } }</fieldset><button type="button" (click)="simulateBranch()">Hitung dampak</button>
+          @if (branchImpact(); as impact) { <p>Penjualan 90 hari: {{ money(impact.revenue90d) }} · berisiko hilang: {{ money(impact.projectedRevenueAtRisk90d) }} · dapat dialihkan: {{ money(impact.projectedRevenueRetained90d) }} · nilai stok: {{ money(impact.stockValue) }}.</p> }
+        </section>
+      </div>
+    }
+
+    <section class="risk-panel"><h2>Daftar risiko dan mitigasi</h2>
+      <form ngNativeValidate class="risk-form" (ngSubmit)="createRisk()">
+        <label>Cabang<select [ngModel]="draft().branchId" (ngModelChange)="updateDraft('branchId',$event)" name="riskBranch"><option value="">Semua cabang / perusahaan</option>@for (branch of dependencies()?.branches ?? []; track branch.id) { <option [value]="branch.id">{{ branch.code }} · {{ branch.name }}</option> }</select></label>
+        <label>Risiko<input required minlength="3" maxlength="180" [ngModel]="draft().title" (ngModelChange)="updateDraft('title',$event)" name="riskTitle" /></label>
+        <label>Kategori<select [ngModel]="draft().category" (ngModelChange)="updateDraft('category',$event)" name="riskCategory"><option value="supplier">Pemasok</option><option value="warehouse">Gudang</option><option value="branch">Cabang</option><option value="channel">Kanal</option><option value="financial">Keuangan</option><option value="people">SDM</option><option value="technology">Teknologi</option><option value="compliance">Kepatuhan</option><option value="other">Lainnya</option></select></label>
+        <label>Dampak (1–5)<input type="number" min="1" max="5" [ngModel]="draft().severity" (ngModelChange)="updateDraft('severity',+$event)" name="riskSeverity" /></label>
+        <label>Kemungkinan (1–5)<input type="number" min="1" max="5" [ngModel]="draft().likelihood" (ngModelChange)="updateDraft('likelihood',+$event)" name="riskLikelihood" /></label>
+        <label>Pemilik risiko (ID pengguna, opsional)<input [ngModel]="draft().ownerUserId" (ngModelChange)="updateDraft('ownerUserId',$event)" name="riskOwner" /></label>
+        <label>Tanggal tinjauan<input type="date" [ngModel]="draft().reviewDueAt" (ngModelChange)="updateDraft('reviewDueAt',$event)" name="riskReviewDate" /></label>
+        <label class="wide">Rencana mitigasi<textarea required minlength="3" maxlength="5000" rows="3" [ngModel]="draft().mitigation" (ngModelChange)="updateDraft('mitigation',$event)" name="riskMitigation"></textarea></label>
+        <button type="submit" [disabled]="saving()">{{ saving() ? 'Menyimpan…' : 'Catat risiko' }}</button>
+      </form>
+      <div class="risk-table-wrap"><table><thead><tr><th>Risiko</th><th>Cabang</th><th>Skor</th><th>Pemilik</th><th>Tinjauan</th><th>Status</th><th>Aksi</th></tr></thead><tbody>
+        @for (risk of risks(); track risk.id) { <tr [class.overdue]="risk.overdue"><td>{{ risk.title }}<small>{{ risk.category }} · {{ risk.mitigation }}</small></td><td>{{ risk.branchName ?? 'Perusahaan' }}</td><td>{{ risk.riskScore ?? risk.severity * risk.likelihood }}/25</td><td>{{ risk.ownerName ?? 'Belum ditetapkan' }}</td><td>{{ risk.reviewDueAt ? (risk.reviewDueAt | date:'mediumDate') : '—' }}</td><td>{{ risk.status }}</td><td class="risk-actions"><button type="button" (click)="showHistory(risk)">Riwayat</button>@if (risk.status !== 'resolved') { <button type="button" (click)="resolveRisk(risk)">Tandai selesai</button> }</td></tr> } @empty { <tr><td colspan="7">Belum ada risiko tercatat.</td></tr> }
+      </tbody></table></div>
+      @if (historyRiskId()) { <section class="risk-history"><h3>Riwayat perubahan risiko</h3>@for (event of riskHistory(); track event.id) { <p><strong>{{ event.action }}</strong> · {{ event.createdAt | date:'medium' }} · {{ event.changedByName ?? 'Pengguna' }} · {{ event.reason ?? '—' }}</p> }</section> }
+    </section>
+  </main>
+</app-admin-shell>

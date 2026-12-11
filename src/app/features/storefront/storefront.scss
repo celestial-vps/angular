@@ -11,6 +11,8 @@
 .store-eyebrow { color: #6b5bd2; font-size: 11px; font-weight: 800; letter-spacing: .12em; }
 .store-search, .store-form input, .store-form textarea, .cart-panel input, .cart-panel textarea, .cart-panel select { width: 100%; box-sizing: border-box; border: 1px solid #dce1ec; border-radius: 9px; padding: 11px 12px; background: #fff; font: inherit; }
 .store-search { max-width: 440px; margin-top: 12px; }
+.photo-search-label { display: inline-flex; margin: 12px 0 0 12px; cursor: pointer; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 .store-layout { display: grid; grid-template-columns: minmax(0, 1fr) 330px; gap: 24px; align-items: start; }
 
 .scan-and-go {

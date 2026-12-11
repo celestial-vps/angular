@@ -48,7 +48,7 @@
           [busy]="importingPurchaseOrders()"
           (importRows)="importPurchaseOrders($event)"
         />
-        <form class="workflow-form" (ngSubmit)="createPurchaseOrder()">
+        <form ngNativeValidate class="workflow-form" (ngSubmit)="createPurchaseOrder()">
           <h2>Buat purchase order</h2>
           <app-form-field label="Vendor" forId="poVendor" [required]="true">
             <select id="poVendor" name="poVendor" required [ngModel]="purchaseDraft().vendorId" (ngModelChange)="updatePurchase('vendorId', $event)">
@@ -213,7 +213,7 @@
           </div>
         } @else { <div class="admin-empty">Belum ada purchase order.</div> }
 
-        <form class="workflow-form" (ngSubmit)="loadPurchasePriceVariance()">
+        <form ngNativeValidate class="workflow-form" (ngSubmit)="loadPurchasePriceVariance()">
           <h2>Analisis selisih harga pembelian</h2>
           <p>Bandingkan harga PO dengan harga invoice saat penerimaan; biaya landed tidak dihitung sebagai selisih harga supplier.</p>
           <app-form-field label="Dari tanggal" forId="varianceFrom" [required]="true">
@@ -261,7 +261,7 @@
           [busy]="importingSupplierReturns()"
           (importRows)="importSupplierReturns($event)"
         />
-        <form class="workflow-form" (ngSubmit)="createSupplierReturn()">
+        <form ngNativeValidate class="workflow-form" (ngSubmit)="createSupplierReturn()">
           <h2>Catat retur atau klaim supplier</h2>
           <app-form-field label="Vendor" forId="returnVendor" [required]="true">
             <select id="returnVendor" name="returnVendor" required [ngModel]="returnDraft().vendorId" (ngModelChange)="updateReturn('vendorId', $event)">
@@ -326,7 +326,7 @@
           [busy]="importingCycleCounts()"
           (importRows)="importCycleCountSchedules($event)"
         />
-        <form class="workflow-form" (ngSubmit)="createSchedule()">
+        <form ngNativeValidate class="workflow-form" (ngSubmit)="createSchedule()">
           <h2>Buat jadwal penghitungan berkala</h2>
           <app-form-field label="Lokasi" forId="cycleLocation" [required]="true">
             <select id="cycleLocation" name="cycleLocation" required [ngModel]="scheduleDraft().locationId" (ngModelChange)="updateSchedule('locationId', $event)">
@@ -388,7 +388,7 @@
           </div>
         } @else { <div class="admin-empty">Belum ada tugas cycle count.</div> }
         @if (countDraft().taskId) {
-          <form class="workflow-form" (ngSubmit)="addCountLine()">
+          <form ngNativeValidate class="workflow-form" (ngSubmit)="addCountLine()">
             <h2>Hasil hitung fisik</h2>
             <app-form-field label="Jenis barang" forId="countItemType">
               <select id="countItemType" name="countItemType" [ngModel]="countDraft().itemType" (ngModelChange)="setCountItemType($event)">
@@ -446,7 +446,7 @@
     } @else if (section() === 'recall') {
       <section class="workflow-panel">
         <p class="workflow-note">Stok yang ditahan tidak dapat dijual atau dipindahkan. Penahanan pada lot berlaku juga untuk serial di dalam lot tersebut.</p>
-        <form class="workflow-form" (ngSubmit)="searchRecall()">
+        <form ngNativeValidate class="workflow-form" (ngSubmit)="searchRecall()">
           <app-form-field label="Cari SKU, nama, lot, atau serial" forId="recallSearch">
             <input id="recallSearch" name="recallSearch" type="search" [ngModel]="recallSearch()" (ngModelChange)="recallSearch.set($event)" />
           </app-form-field>
@@ -533,7 +533,7 @@
           (importRows)="importTransferOrders($event)"
         />
         <p class="workflow-note">Transfer harus disetujui oleh pengguna selain pemohon. Saat dispatch stok berpindah ke lokasi transit hingga gudang tujuan mengonfirmasi penerimaan.</p>
-        <form class="workflow-form" (ngSubmit)="createTransferOrder()">
+        <form ngNativeValidate class="workflow-form" (ngSubmit)="createTransferOrder()">
           <h2>Buat transfer antar-gudang</h2>
           <app-form-field label="Lokasi asal" forId="transferSource" [required]="true">
             <select id="transferSource" name="transferSource" required [ngModel]="transferDraft().sourceLocationId" (ngModelChange)="updateTransfer('sourceLocationId', $event)">
@@ -615,7 +615,7 @@
       </section>
     } @else {
       <section class="workflow-panel">
-        <form class="workflow-form" (ngSubmit)="createFulfillmentOrder()">
+        <form ngNativeValidate class="workflow-form" (ngSubmit)="createFulfillmentOrder()">
           <h2>Buat fulfillment dari transaksi POS selesai</h2>
           <app-form-field label="Transaksi" forId="fulfillmentSale" [required]="true">
             <select id="fulfillmentSale" name="fulfillmentSale" required [ngModel]="fulfillmentDraft().saleId" (ngModelChange)="selectFulfillmentSale($event)">

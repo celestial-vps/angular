@@ -37,6 +37,27 @@
             <section><h2>Penjualan per metode</h2>@for (entry of report.paymentMethods | keyvalue; track entry.key) { <p>{{ entry.key }} <strong>{{ formatMoney(entry.value) }}</strong></p> }</section>
             <section><h2>Penjualan per kanal</h2>@for (entry of report.channels | keyvalue; track entry.key) { <p>{{ entry.key }} <strong>{{ formatMoney(entry.value) }}</strong></p> }</section>
           </div>
+          <div class="pos-tables">
+            <section class="pos-table-wrap"><h2>Produk yang sering dibeli bersama</h2>
+              <table><thead><tr><th>PRODUK A</th><th>PRODUK B</th><th>KERANJANG BERSAMA</th></tr></thead>
+                <tbody>@for (pair of report.frequentlyBoughtTogether; track pair.firstSku + pair.secondSku) {
+                  <tr><td>{{ pair.firstProductName }} <small>{{ pair.firstSku }}</small></td><td>{{ pair.secondProductName }} <small>{{ pair.secondSku }}</small></td><td>{{ pair.basketCount }}</td></tr>
+                } @empty { <tr><td colspan="3">Belum ada transaksi selesai yang memuat pasangan produk.</td></tr> }</tbody>
+              </table>
+            </section>
+            <section class="pos-table-wrap"><h2>Waktu pembatalan transaksi terbanyak</h2>
+              <table><thead><tr><th>HARI ISO</th><th>JAM</th><th>PEMBATALAN DISETUJUI</th><th>NILAI</th></tr></thead>
+                <tbody>@for (pattern of report.cancellationTimePatterns; track pattern.dayOfWeek + ':' + pattern.hour) {
+                  <tr><td>{{ pattern.dayOfWeek }}</td><td>{{ pattern.hour }}:00</td><td>{{ pattern.transactions }}</td><td>{{ formatMoney(pattern.voidedValue) }}</td></tr>
+                } @empty { <tr><td colspan="4">Tidak ada pembatalan disetujui pada periode ini.</td></tr> }</tbody>
+              </table>
+            </section>
+          </div>
+          <details class="pos-metric-definitions"><summary>Definisi metrik dan sumber data</summary>
+            @for (metric of report.metricDefinitions; track metric.key) {
+              <p><strong>{{ metric.label }}:</strong> {{ metric.definition }} <small>Sumber: {{ metric.source }}</small></p>
+            }
+          </details>
           <div class="pos-table-wrap">
             <table><thead><tr><th>PRODUK</th><th>SKU</th><th>TERJUAL</th><th>PENJUALAN</th></tr></thead>
               <tbody>@for (item of report.topProducts; track item.sku) { <tr><td>{{ item.productName }}</td><td>{{ item.sku }}</td><td>{{ item.quantity }}</td><td>{{ formatMoney(item.revenue) }}</td></tr> }</tbody>
@@ -96,7 +117,7 @@
       </section>
     } @else if (section() === 'registers') {
       <section class="pos-panel">
-        <form class="pos-form" (ngSubmit)="createRegister()">
+        <form ngNativeValidate class="pos-form" (ngSubmit)="createRegister()">
           <h2>Daftarkan register fisik</h2>
           <label>Cabang
             <select required [ngModel]="registerDraft().branchId" name="registerBranch" (ngModelChange)="updateRegisterDraft('branchId', $event)">
@@ -122,10 +143,22 @@
             }</tbody>
           </table>
         </div>
+        <form ngNativeValidate class="pos-form" (ngSubmit)="savePeripherals()">
+          <h2>Periferal dan kesehatan register</h2>
+          <label>Register
+            <select required [ngModel]="peripheralRegisterId()" name="peripheralRegister" (ngModelChange)="selectPeripheralRegister($event)">
+              <option value="">Pilih register</option>
+              @for (register of registers(); track register.id) { <option [value]="register.id">{{register.code}} · {{register.name}}</option> }
+            </select>
+          </label>
+          <label>Daftar perangkat JSON<textarea rows="12" [ngModel]="peripheralJson()" name="peripheralJson" (ngModelChange)="peripheralJson.set($event)"></textarea></label>
+          <small>Jenis: receipt_printer, cash_drawer, scale, barcode_scanner. Transport: browser_serial, browser_usb, local_bridge, network.</small>
+          <app-button buttonClass="admin-primary-button" type="submit" [disabled]="saving()">Simpan perangkat</app-button>
+        </form>
       </section>
     } @else if (section() === 'promotions') {
       <section class="pos-panel">
-        <form class="pos-form" (ngSubmit)="createPromotion()">
+        <form ngNativeValidate class="pos-form" (ngSubmit)="createPromotion()">
           <h2>Tambah promosi / kupon</h2>
           <label>Nama <input required maxlength="120" [ngModel]="promotionDraft().name" name="promotionName" (ngModelChange)="updatePromotion('name', $event)" /></label>
           @if (promotionDraft().promotionType !== 'bundle_amount') { <label>Kode kupon (opsional) <input maxlength="40" [ngModel]="promotionDraft().code" name="promotionCode" (ngModelChange)="updatePromotion('code', $event)" /></label> }
@@ -185,7 +218,7 @@
       </section>
     } @else if (section() === 'gift-cards') {
       <section class="pos-panel">
-        <form class="pos-form" (ngSubmit)="issueGiftCard()">
+        <form ngNativeValidate class="pos-form" (ngSubmit)="issueGiftCard()">
           <h2>Terbitkan gift card</h2>
           <label>Nilai (Rp)
             <input required type="number" min="0.01" step="0.01" [ngModel]="giftCardDraft().amount" name="giftCardAmount" (ngModelChange)="updateGiftCard('amount', $event)" />
@@ -230,7 +263,7 @@
     } @else if (section() === 'settlements') {
       <section class="pos-panel">
         <div class="pos-note">Sinkronisasi Xendit mengambil transaksi sukses dan mencocokkannya berdasarkan ID sale (reference_id) atau ID invoice (product_id). Hasil SETTLED hanya berarti dana tercatat pada saldo Xendit; ini bukan konfirmasi payout ke rekening bank. Proses ini tidak mengubah status pembayaran POS.</div>
-        <form class="pos-form dispute-form" (ngSubmit)="createPaymentDispute()">
+        <form ngNativeValidate class="pos-form dispute-form" (ngSubmit)="createPaymentDispute()">
           <h2>Catat sengketa atau chargeback</h2>
           <label>ID transaksi POS (opsional) <input maxlength="36" [ngModel]="paymentDisputeDraft().saleId" name="disputeSaleId" (ngModelChange)="updatePaymentDispute('saleId', $event)" /></label>
           <label>Referensi pembayaran <input required maxlength="160" [ngModel]="paymentDisputeDraft().paymentReference" name="disputePaymentReference" (ngModelChange)="updatePaymentDispute('paymentReference', $event)" /></label>
@@ -275,13 +308,13 @@
             }</tbody>
           </table></div>
         </section>
-        <form class="pos-form xendit-sync-form" (ngSubmit)="syncXenditSettlements()">
+        <form ngNativeValidate class="pos-form xendit-sync-form" (ngSubmit)="syncXenditSettlements()">
           <h2>Sinkronkan transaksi Xendit</h2>
           <label>Dari <input required type="date" [ngModel]="xenditFrom()" name="xenditFrom" (ngModelChange)="xenditFrom.set($event)" /></label>
           <label>Sampai <input required type="date" [ngModel]="xenditTo()" name="xenditTo" (ngModelChange)="xenditTo.set($event)" /></label>
           <app-button buttonClass="admin-primary-button" type="submit" [disabled]="saving()">Ambil & cocokkan</app-button>
         </form>
-        <form class="pos-form settlement-form" (ngSubmit)="importSettlement()">
+        <form ngNativeValidate class="pos-form settlement-form" (ngSubmit)="importSettlement()">
           <h2>Impor rekonsiliasi CSV manual</h2>
           <label>Nama sumber / file <input required maxlength="120" [ngModel]="sourceName()" name="settlementSource" (ngModelChange)="sourceName.set($event)" /></label>
           <label>CSV (header: reference,payment_method,amount,paid_at) <textarea required rows="8" maxlength="60000" [ngModel]="csv()" name="settlementCsv" (ngModelChange)="csv.set($event)"></textarea></label>
@@ -319,7 +352,7 @@
     } @else if (section() === 'policies') {
       <section class="pos-panel">
         <div class="pos-note">Kebijakan ini berlaku pada transaksi baru. Nilai loyalty historis tidak dihitung ulang.</div>
-        <form class="pos-form policy-form" (ngSubmit)="saveBusinessPolicy()">
+        <form ngNativeValidate class="pos-form policy-form" (ngSubmit)="saveBusinessPolicy()">
           <h2>Pengaturan poin dan tier pelanggan</h2>
           <label>Nilai penukaran per poin (Rp)
             <input required type="number" min="0.01" step="0.01" [ngModel]="policyDraft().currencyPerPoint" name="currencyPerPoint" (ngModelChange)="updatePolicy('currencyPerPoint', $event)" />
@@ -347,7 +380,7 @@
       </section>
     } @else if (section() === 'loyalty-rewards') {
       <section class="pos-panel">
-        <form class="pos-form" (ngSubmit)="createLoyaltyReward()">
+        <form ngNativeValidate class="pos-form" (ngSubmit)="createLoyaltyReward()">
           <h2>Tambah reward loyalty</h2>
           <label>Nama reward
             <input required maxlength="120" [ngModel]="loyaltyRewardDraft().name" name="rewardName" (ngModelChange)="updateLoyaltyReward('name', $event)" />
@@ -396,7 +429,7 @@
     } @else if (section() === 'pricing') {
       <section class="pos-panel">
         <div class="pos-note">Harga berlaku untuk kanal, customer, dan cabang pada tanggal efektif. Harga kontrak customer mengungguli harga umum; aturan cabang lebih spesifik dalam cakupan yang sama. Jumlah minimum diperiksa server saat checkout.</div>
-        <form class="pos-form" (ngSubmit)="createPriceRule()">
+        <form ngNativeValidate class="pos-form" (ngSubmit)="createPriceRule()">
           <h2>Jadwalkan harga produk</h2>
           <label>Produk
             <select required [ngModel]="priceRuleDraft().productId" name="priceProduct" (ngModelChange)="updatePriceRule('productId', $event)">
@@ -465,6 +498,38 @@
             }</tbody>
           </table>
         </div>
+      </section>
+    } @else if (section() === 'handoffs') {
+      <section class="pos-panel">
+        <div class="pos-note">Pindahkan transaksi yang masih menunggu ke shift kasir aktif di gudang yang sama. Catatan di bawah bersifat internal dan tidak muncul pada struk pelanggan.</div>
+        <div class="pos-filters">
+          <label>ID transaksi <input name="handoffSaleId" [ngModel]="handoffSaleId()" (ngModelChange)="handoffSaleId.set($event)" /></label>
+          <app-button buttonClass="admin-secondary-button" [disabled]="loading()" (click)="loadSaleOperations()">Muat riwayat</app-button>
+        </div>
+        <div class="pos-filters">
+          <label>Shift kasir tujuan
+            <select name="handoffShift" [ngModel]="handoffShiftId()" (ngModelChange)="handoffShiftId.set($event)">
+              <option value="">Pilih shift aktif</option>
+              @for (target of handoffTargets(); track target.shiftId) {
+                <option [value]="target.shiftId">{{ target.branchName }} · {{ target.warehouseName }} · {{ target.cashierName }}</option>
+              }
+            </select>
+          </label>
+          <label>Alasan pemindahan <input name="handoffReason" maxlength="500" [ngModel]="handoffReason()" (ngModelChange)="handoffReason.set($event)" /></label>
+          <app-button buttonClass="admin-primary-button" [disabled]="saving()" (click)="handoffTransaction()">Pindahkan transaksi</app-button>
+        </div>
+        <h2>Riwayat serah transaksi</h2>
+        @if (!saleHandoffs().length) { <p>Belum ada riwayat pemindahan untuk transaksi ini.</p> }
+        <div class="pos-table-wrap"><table><thead><tr><th>WAKTU</th><th>DARI / KE</th><th>OLEH</th><th>ALASAN</th></tr></thead>
+          <tbody>@for (handoff of saleHandoffs(); track handoff.id) {
+            <tr><td>{{ handoff.transferredAt | date:'medium' }}<small>{{ handoff.status === 'pending' ? 'Menunggu konfirmasi' : handoff.status === 'accepted' ? 'Disetujui' : 'Ditolak' }}</small></td><td>{{ handoff.fromCashier || 'Belum memiliki shift' }} → {{ handoff.toCashier }}</td><td>{{ handoff.transferredByName }}@if (handoff.decidedByName) {<small>Diputuskan {{ handoff.decidedByName }}</small>}</td><td>{{ handoff.reason }}@if (handoff.status === 'pending' && handoff.toCashierId === auth.user()?.id) {<div class="pos-tabs"><app-button buttonClass="admin-primary-button" [disabled]="saving()" (click)="decideHandoff(handoff, 'accepted')">Terima</app-button><app-button buttonClass="admin-secondary-button" [disabled]="saving()" (click)="decideHandoff(handoff, 'rejected')">Tolak</app-button></div>}</td></tr>
+          }</tbody>
+        </table></div>
+        <h2>Catatan transaksi internal</h2>
+        <div class="pos-filters"><label>Catatan <textarea rows="3" maxlength="2000" name="internalSaleNote" [ngModel]="internalNoteDraft()" (ngModelChange)="internalNoteDraft.set($event)"></textarea></label>
+          <app-button buttonClass="admin-primary-button" [disabled]="saving()" (click)="addInternalSaleNote()">Tambah catatan</app-button></div>
+        @if (!saleInternalNotes().length) { <p>Belum ada catatan internal untuk transaksi ini.</p> }
+        <ul>@for (note of saleInternalNotes(); track note.id) { <li><strong>{{ note.createdByName }}</strong> · {{ note.createdAt | date:'medium' }}<p>{{ note.note }}</p></li> }</ul>
       </section>
     } @else if (section() === 'risk-review') {
       <section class="pos-panel">

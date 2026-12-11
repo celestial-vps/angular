@@ -8,7 +8,7 @@
   (logout)="logout()"
 >
   <section class="admin-section branches-page">
-    <form class="admin-form-card branches-form" (ngSubmit)="save()">
+    <form ngNativeValidate class="admin-form-card branches-form" (ngSubmit)="save()">
       <div class="form-card-heading">
         <div>
           <h2>{{ editingId() ? 'Ubah cabang' : 'Tambah cabang' }}</h2>

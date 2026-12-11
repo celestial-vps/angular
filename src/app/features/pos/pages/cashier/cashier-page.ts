@@ -4,12 +4,12 @@ import {
   computed,
   DestroyRef,
   effect,
-  ElementRef,
   inject,
   OnInit,
   signal,
   ViewChild,
 } from '@angular/core';
+import { CdkFixedSizeVirtualScroll, CdkVirtualForOf, CdkVirtualScrollViewport } from '@angular/cdk/scrolling';
 import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { HttpErrorResponse } from '@angular/common/http';
@@ -76,6 +76,9 @@ const defaultSplitTenders = (): SplitTenderDraft[] => [
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
     AppNavigation,
+    CdkFixedSizeVirtualScroll,
+    CdkVirtualForOf,
+    CdkVirtualScrollViewport,
     DatePipe,
     FormsModule,
     UiAlert,
@@ -100,7 +103,7 @@ export class CashierPage implements OnInit {
   private readonly customerRepository = inject(CUSTOMER_REPOSITORY);
   private readonly destroyRef = inject(DestroyRef);
   private readonly searchRequests = new Subject<{
-    page: number;
+    cursor?: string;
     search: string;
     append: boolean;
     warehouseId?: string;
@@ -111,7 +114,8 @@ export class CashierPage implements OnInit {
     warehouseId?: string;
     channel: PosPriceRule['channel'];
   }>();
-  private productObserver: IntersectionObserver | null = null;
+  private productViewportObserver: ResizeObserver | null = null;
+  private productViewportRef: CdkVirtualScrollViewport | null = null;
   private readonly syncingOfflineIds = new Set<string>();
   protected readonly canCreateSales = computed(() =>
     ['admin', 'cashier', 'kasir', 'salesman'].includes(this.auth.user()?.role ?? ''),
@@ -130,6 +134,8 @@ export class CashierPage implements OnInit {
   protected readonly favoriteProductIds = signal<string[]>([]);
   protected readonly favoriteCategoryIds = signal<string[]>([]);
   protected readonly cashierShift = signal<CashierShift | null>(null);
+  protected readonly pendingSaleHandoffs = signal<import('../../../../core/data-access/pos-operations-api.service').PendingSaleHandoff[]>([]);
+  protected readonly handoffDecisionId = signal('');
   protected readonly shiftNotes = signal<PosShiftNote[]>([]);
   protected readonly shiftNoteDraft = signal('');
   protected readonly shiftNoteSaving = signal(false);
@@ -179,9 +185,11 @@ export class CashierPage implements OnInit {
   protected readonly isOnline = signal(typeof navigator === 'undefined' ? true : navigator.onLine);
   protected readonly shiftReconciliation = signal<CashierShift | null>(null);
   protected readonly warehousesLoaded = signal(false);
-  protected readonly productTotal = signal(0);
-  protected readonly productPage = signal(1);
+  protected readonly productCursor = signal<string | null>(null);
+  protected readonly productsHaveMore = signal(true);
   protected readonly productPageSize = 30;
+  protected readonly productRowSize = 248;
+  protected readonly productColumnCount = signal(2);
   protected readonly cart = signal<CartLine[]>([]);
   protected readonly currentPrices = signal<Record<string, number>>({});
   protected readonly priceRuleIds = signal<Record<string, string>>({});
@@ -236,26 +244,22 @@ export class CashierPage implements OnInit {
       .sort((left, right) => Number(this.isFavoriteCategory(right)) - Number(this.isFavoriteCategory(left))),
   ]);
   protected readonly filteredProducts = computed(() => {
-    const query = this.searchTerm().trim().toLocaleLowerCase('id-ID');
     const category = this.selectedCategory();
-    return this.products().filter((product) => {
-      const matchesQuery =
-        !query ||
-        product.name.toLocaleLowerCase('id-ID').includes(query) ||
-        product.sku.toLocaleLowerCase('id-ID').includes(query);
-      return (
-        product.active && matchesQuery && (category === 'Semua' || product.category === category)
-      );
-    }).sort((left, right) =>
-      Number(this.isFavoriteProduct(right.id)) - Number(this.isFavoriteProduct(left.id)),
+    const favorites: Product[] = [];
+    const regular: Product[] = [];
+    for (const product of this.products()) {
+      if (!product.active || (category !== 'Semua' && product.category !== category)) continue;
+      (this.isFavoriteProduct(product.id) ? favorites : regular).push(product);
+    }
+    return [...favorites, ...regular];
+  });
+  protected readonly productRows = computed(() => {
+    const products = this.filteredProducts();
+    const columns = this.productColumnCount();
+    return Array.from({ length: Math.ceil(products.length / columns) }, (_, index) =>
+      products.slice(index * columns, (index + 1) * columns),
     );
   });
-  protected readonly productPageCount = computed(() =>
-    Math.max(1, Math.ceil(this.productTotal() / this.productPageSize)),
-  );
-  protected readonly hasMoreProducts = computed(
-    () => this.productPage() < this.productPageCount(),
-  );
   protected readonly activeCustomers = computed(() =>
     this.customers().filter((customer) => customer.active),
   );
@@ -517,30 +521,31 @@ export class CashierPage implements OnInit {
       : Math.min(eligibleSubtotal, Number(coupon.value));
   }
 
-  @ViewChild('productLoadMore')
-  set productLoadMore(element: ElementRef<HTMLElement> | undefined) {
-    this.productObserver?.disconnect();
-    this.productObserver = null;
-    if (!element || typeof IntersectionObserver === 'undefined') return;
-
-    this.productObserver = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) this.loadNextProductPage();
-      },
-      { rootMargin: '0px 0px 300px 0px' },
-    );
-    this.productObserver.observe(element.nativeElement);
+  @ViewChild('productViewport')
+  set productViewport(viewport: CdkVirtualScrollViewport | undefined) {
+    this.productViewportRef = viewport ?? null;
+    this.productViewportObserver?.disconnect();
+    this.productViewportObserver = null;
+    if (!viewport || typeof ResizeObserver === 'undefined') return;
+    const element = viewport.elementRef.nativeElement;
+    const updateColumns = () => {
+      const width = element.clientWidth;
+      this.productColumnCount.set(width >= 720 ? 4 : width >= 480 ? 3 : 2);
+    };
+    updateColumns();
+    this.productViewportObserver = new ResizeObserver(updateColumns);
+    this.productViewportObserver.observe(element);
   }
 
   ngOnInit(): void {
-    this.destroyRef.onDestroy(() => this.productObserver?.disconnect());
+    this.destroyRef.onDestroy(() => this.productViewportObserver?.disconnect());
     this.destroyRef.onDestroy(() => this.persistCashierDraftEffect.destroy());
     this.searchRequests
       .pipe(
         debounceTime(250),
         switchMap((query) =>
-          this.api.getProducts({
-            page: query.page,
+          this.api.getProductCursorPage({
+            cursor: query.cursor,
             limit: this.productPageSize,
             search: query.search,
             ...(query.warehouseId ? { warehouseId: query.warehouseId } : {}),
@@ -593,7 +598,8 @@ export class CashierPage implements OnInit {
             this.priceQuoteLoaded.set(true);
             this.priceQuoteLoading.set(false);
           });
-          this.productTotal.set(response.pagination.total);
+          this.productCursor.set(response.pagination.nextCursor);
+          this.productsHaveMore.set(response.pagination.hasMore);
           this.apiConnected.set(true);
           this.loadingProducts.set(false);
           if (!this.categories().includes(this.selectedCategory()))
@@ -764,6 +770,23 @@ export class CashierPage implements OnInit {
     });
   }
 
+  protected decidePendingSaleHandoff(handoffId: string, decision: 'accepted' | 'rejected'): void {
+    if (this.handoffDecisionId()) return;
+    this.handoffDecisionId.set(handoffId);
+    this.posOperationsApi.decideSaleHandoff(handoffId, decision).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: () => {
+        this.handoffDecisionId.set('');
+        this.loadPendingSaleHandoffs();
+        this.errorMessage.set('');
+      },
+      error: (error: unknown) => {
+        this.handoffDecisionId.set('');
+        this.handleError(error, 'Permintaan pemindahan transaksi gagal diproses.');
+        this.loadPendingSaleHandoffs();
+      },
+    });
+  }
+
   protected syncQueuedSale(entry: LocalOfflineCheckout): void {
     this.syncOneOfflineSale(entry);
   }
@@ -810,8 +833,20 @@ export class CashierPage implements OnInit {
       next: (shift) => {
         this.cashierShift.set(shift);
         if (shift) this.loadShiftNotes(shift.id);
+        this.loadPendingSaleHandoffs();
       },
       error: (error: unknown) => this.handleError(error, 'Shift kasir gagal dimuat.'),
+    });
+  }
+
+  private loadPendingSaleHandoffs(): void {
+    if (!['cashier', 'kasir'].includes(this.auth.user()?.role ?? '')) {
+      this.pendingSaleHandoffs.set([]);
+      return;
+    }
+    this.posOperationsApi.getPendingSaleHandoffs().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (handoffs) => this.pendingSaleHandoffs.set(handoffs),
+      error: (error: unknown) => this.handleError(error, 'Permintaan pemindahan transaksi gagal dimuat.'),
     });
   }
 
@@ -1038,11 +1073,12 @@ export class CashierPage implements OnInit {
   protected loadWorkspace(): void {
     this.loadingProducts.set(true);
     this.errorMessage.set('');
-    this.productPage.set(1);
+    this.productCursor.set(null);
+    this.productsHaveMore.set(true);
+    this.productViewportRef?.scrollToOffset(0);
     this.products.set([]);
-    this.productTotal.set(0);
     this.searchRequests.next({
-      page: 1,
+      cursor: undefined,
       search: this.searchTerm().trim(),
       append: false,
       warehouseId: this.selectedWarehouseId() || undefined,
@@ -1067,16 +1103,24 @@ export class CashierPage implements OnInit {
   }
 
   private loadNextProductPage(): void {
-    if (this.loadingProducts() || !this.hasMoreProducts()) return;
-    const page = this.productPage() + 1;
-    this.productPage.set(page);
+    if (this.loadingProducts() || !this.productsHaveMore()) return;
     this.loadingProducts.set(true);
     this.searchRequests.next({
-      page,
+      cursor: this.productCursor() ?? undefined,
       search: this.searchTerm().trim(),
       append: true,
       warehouseId: this.selectedWarehouseId() || undefined,
     });
+  }
+
+  protected onProductListScroll(rowIndex: number): void {
+    if (this.productRows().length && rowIndex >= this.productRows().length - 3) {
+      this.loadNextProductPage();
+    }
+  }
+
+  protected trackProductRow(index: number, row: Product[]): string {
+    return row[0]?.id ?? String(index);
   }
 
   protected loadCustomers(): void {
@@ -1098,13 +1142,14 @@ export class CashierPage implements OnInit {
 
   protected onSearchInput(query: string): void {
     this.searchTerm.set(query);
-    this.productPage.set(1);
+    this.productCursor.set(null);
+    this.productsHaveMore.set(true);
+    this.productViewportRef?.scrollToOffset(0);
     this.products.set([]);
-    this.productTotal.set(0);
     this.selectedCategory.set('Semua');
     this.loadingProducts.set(true);
     this.searchRequests.next({
-      page: 1,
+      cursor: undefined,
       search: query.trim(),
       append: false,
       warehouseId: this.selectedWarehouseId() || undefined,

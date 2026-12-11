@@ -1,5 +1,3 @@
-import { Workbook } from 'exceljs';
-
 export type SpreadsheetValue = string | number | boolean | Date | null;
 export type SpreadsheetRecord = Record<string, SpreadsheetValue>;
 
@@ -74,6 +72,7 @@ export async function readSpreadsheetFile(file: File): Promise<SpreadsheetTable>
 }
 
 export async function parseXlsxBuffer(buffer: ArrayBuffer): Promise<SpreadsheetTable> {
+  const { Workbook } = await import('exceljs');
   const workbook = new Workbook();
   await workbook.xlsx.load(buffer);
   const worksheet = workbook.worksheets[0];
@@ -109,6 +108,7 @@ export async function parseXlsxBuffer(buffer: ArrayBuffer): Promise<SpreadsheetT
 export async function createXlsxBuffer(sheets: readonly SpreadsheetSheet[]): Promise<Uint8Array> {
   if (sheets.length === 0) throw new Error('Tidak ada data laporan untuk diekspor.');
 
+  const { Workbook } = await import('exceljs');
   const workbook = new Workbook();
   workbook.creator = 'Retail POS';
   const usedNames = new Set<string>();

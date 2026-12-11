@@ -104,7 +104,7 @@
         @if (+(selectedSale.storeCreditAmount ?? '0') > 0) {
           <p class="returns-note">Tender store credit awal {{ formatMoney(selectedSale.storeCreditAmount) }}. Refund dengan metode awal dikembalikan proporsional ke saldo pelanggan.</p>
         }
-        <form class="returns-form" (ngSubmit)="submitReturn()">
+        <form ngNativeValidate class="returns-form" (ngSubmit)="submitReturn()">
           <div class="admin-table-scroll">
             <table class="admin-table">
               <thead>

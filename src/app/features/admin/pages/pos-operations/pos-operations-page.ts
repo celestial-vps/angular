@@ -5,7 +5,7 @@ import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
 import { forkJoin } from 'rxjs';
 import { AuthService } from '../../../../core/auth/auth.service';
-import { PosOperationsApiService } from '../../../../core/data-access/pos-operations-api.service';
+import { PosOperationsApiService, SaleHandoffRecord, SaleHandoffTarget, SaleInternalNote } from '../../../../core/data-access/pos-operations-api.service';
 import { PosApiService } from '../../../../core/data-access/pos-api.service';
 import { InventoryApiService } from '../../../../core/data-access/inventory-api.service';
 import { CustomerApiService } from '../../../../core/data-access/customer-api.service';
@@ -43,7 +43,7 @@ import { InventoryWarehouse } from '../../domain/models/inventory.models';
 import { Customer } from '../../domain/models/customer.models';
 import { StoreBranch } from '../../../../shared/models/branch.models';
 
-type PosSection = 'analytics' | 'promotions' | 'gift-cards' | 'settlements' | 'shifts' | 'offline' | 'policies' | 'readiness' | 'pricing' | 'risk-review' | 'loyalty-rewards' | 'registers';
+type PosSection = 'analytics' | 'promotions' | 'gift-cards' | 'settlements' | 'shifts' | 'offline' | 'policies' | 'readiness' | 'pricing' | 'risk-review' | 'loyalty-rewards' | 'registers' | 'handoffs';
 const today = (): string => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Jakarta' }).format(new Date());
 const daysAgo = (days: number): string => {
   const date = new Date(`${today()}T00:00:00+07:00`);
@@ -117,9 +117,17 @@ export class PosOperationsPage implements OnInit {
   protected readonly paymentDisputes = signal<PaymentDispute[]>([]);
   protected readonly saleVoidRequests = signal<SaleVoidRequest[]>([]);
   protected readonly transactionAnomalies = signal<PosTransactionAnomaly[]>([]);
+  protected readonly handoffTargets = signal<SaleHandoffTarget[]>([]);
+  protected readonly saleHandoffs = signal<SaleHandoffRecord[]>([]);
+  protected readonly saleInternalNotes = signal<SaleInternalNote[]>([]);
+  protected readonly handoffSaleId = signal('');
+  protected readonly handoffShiftId = signal('');
+  protected readonly handoffReason = signal('');
+  protected readonly internalNoteDraft = signal('');
   protected readonly registers = signal<PosRegister[]>([]);
   protected readonly branches = signal<StoreBranch[]>([]);
   protected readonly registerDraft = signal({ branchId: '', code: '', name: '' });
+  protected readonly peripheralRegisterId = signal(''); protected readonly peripheralJson = signal('[\n  { "deviceId": "receipt-1", "kind": "receipt_printer", "name": "Printer Struk", "transport": "local_bridge", "settings": {}, "enabled": true },\n  { "deviceId": "scale-1", "kind": "scale", "name": "Timbangan", "transport": "browser_serial", "settings": {}, "enabled": false },\n  { "deviceId": "drawer-1", "kind": "cash_drawer", "name": "Laci Kas", "transport": "local_bridge", "settings": {}, "enabled": false }\n]');
   protected readonly anomalyReviewFilter = signal<'all' | 'open' | 'reviewed'>('open');
   protected readonly voidDecisionDrafts = signal<Record<string, string>>({});
   protected readonly anomalyReviewDrafts = signal<Record<string, string>>({});
@@ -241,6 +249,33 @@ export class PosOperationsPage implements OnInit {
     });
   }
 
+  protected selectPeripheralRegister(registerId: string): void {
+    this.peripheralRegisterId.set(registerId);
+    if (!registerId) return;
+    this.api.getRegisterPeripherals(registerId).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (result) => this.peripheralJson.set(JSON.stringify(result.peripherals, null, 2)),
+      error: (error: unknown) => this.fail(error, 'Konfigurasi periferal register gagal dimuat.'),
+    });
+  }
+
+  protected savePeripherals(): void {
+    let peripherals: Array<Record<string, unknown>>;
+    try {
+      const parsed: unknown = JSON.parse(this.peripheralJson());
+      if (!Array.isArray(parsed)) throw new Error('not array');
+      peripherals = parsed as Array<Record<string, unknown>>;
+    } catch {
+      this.errorMessage.set('Konfigurasi periferal harus berupa JSON array yang valid.');
+      return;
+    }
+    if (!this.peripheralRegisterId()) { this.errorMessage.set('Pilih register untuk mengatur periferal.'); return; }
+    this.saving.set(true);
+    this.api.updateRegisterPeripherals(this.peripheralRegisterId(), peripherals).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (result) => { this.saving.set(false); this.peripheralJson.set(JSON.stringify(result.peripherals, null, 2)); this.successMessage.set('Konfigurasi periferal register disimpan.'); },
+      error: (error: unknown) => this.fail(error, 'Konfigurasi periferal gagal disimpan.'),
+    });
+  }
+
   protected readonly sections: Array<{ id: PosSection; label: string }> = [
     { id: 'analytics', label: 'Analitik' },
     { id: 'promotions', label: 'Promosi & Kupon' },
@@ -252,6 +287,7 @@ export class PosOperationsPage implements OnInit {
     { id: 'loyalty-rewards', label: 'Reward Loyalty' },
     { id: 'pricing', label: 'Harga per Kanal/Cabang' },
     { id: 'risk-review', label: 'Void & Anomali' },
+    { id: 'handoffs', label: 'Serah Transaksi' },
     { id: 'registers', label: 'Register Fisik' },
     { id: 'readiness', label: 'Kesiapan Layanan' },
   ];
@@ -390,6 +426,12 @@ export class PosOperationsPage implements OnInit {
       case 'shifts':
         this.api.getShifts(1, 100).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
           next: (data) => { this.shifts.set(data.data); complete(); },
+          error: (error: unknown) => this.fail(error, complete),
+        });
+        break;
+      case 'handoffs':
+        this.api.getSaleHandoffTargets().pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+          next: (targets) => { this.handoffTargets.set(targets); complete(); },
           error: (error: unknown) => this.fail(error, complete),
         });
         break;
@@ -1041,6 +1083,49 @@ export class PosOperationsPage implements OnInit {
         this.successMessage.set(`Transaksi ${submission.idempotencyKey.slice(0, 8)} disinkronkan; status pembayaran ${result.status}.`);
         this.load();
       },
+      error: (error: unknown) => this.fail(error),
+    });
+  }
+
+  protected loadSaleOperations(): void {
+    const saleId = this.handoffSaleId().trim();
+    if (!saleId) return;
+    this.loading.set(true);
+    forkJoin({ handoffs: this.api.getSaleHandoffs(saleId), notes: this.api.getSaleInternalNotes(saleId) })
+      .pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+        next: ({ handoffs, notes }) => { this.saleHandoffs.set(handoffs); this.saleInternalNotes.set(notes); this.loading.set(false); },
+        error: (error: unknown) => this.fail(error),
+      });
+  }
+
+  protected handoffTransaction(): void {
+    const saleId = this.handoffSaleId().trim();
+    if (!saleId || !this.handoffShiftId() || !this.handoffReason().trim()) {
+      this.errorMessage.set('Isi ID transaksi, shift tujuan, dan alasan pemindahan.'); return;
+    }
+    this.saving.set(true);
+    this.api.handoffSale(saleId, { toShiftId: this.handoffShiftId(), reason: this.handoffReason().trim() })
+      .pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+        next: () => { this.saving.set(false); this.successMessage.set('Permintaan terkirim. Transaksi berpindah setelah kasir tujuan menyetujuinya.'); this.loadSaleOperations(); },
+        error: (error: unknown) => this.fail(error),
+      });
+  }
+
+  protected addInternalSaleNote(): void {
+    const saleId = this.handoffSaleId().trim();
+    const note = this.internalNoteDraft().trim();
+    if (!saleId || !note) { this.errorMessage.set('Isi ID transaksi dan catatan internal.'); return; }
+    this.saving.set(true);
+    this.api.addSaleInternalNote(saleId, note).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: () => { this.saving.set(false); this.internalNoteDraft.set(''); this.successMessage.set('Catatan internal ditambahkan.'); this.loadSaleOperations(); },
+      error: (error: unknown) => this.fail(error),
+    });
+  }
+
+  protected decideHandoff(handoff: SaleHandoffRecord, decision: 'accepted' | 'rejected'): void {
+    this.saving.set(true);
+    this.api.decideSaleHandoff(handoff.id, decision).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: () => { this.saving.set(false); this.successMessage.set(decision === 'accepted' ? 'Pemindahan disetujui; transaksi kini ada pada shift Anda.' : 'Permintaan pemindahan ditolak.'); this.loadSaleOperations(); },
       error: (error: unknown) => this.fail(error),
     });
   }

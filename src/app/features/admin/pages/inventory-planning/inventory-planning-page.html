@@ -22,7 +22,7 @@
       <div class="admin-empty">Memuat data inventory...</div>
     } @else if (section() === 'forecast') {
       <section class="planning-panel">
-        <form class="planning-form" (ngSubmit)="refreshWithFilters()">
+        <form ngNativeValidate class="planning-form" (ngSubmit)="refreshWithFilters()">
           <h2>Forecast dan rekomendasi pengadaan</h2>
           <app-form-field label="Riwayat demand (hari)" forId="forecastPeriod">
             <input id="forecastPeriod" name="forecastPeriod" type="number" min="7" max="365"
@@ -52,7 +52,7 @@
           <app-button buttonClass="admin-primary-button" type="submit">Hitung forecast</app-button>
         </form>
         <p class="planning-note">Saran dihitung dari penjualan POS selesai, lead time, dan safety stock. Pilih barang, supplier, serta tanggal tiba untuk membuat draft PO; sistem tidak mengirim atau menyetujui pesanan otomatis.</p>
-        <form class="planning-form" (ngSubmit)="createForecastPurchaseOrder()">
+        <form ngNativeValidate class="planning-form" (ngSubmit)="createForecastPurchaseOrder()">
           <app-form-field label="Supplier draft PO" forId="forecastPoVendor" [required]="true">
             <select id="forecastPoVendor" name="forecastPoVendor" required [ngModel]="forecastPoDraft().vendorId"
               [disabled]="!vendorsLoaded()" (ngModelChange)="setForecastPoField('vendorId', $event)">
@@ -101,7 +101,7 @@
       </section>
     } @else if (section() === 'reservations') {
       <section class="planning-panel">
-        <form class="planning-form" (ngSubmit)="createReservation()">
+        <form ngNativeValidate class="planning-form" (ngSubmit)="createReservation()">
           <h2>Reservasi stok / backorder</h2>
           <app-form-field label="Cari SKU / barang" forId="reservationSearch">
             <input id="reservationSearch" name="reservationSearch" [ngModel]="balanceSearch()"
@@ -163,7 +163,7 @@
       </section>
     } @else if (section() === 'bins') {
       <section class="planning-panel">
-        <form class="planning-form" (ngSubmit)="createBin()">
+        <form ngNativeValidate class="planning-form" (ngSubmit)="createBin()">
           <h2>Tambah bin gudang</h2>
           <app-form-field label="Gudang" forId="binWarehouse" [required]="true">
             <select id="binWarehouse" name="binWarehouse" required [ngModel]="binDraft().warehouseId"
@@ -195,7 +195,7 @@
           <app-button buttonClass="admin-primary-button" type="submit" [disabled]="saving()">Tambah bin</app-button>
         </form>
 
-        <form class="planning-form" (ngSubmit)="createPutawayTask()">
+        <form ngNativeValidate class="planning-form" (ngSubmit)="createPutawayTask()">
           <h2>Buat tugas putaway</h2>
           <app-form-field label="Cari SKU / barang" forId="putawaySearch">
             <input id="putawaySearch" name="putawaySearch" [ngModel]="balanceSearch()"
@@ -266,7 +266,7 @@
       </section>
     } @else if (section() === 'suppliers') {
       <section class="planning-panel">
-        <form class="planning-form compact-form" (ngSubmit)="refreshWithFilters()">
+        <form ngNativeValidate class="planning-form compact-form" (ngSubmit)="refreshWithFilters()">
           <h2>Scorecard supplier</h2>
           <app-form-field label="Periode (hari)" forId="supplierDays">
             <input id="supplierDays" name="supplierDays" type="number" min="30" max="365"
@@ -297,9 +297,9 @@
         <app-pagination [page]="page()" [pageCount]="pageCount()" [total]="total()"
           label="Paginasi scorecard supplier" (pageChange)="setPage($event)" />
       </section>
-    } @else {
+    } @else if (section() === 'audit') {
       <section class="planning-panel">
-        <form class="planning-form" (ngSubmit)="refreshWithFilters()">
+        <form ngNativeValidate class="planning-form" (ngSubmit)="refreshWithFilters()">
           <h2>Laporan audit dan selisih inventory</h2>
           <app-form-field label="Dari tanggal" forId="auditFrom" [required]="true">
             <input id="auditFrom" name="auditFrom" type="date" required [ngModel]="auditDraft().from"
@@ -341,6 +341,27 @@
         }
         <app-pagination [page]="page()" [pageCount]="pageCount()" [total]="total()"
           label="Paginasi audit inventory" (pageChange)="setPage($event)" />
+      </section>
+    } @else if (section() === 'ageing') {
+      <section class="planning-panel">
+        <div class="planning-panel-heading"><div><h2>Umur dan nilai stok</h2><p>Umur lot dihitung dari tanggal penerimaan. Stok tanpa lot memakai tanggal perubahan saldo terakhir.</p></div>
+          <app-button buttonClass="admin-secondary-button" (click)="exportReport('csv')">Ekspor CSV</app-button>
+          <app-button buttonClass="admin-secondary-button" (click)="exportReport('xlsx')">Ekspor Excel</app-button>
+        </div>
+        @if (ageingReport(); as report) {
+          <div class="audit-summary">@for (bucket of report.summary; track bucket.ageBucket) {
+            <div><small>{{ bucket.ageBucket }} hari</small><strong>{{ bucket.inventoryValue | currency: 'IDR' : 'symbol-narrow' : '1.0-0' }}</strong><small>{{ bucket.quantity | number: '1.0-3' }} unit · {{ bucket.lineCount }} baris</small></div>
+          }</div>
+          @if (report.data.length) {
+            <div class="planning-table-scroll"><table class="admin-table"><thead><tr><th>SKU / BARANG</th><th>GUDANG / LOKASI</th><th>UMUR</th><th>KUANTITAS</th><th>NILAI STOK</th></tr></thead>
+              <tbody>@for (row of report.data; track row.itemId + row.locationId + row.ageBucket) {
+                <tr><td>{{ row.sku }} · {{ row.itemName }}</td><td>{{ row.warehouseName }} / {{ row.locationCode }}</td>
+                  <td>{{ row.ageBucket }} hari <small>(tertua {{ row.oldestDays }} hari)</small></td><td>{{ row.quantity | number: '1.0-3' }}</td>
+                  <td>{{ row.inventoryValue | currency: 'IDR' : 'symbol-narrow' : '1.0-0' }}</td></tr>
+              }</tbody>
+            </table></div>
+          } @else { <div class="admin-empty">Tidak ada stok tersedia untuk dilaporkan.</div> }
+        }
       </section>
     }
   </section>

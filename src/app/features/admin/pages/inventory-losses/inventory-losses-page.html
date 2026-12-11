@@ -16,7 +16,7 @@
       </div>
     </div>
     <div class="management-grid">
-      <form class="admin-form-card" (ngSubmit)="createLoss()">
+      <form ngNativeValidate class="admin-form-card" (ngSubmit)="createLoss()">
         <div class="form-card-heading">
           <div>
             <h3>Catat kehilangan stok</h3>
@@ -25,7 +25,7 @@
         </div>
         <div class="form-grid">
           <app-form-field label="Jenis persediaan" forId="lossType" [required]="true">
-            <select
+            <select required
               id="lossType"
               name="lossType"
               [ngModel]="inventoryType()"
@@ -36,7 +36,7 @@
             </select>
           </app-form-field>
           <app-form-field label="Alasan" forId="lossReason" [required]="true">
-            <select
+            <select required
               id="lossReason"
               name="lossReason"
               [ngModel]="draft().reason"

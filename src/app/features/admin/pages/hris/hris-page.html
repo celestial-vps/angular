@@ -25,7 +25,7 @@
     @if (section() === 'employees' && isAdmin()) {
       <app-spreadsheet-import [columns]="employeeImportColumns" [busy]="importingEmployees()" (importRows)="importEmployees($event)" />
       <div class="hris-layout">
-        <form class="hris-card hris-form" (ngSubmit)="createEmployee()">
+        <form ngNativeValidate class="hris-card hris-form" (ngSubmit)="createEmployee()">
           <h2>Tambah karyawan</h2>
           <div class="hris-form-grid">
             <app-form-field label="Kode karyawan" forId="employeeCode">
@@ -125,7 +125,7 @@
         </section>
       } @else {
         <app-spreadsheet-import [columns]="attendanceImportColumns" [busy]="importingHrisData()" (importRows)="importAttendance($event)" />
-        <form class="hris-card hris-form" (ngSubmit)="adjustAttendance()">
+        <form ngNativeValidate class="hris-card hris-form" (ngSubmit)="adjustAttendance()">
           <h2>Koreksi absensi</h2>
           <div class="hris-form-grid">
             <app-form-field label="Karyawan" forId="attendanceEmployee">
@@ -177,7 +177,7 @@
 
     @if (section() === 'shifts' && isAdmin()) {
       <div class="hris-layout">
-        <form class="hris-card hris-form" (ngSubmit)="createShift()">
+        <form ngNativeValidate class="hris-card hris-form" (ngSubmit)="createShift()">
           <h2>Buat template shift</h2>
           <div class="hris-form-grid">
             <app-form-field label="Nama shift" forId="shiftName"><input id="shiftName" name="shiftName" required [(ngModel)]="shiftDraft().name" /></app-form-field>
@@ -188,7 +188,7 @@
           </div>
           <app-button buttonClass="admin-primary-button" [disabled]="saving()">Buat shift</app-button>
         </form>
-        <form class="hris-card hris-form" (ngSubmit)="assignShift()">
+        <form ngNativeValidate class="hris-card hris-form" (ngSubmit)="assignShift()">
           <h2>Jadwalkan karyawan</h2>
           <app-form-field label="Karyawan" forId="assignEmployee">
             <select id="assignEmployee" name="assignEmployee" required [(ngModel)]="assignmentDraft().employeeId">
@@ -215,7 +215,7 @@
     @if (section() === 'leave') {
       @if (!isAdmin()) {
         <app-spreadsheet-import [columns]="leaveRequestImportColumns" [busy]="importingHrisData()" (importRows)="importLeaveRequests($event)" />
-        <form class="hris-card hris-form" (ngSubmit)="requestLeave()">
+        <form ngNativeValidate class="hris-card hris-form" (ngSubmit)="requestLeave()">
           <h2>Ajukan cuti</h2>
           <div class="hris-form-grid">
             <app-form-field label="Jenis cuti" forId="leavePolicy">
@@ -231,7 +231,7 @@
           <app-button buttonClass="admin-primary-button" [disabled]="saving()">Kirim permohonan</app-button>
         </form>
       } @else {
-        <form class="hris-card hris-form" (ngSubmit)="createLeavePolicy()">
+        <form ngNativeValidate class="hris-card hris-form" (ngSubmit)="createLeavePolicy()">
           <h2>Tambah kebijakan cuti</h2>
           <div class="hris-form-grid">
             <app-form-field label="Kode" forId="leaveCode"><input id="leaveCode" name="leaveCode" required [(ngModel)]="leavePolicyDraft().code" /></app-form-field>
@@ -260,7 +260,7 @@
 
     @if (section() === 'overtime') {
       @if (!isAdmin()) {
-        <form class="hris-card hris-form" (ngSubmit)="requestOvertime()">
+        <form ngNativeValidate class="hris-card hris-form" (ngSubmit)="requestOvertime()">
           <h2>Ajukan lembur</h2>
           <div class="hris-form-grid">
             <app-form-field label="Tanggal" forId="overtimeDate"><input id="overtimeDate" name="overtimeDate" type="date" required [(ngModel)]="overtimeDraft().workDate" /></app-form-field>
@@ -312,7 +312,7 @@
       </section>
 
       <div class="hris-layout">
-        <form class="hris-card hris-form" (ngSubmit)="savePayoutAccount()">
+        <form ngNativeValidate class="hris-card hris-form" (ngSubmit)="savePayoutAccount()">
           <h2>Data rekening untuk ekspor payroll</h2>
           <div class="hris-form-grid">
             <app-form-field label="Karyawan" forId="payoutEmployee"><select id="payoutEmployee" name="payoutEmployee" required [(ngModel)]="payoutDraft().employeeId">
@@ -488,7 +488,7 @@
             <app-spreadsheet-import [columns]="candidateImportColumns" [busy]="importingHrisData()" (importRows)="importCandidates($event)" />
           </div>
           <div class="hris-layout">
-            <form class="hris-card hris-form" (ngSubmit)="createJobOpening()">
+            <form ngNativeValidate class="hris-card hris-form" (ngSubmit)="createJobOpening()">
               <h2>Buat lowongan</h2>
               <div class="hris-form-grid">
                 <app-form-field label="Posisi" forId="openingTitle"><input id="openingTitle" name="openingTitle" required [(ngModel)]="jobOpeningDraft().title" /></app-form-field>
@@ -504,7 +504,7 @@
               <app-form-field label="Deskripsi pekerjaan" forId="openingDescription"><textarea id="openingDescription" name="openingDescription" rows="4" required [(ngModel)]="jobOpeningDraft().description"></textarea></app-form-field>
               <app-button buttonClass="admin-primary-button" [disabled]="saving()">Simpan lowongan</app-button>
             </form>
-            <form class="hris-card hris-form" (ngSubmit)="createCandidate()">
+            <form ngNativeValidate class="hris-card hris-form" (ngSubmit)="createCandidate()">
               <h2>Tambah kandidat</h2>
               <div class="hris-form-grid">
                 <app-form-field label="Nama" forId="candidateName"><input id="candidateName" name="candidateName" required [(ngModel)]="candidateDraft().fullName" /></app-form-field>
@@ -544,7 +544,7 @@
         @if (section() === 'lifecycle' && isAdmin()) {
           <app-spreadsheet-import [columns]="lifecycleImportColumns" [busy]="importingHrisData()" (importRows)="importLifecycleTasks($event)" />
           <div class="hris-layout">
-            <form class="hris-card hris-form" (ngSubmit)="createLifecycleTask()">
+            <form ngNativeValidate class="hris-card hris-form" (ngSubmit)="createLifecycleTask()">
               <h2>Tambah tugas onboarding/offboarding</h2>
               <div class="hris-form-grid">
                 <app-form-field label="Karyawan" forId="lifecycleEmployee"><select id="lifecycleEmployee" name="lifecycleEmployee" required [(ngModel)]="lifecycleDraft().employeeId">
@@ -615,7 +615,7 @@
             <app-spreadsheet-import [columns]="trainingEnrollmentImportColumns" [busy]="importingHrisData()" (importRows)="importTrainingEnrollments($event)" />
           </div>
           <div class="hris-layout">
-            <form class="hris-card hris-form" (ngSubmit)="createTrainingProgram()">
+            <form ngNativeValidate class="hris-card hris-form" (ngSubmit)="createTrainingProgram()">
               <h2>Buat program pelatihan</h2>
               <div class="hris-form-grid">
                 <app-form-field label="Nama program" forId="trainingTitle"><input id="trainingTitle" name="trainingTitle" required [(ngModel)]="trainingProgramDraft().title" /></app-form-field>
@@ -627,7 +627,7 @@
               <label class="hris-checkbox"><input type="checkbox" name="trainingMandatory" [(ngModel)]="trainingProgramDraft().mandatory" /> Wajib</label>
               <app-button buttonClass="admin-primary-button" [disabled]="saving()">Simpan program</app-button>
             </form>
-            <form class="hris-card hris-form" (ngSubmit)="createTrainingEnrollment()">
+            <form ngNativeValidate class="hris-card hris-form" (ngSubmit)="createTrainingEnrollment()">
               <h2>Daftarkan karyawan</h2>
               <app-form-field label="Program" forId="trainingProgram"><select id="trainingProgram" name="trainingProgram" required [(ngModel)]="trainingEnrollmentDraft().programId">
                 <option value="">Pilih program</option>@for (program of trainingPrograms(); track program.id) { <option [value]="program.id">{{ program.title }}</option> }
@@ -704,7 +704,7 @@
 
         @if (section() === 'organization' && isAdmin()) {
           <div class="hris-layout">
-            <form class="hris-card hris-form" (ngSubmit)="createOrgUnit()">
+            <form ngNativeValidate class="hris-card hris-form" (ngSubmit)="createOrgUnit()">
               <h2>Tambah unit organisasi</h2>
               <div class="hris-form-grid">
                 <app-form-field label="Kode unit" forId="orgUnitCode"><input id="orgUnitCode" name="orgUnitCode" required [(ngModel)]="orgUnitDraft().code" /></app-form-field>
@@ -714,7 +714,7 @@
               </div>
               <app-button buttonClass="admin-primary-button" [disabled]="saving()">Simpan unit</app-button>
             </form>
-            <form class="hris-card hris-form" (ngSubmit)="createPosition()">
+            <form ngNativeValidate class="hris-card hris-form" (ngSubmit)="createPosition()">
               <h2>Tambah jabatan</h2>
               <div class="hris-form-grid">
                 <app-form-field label="Kode jabatan" forId="positionCode"><input id="positionCode" name="positionCode" required [(ngModel)]="positionDraft().code" /></app-form-field>
@@ -724,7 +724,7 @@
               </div>
               <app-button buttonClass="admin-primary-button" [disabled]="saving()">Simpan jabatan</app-button>
             </form>
-            <form class="hris-card hris-form" (ngSubmit)="assignEmployeePosition()">
+            <form ngNativeValidate class="hris-card hris-form" (ngSubmit)="assignEmployeePosition()">
               <h2>Penempatan karyawan</h2>
               <div class="hris-form-grid">
                 <app-form-field label="Karyawan" forId="assignOrgEmployee"><select id="assignOrgEmployee" name="assignOrgEmployee" required [(ngModel)]="employeeAssignmentDraft().employeeId"><option value="">Pilih karyawan</option>@for (employee of employees(); track employee.id) { <option [value]="employee.id">{{ employee.employeeCode }} · {{ employee.fullName }}</option> }</select></app-form-field>
@@ -748,7 +748,7 @@
 
         @if (section() === 'claims') {
           @if (!isAdmin()) {
-            <form class="hris-card hris-form" (ngSubmit)="submitExpenseClaim()">
+            <form ngNativeValidate class="hris-card hris-form" (ngSubmit)="submitExpenseClaim()">
               <h2>Ajukan klaim biaya</h2>
               <div class="hris-form-grid">
                 <app-form-field label="Kategori biaya" forId="claimCategory"><input id="claimCategory" name="claimCategory" required [(ngModel)]="expenseClaimDraft().category" /></app-form-field>
@@ -795,7 +795,7 @@
 
         @if (section() === 'development') {
           @if (isAdmin()) {
-            <form class="hris-card hris-form" (ngSubmit)="createDevelopmentPlan()">
+            <form ngNativeValidate class="hris-card hris-form" (ngSubmit)="createDevelopmentPlan()">
               <h2>Buat rencana pengembangan</h2>
               <div class="hris-form-grid">
                 <app-form-field label="Karyawan" forId="developmentEmployee"><select id="developmentEmployee" name="developmentEmployee" required [(ngModel)]="developmentPlanDraft().employeeId"><option value="">Pilih karyawan</option>@for (employee of employees(); track employee.id) { <option [value]="employee.id">{{ employee.employeeCode }} · {{ employee.fullName }}</option> }</select></app-form-field>

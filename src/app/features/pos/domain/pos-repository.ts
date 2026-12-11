@@ -1,5 +1,5 @@
 import { Observable } from 'rxjs';
-import { PageResponse } from '../../../shared/models/pagination.models';
+import { CursorPageResponse, PageResponse } from '../../../shared/models/pagination.models';
 import {
   User,
   UserCreateRequest,
@@ -25,6 +25,12 @@ export interface PosRepository {
       sortOrder?: 'asc' | 'desc';
     },
   ): Observable<PageResponse<Product>>;
+  getProductCursorPage(query: {
+    cursor?: string;
+    limit?: number;
+    search?: string;
+    warehouseId?: string;
+  }): Observable<CursorPageResponse<Product>>;
   previewProductImport(skus: string[]): Observable<{ existingSkus: Array<{ id: string; sku: string }> }>;
   createProduct(request: ProductRequest): Observable<Product>;
   updateProduct(id: string, request: Omit<ProductRequest, 'stock'>): Observable<Product>;

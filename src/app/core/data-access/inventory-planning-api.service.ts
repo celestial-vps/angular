@@ -102,6 +102,17 @@ export interface InventoryAuditReport {
   pagination: { page: number; limit: number; total: number };
 }
 
+export interface InventoryAgeingRow {
+  itemType: 'product' | 'raw-material'; itemId: string; sku: string; itemName: string;
+  warehouseId: string; warehouseName: string; locationId: string; locationCode: string;
+  locationName: string; ageBucket: '0-30' | '31-60' | '61-90' | '90+';
+  quantity: number; inventoryValue: number; youngestDays: number; oldestDays: number;
+}
+export interface InventoryAgeingReport {
+  summary: Array<{ ageBucket: string; quantity: number; inventoryValue: number; lineCount: number }>;
+  data: InventoryAgeingRow[];
+}
+
 type ApiEnvelope<T> = T | { message: string; data: T };
 const unwrap = <T>(response: ApiEnvelope<T>): T =>
   typeof response === 'object' && response !== null && 'message' in response && 'data' in response
@@ -170,6 +181,10 @@ export class InventoryPlanningApiService {
     from: string; to: string; page?: number; limit?: number; eventType?: string; search?: string;
   }): Observable<InventoryAuditReport> {
     return this.get('/reports/audit', query);
+  }
+
+  getStockAgeing(query: { search?: string; warehouseId?: string } = {}): Observable<InventoryAgeingReport> {
+    return this.get('/reports/stock-ageing', query);
   }
 
   private get<T>(path: string, query: object): Observable<T> {

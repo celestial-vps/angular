@@ -173,6 +173,16 @@ export interface PosAnalytics {
   paymentMethods: Record<string, number>;
   channels: Record<string, number>;
   topProducts: Array<{ productName: string; sku: string; quantity: number; revenue: number }>;
+  frequentlyBoughtTogether: Array<{
+    firstProductName: string;
+    firstSku: string;
+    secondProductName: string;
+    secondSku: string;
+    basketCount: number;
+    pairedUnits: number;
+  }>;
+  cancellationTimePatterns: Array<{ dayOfWeek: number; hour: number; transactions: number; voidedValue: number }>;
+  metricDefinitions: Array<{ key: string; label: string; definition: string; source: string }>;
 }
 
 export interface PosProfitabilityAnalytics {

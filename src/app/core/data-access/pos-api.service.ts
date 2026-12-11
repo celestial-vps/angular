@@ -2,6 +2,7 @@ import { HttpClient, HttpParams } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import { map, Observable } from 'rxjs';
 import {
+  CursorPageResponse,
   CheckoutRequest,
   PageResponse,
   Product,
@@ -103,6 +104,22 @@ export class PosApiService implements PosRepository {
           return { data: data.map(normalizeProduct), pagination: response.pagination };
         }),
       );
+  }
+
+  getProductCursorPage(query: {
+    cursor?: string;
+    limit?: number;
+    search?: string;
+    warehouseId?: string;
+  }): Observable<CursorPageResponse<Product>> {
+    let params = new HttpParams()
+      .set('cursorMode', true)
+      .set('limit', query.limit ?? 30);
+    if (query.cursor) params = params.set('cursor', query.cursor);
+    if (query.search?.trim()) params = params.set('search', query.search.trim());
+    if (query.warehouseId) params = params.set('warehouseId', query.warehouseId);
+    return this.http.get<CursorPageResponse<ApiProduct>>(`${this.baseUrl}/products`, { params })
+      .pipe(map((response) => ({ ...response, data: response.data.map(normalizeProduct) })));
   }
 
   createProduct(request: ProductRequest): Observable<Product> {
@@ -388,11 +405,16 @@ export class PosApiService implements PosRepository {
   }
 
   getDailyReport(date: string): Observable<{ transactions: number; grossTotal: number }> {
-    return this.http.get<{ transactions: number; grossTotal: number }>(
+    return this.http.get<{ transactionCount: number; revenue: number | string }>(
       `${this.baseUrl}/reports/daily`,
       {
         params: new HttpParams().set('date', date),
       },
+    ).pipe(
+      map((report) => ({
+        transactions: Number(report.transactionCount),
+        grossTotal: Number(report.revenue),
+      })),
     );
   }
 }

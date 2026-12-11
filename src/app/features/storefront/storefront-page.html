@@ -18,12 +18,16 @@
     <h1>Belanja kebutuhanmu, lebih mudah.</h1>
     <p>Pilih produk, atur pengambilan atau pengiriman, lalu bayar melalui invoice online.</p>
     <input class="store-search" type="search" aria-label="Cari produk" placeholder="Cari nama atau SKU produk"
-      [ngModel]="search()" (ngModelChange)="search.set($event)" />
+      [ngModel]="search()" (ngModelChange)="updateSearch($event)" />
+    <label class="store-link photo-search-label" for="product-photo-search">{{ imageSearching() ? 'Mencari produk…' : 'Cari produk dari foto' }}</label>
+    <input id="product-photo-search" class="visually-hidden" type="file" accept="image/jpeg,image/png,image/webp" capture="environment"
+      (change)="searchProductsByImage($event)" [disabled]="imageSearching()" />
+    @if (imageSearchResults()) { <button type="button" class="store-link" (click)="imageSearchResults.set(null)">Kembali ke katalog</button> }
     @if (isCustomer()) {
-      <form class="scan-and-go" (ngSubmit)="scanBarcode()">
+      <form ngNativeValidate class="scan-and-go" (ngSubmit)="scanBarcode()">
         <label for="scan-product-code">Scan & Go</label>
         <div>
-          <input id="scan-product-code" name="scanProductCode" autocomplete="off" inputmode="none"
+          <input id="scan-product-code" name="scanProductCode" required autocomplete="off" inputmode="none"
             placeholder="Pindai atau ketik barcode produk"
             [ngModel]="scannedBarcode()" (ngModelChange)="scannedBarcode.set($event)" />
           <button type="submit" class="store-button">Tambah</button>
@@ -88,7 +92,7 @@
 
         @if (isCustomer()) {
           <label>Gudang/cabang
-            <select [ngModel]="selectedWarehouseId()" (ngModelChange)="selectedWarehouseId.set($event)">
+            <select [ngModel]="selectedWarehouseId()" (ngModelChange)="selectWarehouse($event)">
               @for (warehouse of warehouses(); track warehouse.id) {
                 <option [value]="warehouse.id">{{ warehouse.name }}</option>
               }

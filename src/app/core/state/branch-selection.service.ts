@@ -7,6 +7,8 @@ const STORAGE_KEY = 'retail-pos.selected-branch';
 @Injectable({ providedIn: 'root' })
 export class BranchSelectionService {
   private readonly api = inject(BranchApiService);
+  private loaded = false;
+  private loading = false;
   readonly branches = signal<StoreBranch[]>([]);
   readonly selectedBranchId = signal<string | null>(this.readSavedBranchId());
   readonly selectedBranch = computed(() =>
@@ -14,12 +16,19 @@ export class BranchSelectionService {
   );
 
   load(): void {
+    if (this.loaded || this.loading) return;
+    this.loading = true;
     this.api.listAccessible().subscribe({
       next: (branches) => {
+        this.loading = false;
+        this.loaded = true;
         const active = branches.filter((branch) => branch.active);
         this.branches.set(active);
         const selectedId = this.selectedBranchId();
         if (selectedId && !active.some((branch) => branch.id === selectedId)) this.select(null);
+      },
+      error: () => {
+        this.loading = false;
       },
     });
   }

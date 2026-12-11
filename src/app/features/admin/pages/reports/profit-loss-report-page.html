@@ -13,7 +13,7 @@
         <p>Ringkasan pendapatan dan biaya pada periode tertentu.</p>
       </div>
     </div>
-    <form class="report-filter" (ngSubmit)="load()">
+    <form ngNativeValidate class="report-filter" (ngSubmit)="load()">
       <app-form-field label="Dari tanggal" forId="reportFrom" [required]="true"
         ><input
           id="reportFrom"

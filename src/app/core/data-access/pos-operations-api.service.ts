@@ -42,6 +42,11 @@ interface ApiEnvelope<T> {
 
 type ApiResponse<T> = T | ApiEnvelope<T>;
 
+export interface SaleHandoffTarget { shiftId: string; cashierId: string; cashierName: string; warehouseId: string; warehouseName: string; branchId: string; branchName: string; openedAt: string; }
+export interface SaleHandoffRecord { id: string; saleId: string; fromShiftId: string | null; fromCashier: string | null; toShiftId: string; toCashierId: string; toCashier: string; transferredByName: string; reason: string; status: 'pending' | 'accepted' | 'rejected'; decidedByName?: string | null; decidedAt?: string | null; decisionNote?: string | null; transferredAt: string; }
+export interface PendingSaleHandoff { id: string; saleId: string; total: number; saleCreatedAt: string; reason: string; requestedAt: string; fromShiftId: string; fromCashier: string | null; toCashier: string; warehouseName: string; }
+export interface SaleInternalNote { id: string; saleId: string; note: string; createdBy: string; createdByName?: string; createdAt: string; }
+
 const isApiEnvelope = <T>(response: ApiResponse<T>): response is ApiEnvelope<T> =>
   typeof response === 'object' &&
   response !== null &&
@@ -142,6 +147,13 @@ export class PosOperationsApiService {
       .pipe(map(unwrapApiResponse));
   }
 
+  getRegisterPeripherals(registerId: string): Observable<{ registerId: string; peripherals: Array<Record<string, unknown>> }> {
+    return this.http.get<ApiResponse<{ registerId: string; peripherals: Array<Record<string, unknown>> }>>(`${this.registersUrl}/${registerId}/peripherals`).pipe(map(unwrapApiResponse));
+  }
+  updateRegisterPeripherals(registerId: string, peripherals: Array<Record<string, unknown>>): Observable<{ registerId: string; peripherals: Array<Record<string, unknown>> }> {
+    return this.http.put<ApiResponse<{ registerId: string; peripherals: Array<Record<string, unknown>> }>>(`${this.registersUrl}/${registerId}/peripherals`, { peripherals }).pipe(map(unwrapApiResponse));
+  }
+
   getRegisterFavorites(registerId: string): Observable<PosRegisterFavorites> {
     return this.http.get<ApiResponse<PosRegisterFavorites>>(`${this.registersUrl}/${registerId}/favorites`)
       .pipe(map(unwrapApiResponse));
@@ -178,6 +190,36 @@ export class PosOperationsApiService {
     const params = new HttpParams().set('page', 1).set('limit', 100).set('status', status);
     return this.http.get<ApiResponse<PageResponse<PosTransactionAnomaly>>>(`${this.salesUrl}/anomaly-review`, { params })
       .pipe(map(unwrapApiResponse));
+  }
+
+  getSaleHandoffTargets(): Observable<SaleHandoffTarget[]> {
+    return this.http.get<ApiResponse<SaleHandoffTarget[]>>(`${this.salesUrl}/handoff-targets`).pipe(map(unwrapApiResponse));
+  }
+
+  handoffSale(saleId: string, request: { toShiftId: string; reason: string }): Observable<SaleHandoffRecord> {
+    return this.http.post<ApiResponse<SaleHandoffRecord>>(`${this.salesUrl}/${encodeURIComponent(saleId)}/handoff`, request).pipe(map(unwrapApiResponse));
+  }
+
+  decideSaleHandoff(handoffId: string, decision: 'accepted' | 'rejected', decisionNote = ''): Observable<Pick<SaleHandoffRecord, 'id' | 'saleId' | 'status' | 'decidedAt' | 'decisionNote'>> {
+    return this.http.patch<ApiResponse<Pick<SaleHandoffRecord, 'id' | 'saleId' | 'status' | 'decidedAt' | 'decisionNote'>>>(
+      `${this.salesUrl}/handoffs/${encodeURIComponent(handoffId)}/decision`, { decision, decisionNote }
+    ).pipe(map(unwrapApiResponse));
+  }
+
+  getPendingSaleHandoffs(): Observable<PendingSaleHandoff[]> {
+    return this.http.get<ApiResponse<PendingSaleHandoff[]>>(`${this.salesUrl}/handoffs/pending`).pipe(map(unwrapApiResponse));
+  }
+
+  getSaleHandoffs(saleId: string): Observable<SaleHandoffRecord[]> {
+    return this.http.get<ApiResponse<SaleHandoffRecord[]>>(`${this.salesUrl}/${encodeURIComponent(saleId)}/handoffs`).pipe(map(unwrapApiResponse));
+  }
+
+  getSaleInternalNotes(saleId: string): Observable<SaleInternalNote[]> {
+    return this.http.get<ApiResponse<SaleInternalNote[]>>(`${this.salesUrl}/${encodeURIComponent(saleId)}/internal-notes`).pipe(map(unwrapApiResponse));
+  }
+
+  addSaleInternalNote(saleId: string, note: string): Observable<SaleInternalNote> {
+    return this.http.post<ApiResponse<SaleInternalNote>>(`${this.salesUrl}/${encodeURIComponent(saleId)}/internal-notes`, { note }).pipe(map(unwrapApiResponse));
   }
 
   reviewTransactionAnomaly(request: {

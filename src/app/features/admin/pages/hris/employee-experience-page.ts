@@ -1,15 +1,20 @@
 import { CommonModule } from '@angular/common';
 import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { Router } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
+import { AuthService } from '../../../../core/auth/auth.service';
 import { HrisEmployeeExperienceApiService, EmployeeDirectoryRecord, HrisContract, HrisProfileRequest, HrisServiceRequest, HrisCustomField, HrisRetentionPolicy, HrisRecognition } from '../../../../core/data-access/hris-employee-experience-api.service';
+import { UiAdminShell } from '../../../../shared/ui/admin-shell/ui-admin-shell';
 
 @Component({
-  selector: 'app-employee-experience-page', standalone: true, imports: [CommonModule, FormsModule],
+  selector: 'app-employee-experience-page', standalone: true, imports: [CommonModule, FormsModule, UiAdminShell],
   templateUrl: './employee-experience-page.html', styleUrl: './employee-experience-page.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class EmployeeExperiencePage implements OnInit {
+  private readonly auth = inject(AuthService);
+  private readonly router = inject(Router);
   private readonly api = inject(HrisEmployeeExperienceApiService);
   readonly isAdmin = signal(typeof window !== 'undefined' && window.location.pathname.startsWith('/admin/'));
   readonly busy = signal(false);
@@ -43,6 +48,10 @@ export class EmployeeExperiencePage implements OnInit {
   async ngOnInit(): Promise<void> {
     this.activeTab.set(this.isAdmin() ? 'directory' : 'self');
     await this.reload();
+  }
+
+  logout(): void {
+    this.auth.logout().subscribe({ next: () => void this.router.navigate(['/login']), error: () => void this.router.navigate(['/login']) });
   }
   async reload(): Promise<void> {
     this.busy.set(true); this.error.set('');

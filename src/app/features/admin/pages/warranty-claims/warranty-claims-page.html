@@ -47,7 +47,7 @@
             }
             @if (availableStatuses(claim.status).length) {
               @if (selectedClaimId() === claim.id) {
-                <form class="accounting-form" (ngSubmit)="saveStatus(claim)">
+                <form ngNativeValidate class="accounting-form" (ngSubmit)="saveStatus(claim)">
                   <app-form-field label="Status berikutnya" [forId]="'warranty-next-' + claim.id" [required]="true">
                     <select [id]="'warranty-next-' + claim.id" [name]="'warranty-next-' + claim.id" required [ngModel]="statusDraft()" (ngModelChange)="statusDraft.set($event)">
                       @for (status of availableStatuses(claim.status); track status) {

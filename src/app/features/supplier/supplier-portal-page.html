@@ -82,7 +82,7 @@
             @if (response.note) { <p>{{ response.note }}</p> }
           </div>
         } @else {
-          <form class="supplier-response-form" (ngSubmit)="submitResponse(order)">
+          <form ngNativeValidate class="supplier-response-form" (ngSubmit)="submitResponse(order)">
             <label>
               Respons PO
               <select
@@ -119,6 +119,7 @@
               <textarea
                 [name]="'note-' + order.id"
                 maxlength="1000"
+                [required]="draftFor(order.id).status === 'rejected'"
                 [ngModel]="draftFor(order.id).note"
                 (ngModelChange)="updateDraft(order.id, { note: $event })"
               ></textarea>

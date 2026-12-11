@@ -164,6 +164,41 @@
   border-radius: 8px;
 }
 
+.pending-handoffs {
+  align-items: stretch;
+}
+
+.pending-handoff-card {
+  display: flex;
+  flex: 1 1 340px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 14px;
+  border: 1px solid #e3e3eb;
+  border-radius: 8px;
+  background: #fff;
+}
+
+.pending-handoff-card p {
+  margin: 5px 0 0;
+  color: #77788a;
+  font-size: 12px;
+}
+
+.pending-handoff-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+@media (max-width: 640px) {
+  .pending-handoff-card {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+}
+
 .cash-denomination-fieldset legend {
   padding: 0 5px;
   color: #77788a;
@@ -221,6 +256,52 @@
 .product-card-wrapper {
   position: relative;
   min-width: 0;
+}
+
+.product-virtual-viewport {
+  display: block;
+  height: min(65vh, 744px);
+  min-height: 400px;
+  contain: strict;
+}
+
+.product-grid-row {
+  display: grid;
+  grid-template-columns: repeat(var(--product-columns), minmax(0, 1fr));
+  gap: 11px;
+  height: 248px;
+  box-sizing: border-box;
+  padding: 1px 1px 11px;
+}
+
+.product-grid-row .product-card-wrapper,
+.product-grid-row .product-card {
+  height: 100%;
+}
+
+.product-grid-row .product-card {
+  display: flex;
+  flex-direction: column;
+}
+
+.product-grid-row .product-visual {
+  flex: 0 0 101px;
+}
+
+.product-grid-row .product-copy {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: space-between;
+  min-height: 0;
+}
+
+.product-grid-row .product-name,
+.product-grid-row .product-sku {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
 .product-card-wrapper .product-card {

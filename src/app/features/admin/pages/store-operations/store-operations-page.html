@@ -163,7 +163,7 @@
       </section>
     } @else if (activeTab() === 'tasks') {
       <div class="management-grid operation-panel">
-        <form class="admin-form-card" (ngSubmit)="createTask()">
+        <form ngNativeValidate class="admin-form-card" (ngSubmit)="createTask()">
           <div class="form-card-heading"><div><h3>Buat tugas cabang</h3><p>Tetapkan PIC dan tenggat untuk pembukaan, penutupan, kebersihan, promosi, atau perawatan.</p></div></div>
           <div class="form-grid">
             <app-form-field label="Judul tugas" forId="taskTitle" [wide]="true" [required]="true">
@@ -222,16 +222,16 @@
       </div>
     } @else if (activeTab() === 'incidents') {
       <div class="management-grid operation-panel">
-        <form class="admin-form-card" (ngSubmit)="createIncident()">
+        <form ngNativeValidate class="admin-form-card" (ngSubmit)="createIncident()">
           <div class="form-card-heading"><div><h3>Catat insiden</h3><p>Catat kehilangan, kerusakan, keluhan pelanggan, keselamatan, atau gangguan operasional.</p></div></div>
           <div class="form-grid">
             <app-form-field label="Kategori" forId="incidentCategory" [required]="true">
-              <select id="incidentCategory" name="incidentCategory" [ngModel]="incidentDraft().category" (ngModelChange)="updateIncidentDraft('category', $event)">
+              <select required id="incidentCategory" name="incidentCategory" [ngModel]="incidentDraft().category" (ngModelChange)="updateIncidentDraft('category', $event)">
                 <option value="loss">Kehilangan</option><option value="damage">Kerusakan</option><option value="customer">Pelanggan</option><option value="safety">Keselamatan</option><option value="equipment">Peralatan</option><option value="security">Keamanan</option><option value="other">Lainnya</option>
               </select>
             </app-form-field>
             <app-form-field label="Tingkat" forId="incidentSeverity" [required]="true">
-              <select id="incidentSeverity" name="incidentSeverity" [ngModel]="incidentDraft().severity" (ngModelChange)="updateIncidentDraft('severity', $event)">
+              <select required id="incidentSeverity" name="incidentSeverity" [ngModel]="incidentDraft().severity" (ngModelChange)="updateIncidentDraft('severity', $event)">
                 <option value="low">Rendah</option><option value="medium">Sedang</option><option value="high">Tinggi</option><option value="critical">Kritis</option>
               </select>
             </app-form-field>
@@ -284,7 +284,7 @@
       </div>
     } @else if (activeTab() === 'maintenance') {
       <div class="management-grid operation-panel">
-        <form class="admin-form-card" (ngSubmit)="createMaintenance()">
+        <form ngNativeValidate class="admin-form-card" (ngSubmit)="createMaintenance()">
           <div class="form-card-heading"><div><h3>Catat pemeliharaan</h3><p>Setiap riwayat servis memperbarui tanggal pemeliharaan pada data aset.</p></div></div>
           <div class="form-grid">
             <app-form-field label="Peralatan" forId="maintenanceEquipment" [wide]="true" [required]="true">
@@ -294,7 +294,7 @@
               </select>
             </app-form-field>
             <app-form-field label="Jenis servis" forId="maintenanceType" [required]="true">
-              <select id="maintenanceType" name="maintenanceType" [ngModel]="maintenanceDraft().maintenanceType" (ngModelChange)="updateMaintenanceDraft('maintenanceType', $event)">
+              <select required id="maintenanceType" name="maintenanceType" [ngModel]="maintenanceDraft().maintenanceType" (ngModelChange)="updateMaintenanceDraft('maintenanceType', $event)">
                 <option value="scheduled">Terjadwal</option><option value="repair">Perbaikan</option><option value="inspection">Inspeksi</option>
               </select>
             </app-form-field>
@@ -334,12 +334,12 @@
       </div>
     } @else if (activeTab() === 'waste') {
       <div class="management-grid operation-panel">
-        <form class="admin-form-card" (ngSubmit)="createWasteEntry()">
+        <form ngNativeValidate class="admin-form-card" (ngSubmit)="createWasteEntry()">
           <div class="form-card-heading"><div><h3>Catat limbah & kemasan</h3><p>Log operasional untuk analisis biaya dan efisiensi.</p></div></div>
           <div class="operation-warning" role="note">Pencatatan ini tidak mengubah stok. Untuk barang rusak/kedaluwarsa yang perlu mengurangi stok, gunakan menu Barang Rusak / Kedaluwarsa.</div>
           <div class="form-grid">
             <app-form-field label="Kategori" forId="wasteCategory" [required]="true">
-              <select id="wasteCategory" name="wasteCategory" [ngModel]="wasteDraft().category" (ngModelChange)="updateWasteDraft('category', $event)">
+              <select required id="wasteCategory" name="wasteCategory" [ngModel]="wasteDraft().category" (ngModelChange)="updateWasteDraft('category', $event)">
                 <option value="packaging">Kemasan</option><option value="damaged">Rusak</option><option value="expired">Kedaluwarsa</option><option value="other">Lainnya</option>
               </select>
             </app-form-field>
@@ -381,7 +381,7 @@
       </div>
     } @else if (activeTab() === 'temperature') {
       <div class="management-grid operation-panel">
-        <form class="admin-form-card" (ngSubmit)="saveTemperatureLog()">
+        <form ngNativeValidate class="admin-form-card" (ngSubmit)="saveTemperatureLog()">
           <div class="form-card-heading"><div><h3>Catat suhu penyimpanan</h3><p>Catat suhu kulkas atau area penyimpanan dan tandai pembacaan di luar rentang.</p></div></div>
           <div class="form-grid">
             <app-form-field label="Area / nama kulkas" forId="temperatureArea" [required]="true">
@@ -419,14 +419,14 @@
       </div>
     } @else if (activeTab() === 'cleanliness') {
       <div class="management-grid operation-panel">
-        <form class="admin-form-card" (ngSubmit)="saveCleanlinessLog()">
+        <form ngNativeValidate class="admin-form-card" (ngSubmit)="saveCleanlinessLog()">
           <div class="form-card-heading"><div><h3>Catat pemeriksaan kebersihan</h3><p>Log pemeriksaan area toko dan tindak lanjut yang diperlukan.</p></div></div>
           <div class="form-grid">
             <app-form-field label="Area pemeriksaan" forId="cleanlinessArea" [required]="true">
               <input id="cleanlinessArea" name="cleanlinessArea" required maxlength="120" [ngModel]="cleanlinessDraft().area" (ngModelChange)="updateCleanlinessDraft('area', $event)" />
             </app-form-field>
             <app-form-field label="Hasil pemeriksaan" forId="cleanlinessCondition" [required]="true">
-              <select id="cleanlinessCondition" name="cleanlinessCondition" [ngModel]="cleanlinessDraft().condition" (ngModelChange)="updateCleanlinessDraft('condition', $event)">
+              <select required id="cleanlinessCondition" name="cleanlinessCondition" [ngModel]="cleanlinessDraft().condition" (ngModelChange)="updateCleanlinessDraft('condition', $event)">
                 <option value="clean">Bersih</option><option value="needs_attention">Perlu ditindaklanjuti</option>
               </select>
             </app-form-field>
@@ -453,11 +453,11 @@
       </div>
     } @else if (activeTab() === 'handovers') {
       <div class="management-grid operation-panel">
-        <form class="admin-form-card" (ngSubmit)="createAssetHandover()">
+        <form ngNativeValidate class="admin-form-card" (ngSubmit)="createAssetHandover()">
           <div class="form-card-heading"><div><h3>Serah-terima kunci dan aset</h3><p>Catat pemegang kunci, kartu akses, atau perangkat toko sampai pengembaliannya.</p></div></div>
           <div class="form-grid">
             <app-form-field label="Jenis aset" forId="handoverAssetType" [required]="true">
-              <select id="handoverAssetType" name="handoverAssetType" [ngModel]="assetHandoverDraft().assetType" (ngModelChange)="updateAssetHandoverDraft('assetType', $event)">
+              <select required id="handoverAssetType" name="handoverAssetType" [ngModel]="assetHandoverDraft().assetType" (ngModelChange)="updateAssetHandoverDraft('assetType', $event)">
                 <option value="key">Kunci</option><option value="access_card">Kartu akses</option><option value="device">Perangkat</option><option value="other">Aset lain</option>
               </select>
             </app-form-field>

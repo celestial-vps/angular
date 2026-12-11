@@ -13,7 +13,7 @@
         <p>Laporan CSV dikirim menggunakan zona waktu Asia/Jakarta.</p>
       </div>
     </div>
-    <form class="report-filter scheduled-report-form" (ngSubmit)="create()">
+    <form ngNativeValidate class="report-filter scheduled-report-form" (ngSubmit)="create()">
       <app-form-field label="Nama jadwal" forId="scheduledReportName" [required]="true">
         <input id="scheduledReportName" name="name" required maxlength="120" [(ngModel)]="name" />
       </app-form-field>
@@ -28,7 +28,7 @@
         />
       </app-form-field>
       <app-form-field label="Frekuensi" forId="scheduledReportFrequency" [required]="true">
-        <select id="scheduledReportFrequency" name="frequency" [(ngModel)]="frequency">
+        <select required id="scheduledReportFrequency" name="frequency" [(ngModel)]="frequency">
           <option value="daily">Harian</option>
           <option value="weekly">Mingguan</option>
           <option value="monthly">Bulanan</option>
@@ -39,7 +39,7 @@
       </app-form-field>
       @if (frequency === 'weekly') {
         <app-form-field label="Hari pengiriman" forId="scheduledReportWeekday" [required]="true">
-          <select id="scheduledReportWeekday" name="weekday" [(ngModel)]="weekday">
+          <select required id="scheduledReportWeekday" name="weekday" [(ngModel)]="weekday">
             @for (day of weekdays; track day.value) {
               <option [ngValue]="day.value">{{ day.label }}</option>
             }
@@ -48,7 +48,7 @@
       }
       @if (frequency === 'monthly') {
         <app-form-field label="Tanggal pengiriman" forId="scheduledReportDay" [required]="true">
-          <select id="scheduledReportDay" name="dayOfMonth" [(ngModel)]="dayOfMonth">
+          <select required id="scheduledReportDay" name="dayOfMonth" [(ngModel)]="dayOfMonth">
             @for (day of daysOfMonth; track day) {
               <option [ngValue]="day">{{ day }}</option>
             }

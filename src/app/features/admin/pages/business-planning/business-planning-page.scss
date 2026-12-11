@@ -1,0 +1,38 @@
+.business-planning-page { display: grid; gap: 18px; padding: 20px; }
+.planning-panel { display: grid; gap: 14px; padding: 20px; border: 1px solid #e5e7eb; border-radius: 14px; background: #fff; }
+.planning-panel h2, .planning-panel h3, .planning-panel p { margin: 0; }
+.planning-panel > p { color: #687083; }
+.planning-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; }
+.planning-form label { display: grid; gap: 6px; color: #41475a; font-size: 13px; }
+.planning-form input, .planning-form select { min-width: 0; padding: 9px; border: 1px solid #d9dce5; border-radius: 7px; font: inherit; }
+.planning-button { width: fit-content; padding: 10px 16px; border: 0; border-radius: 8px; background: #5146b9; color: #fff; font: inherit; font-weight: 650; cursor: pointer; }
+.planning-button:disabled { cursor: wait; opacity: .6; }
+.planning-button.secondary { background: #eef0f7; color: #35394b; }
+.planning-alert { padding: 11px 14px; border-radius: 8px; }
+.planning-alert.error, .high-risk { background: #fff0ef; color: #a12620; }
+.planning-alert.success { background: #ecf9f0; color: #14683a; }
+.planning-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; }
+.planning-metrics article { display: grid; gap: 6px; padding: 13px; border-radius: 9px; background: #f5f6fb; }
+.planning-metrics small, .projection-card p, .planning-history small { color: #687083; }
+.planning-metrics strong { font-size: 18px; }
+.planning-risks { display: grid; gap: 8px; }
+.planning-risks p { padding: 9px 11px; border-radius: 7px; background: #fff8e8; color: #76510a; }
+.projection-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 390px), 1fr)); gap: 12px; }
+.projection-card { display: grid; align-content: start; gap: 10px; min-width: 0; padding: 14px; border: 1px solid #e5e7eb; border-radius: 10px; }
+.projection-card h3 { font-size: 16px; }
+.planning-grid-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr)); gap: 14px; }
+.planning-grid-two > section { display: grid; align-content: start; gap: 10px; min-width: 0; }
+.planning-progress { display: grid; gap: 9px; }
+.planning-progress p { color: #687083; }
+.planning-progress label { display: grid; gap: 6px; max-width: 480px; color: #41475a; font-size: 13px; }
+.planning-progress input, .planning-progress select { padding: 9px; border: 1px solid #d9dce5; border-radius: 7px; font: inherit; }
+.progress-fields { display: flex; align-items: end; flex-wrap: wrap; gap: 10px; }
+.planning-table-wrap { overflow-x: auto; }
+.planning-table-wrap table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.planning-table-wrap th, .planning-table-wrap td { padding: 8px; border-bottom: 1px solid #eceef3; text-align: left; white-space: nowrap; }
+.planning-table-wrap th { color: #596174; font-size: 11px; }
+.planning-table-wrap td small { display: block; margin-top: 3px; color: #687083; font-size: 11px; }
+.planning-history { display: grid; gap: 7px; }
+.planning-history button { display: grid; gap: 5px; padding: 11px; border: 1px solid #e5e7eb; border-radius: 8px; background: white; text-align: left; cursor: pointer; }
+.planning-history button.selected { border-color: #5146b9; background: #f5f3ff; }
+@media (max-width: 600px) { .business-planning-page { padding: 12px; } .planning-panel { padding: 14px; } }

@@ -3,7 +3,6 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
-import { map } from 'rxjs';
 import { UiAdminShell } from '../../../shared/ui/admin-shell/ui-admin-shell';
 import { apiErrorMessage } from '../../../shared/utils/api-error-message';
 
@@ -88,9 +87,8 @@ export class GlobalSearchPage {
     this.searched.set(true);
     this.errorMessage.set('');
     const params = new HttpParams().set('q', query);
-    this.http.get<{ data: GlobalSearchResult[] }>('/api/v1/search', { params })
+    this.http.get<GlobalSearchResult[]>('/api/v1/search', { params })
       .pipe(takeUntilDestroyed(this.destroyRef))
-      .pipe(map((response) => response.data))
       .subscribe({
         next: (results) => {
           this.results.set(results);

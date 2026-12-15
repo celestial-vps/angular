@@ -206,6 +206,7 @@ export class ManagementPage implements OnDestroy, OnInit {
   protected readonly deactivatingUserId = signal<string | null>(null);
   protected readonly branchHistory = signal<UserBranchAccessHistory[] | null>(null);
   protected readonly branchHistoryUser = signal<User | null>(null);
+  protected readonly loadingBranchHistory = signal(false);
   private readonly initialUserBranchIds = signal<string[]>([]);
   private readonly initialBranchPolicy = signal('');
   protected readonly branchActionOptions = branchActionOptions;
@@ -445,16 +446,21 @@ export class ManagementPage implements OnDestroy, OnInit {
 
   protected showBranchHistory(user: User): void {
     this.branchHistoryUser.set(user);
-    this.branchHistory.set([]);
+    this.branchHistory.set(null);
+    this.loadingBranchHistory.set(true);
     this.api.getUserBranchAccessHistory(String(user.id)).subscribe({
-      next: (history) => this.branchHistory.set(history),
-      error: (error: unknown) => this.setError(error, 'Riwayat penugasan cabang gagal dimuat.'),
+      next: (history) => { this.branchHistory.set(history); this.loadingBranchHistory.set(false); },
+      error: (error: unknown) => {
+        this.loadingBranchHistory.set(false);
+        this.setError(error, 'Riwayat penugasan cabang gagal dimuat.');
+      },
     });
   }
 
   protected closeBranchHistory(): void {
     this.branchHistoryUser.set(null);
     this.branchHistory.set(null);
+    this.loadingBranchHistory.set(false);
   }
 
   protected branchNamesFromIds(ids: string[]): string {

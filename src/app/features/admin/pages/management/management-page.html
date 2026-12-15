@@ -179,9 +179,11 @@
                                 <span>{{ permission.label }}</span>
                               </label>
                             }
-                            <label class="role-change-reason" [for]="'role-reason-' + role.id">Alasan perubahan izin
-                              <textarea [id]="'role-reason-' + role.id" [name]="'role-reason-' + role.id" rows="2" maxlength="1000" [ngModel]="roleChangeReasonDrafts()[role.id] ?? ''" (ngModelChange)="updateRoleChangeReason(role.id, $event)"></textarea>
-                            </label>
+                            <div class="role-change-reason">
+                              <label [for]="'role-reason-' + role.id">Alasan perubahan izin</label>
+                              <textarea [id]="'role-reason-' + role.id" [name]="'role-reason-' + role.id" rows="2" maxlength="1000" placeholder="Minimal 5 karakter saat izin diubah" [ngModel]="roleChangeReasonDrafts()[role.id] ?? ''" (ngModelChange)="updateRoleChangeReason(role.id, $event)"></textarea>
+                              <small>Alasan ini disimpan dalam audit perubahan izin.</small>
+                            </div>
                             <button
                               class="table-edit-button"
                               type="button"
@@ -573,11 +575,13 @@
                 <div class="form-card-heading">
                   <div>
                     <h3>Riwayat cabang: {{ historyUser.name }}</h3>
-                    <p>Perubahan penugasan dan akses cabang, paling banyak 200 catatan terbaru.</p>
+                    <p>Catatan penugasan cabang dan alasan perubahannya, maksimal 200 catatan terbaru. Riwayat lama sebelum fitur pencatatan aktif tidak dibuat otomatis.</p>
                   </div>
                   <button class="text-button" type="button" (click)="closeBranchHistory()">Tutup</button>
                 </div>
-                @if (branchHistory()?.length) {
+                @if (loadingBranchHistory()) {
+                  <p>Memuat riwayat penugasan cabang...</p>
+                } @else if (branchHistory()?.length) {
                   <ul>
                     @for (entry of branchHistory(); track entry.id) {
                       <li>
@@ -590,7 +594,7 @@
                     }
                   </ul>
                 } @else {
-                  <p>Belum ada riwayat penugasan cabang.</p>
+                  <p>Belum ada perubahan penugasan cabang yang tercatat untuk pengguna ini.</p>
                 }
               </section>
             }

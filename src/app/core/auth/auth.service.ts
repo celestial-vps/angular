@@ -1,6 +1,6 @@
 import { HttpClient, HttpHeaders } from '@angular/common/http';
 import { inject, Injectable, signal } from '@angular/core';
-import { Observable, finalize, map, shareReplay, tap } from 'rxjs';
+import { Observable, finalize, map, of, shareReplay, tap } from 'rxjs';
 import { LoginResult, MfaChallenge, SessionResponse, TokenPair, User } from '../../shared/models/pos.models';
 
 const SESSION_KEY = 'retail-pos.session';
@@ -29,8 +29,10 @@ type AuthApiResponse =
 export class AuthService {
   private readonly http = inject(HttpClient);
   private refreshRequest?: Observable<SessionResponse>;
+  private permissionsRequest?: Observable<string[]>;
   private readonly tokens = signal<TokenPair | null>(this.readTokens());
   readonly user = signal<User | null>(this.readUser());
+  readonly permissions = signal<string[] | null>(null);
 
   accessToken(): string | null {
     return this.tokens()?.accessToken ?? null;
@@ -38,6 +40,20 @@ export class AuthService {
 
   refreshToken(): string | null {
     return this.tokens()?.refreshToken ?? null;
+  }
+
+  loadPermissions(): Observable<string[]> {
+    const cached = this.permissions();
+    if (cached !== null) return of(cached);
+    if (!this.user()) return of([]);
+    if (!this.permissionsRequest) {
+      this.permissionsRequest = this.http.get<string[]>('/api/v1/auth/me/permissions').pipe(
+        tap((permissions) => this.permissions.set(permissions)),
+        finalize(() => { this.permissionsRequest = undefined; }),
+        shareReplay({ bufferSize: 1, refCount: false }),
+      );
+    }
+    return this.permissionsRequest;
   }
 
   login(email: string, password: string): Observable<LoginResult> {
@@ -104,10 +120,17 @@ export class AuthService {
   clear(): void {
     this.tokens.set(null);
     this.user.set(null);
+    this.permissions.set(null);
+    this.permissionsRequest = undefined;
     sessionStorage.removeItem(SESSION_KEY);
   }
 
   private store(session: SessionResponse): void {
+    const currentUser = this.user();
+    if (!currentUser || currentUser.id !== session.user.id || currentUser.role !== session.user.role) {
+      this.permissions.set(null);
+      this.permissionsRequest = undefined;
+    }
     sessionStorage.setItem(SESSION_KEY, JSON.stringify(session));
     this.tokens.set(session.tokens);
     this.user.set(session.user);

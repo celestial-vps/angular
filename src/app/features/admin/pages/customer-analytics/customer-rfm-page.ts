@@ -25,13 +25,22 @@ function localDate(): string {
   template: `
     <app-admin-shell title="Analitik pelanggan RFM" description="Segmentasi pelanggan berdasarkan transaksi selesai."
       [errorMessage]="errorMessage()" (logout)="logout()" (dismissError)="dismissError()">
-      <section class="admin-section">
+      <section class="admin-section rfm-section">
         <div class="admin-section-heading">
           <div class="section-icon product-section-icon">♙</div>
           <div><h2>RFM dan nilai historis pelanggan</h2>
-            <p>Recency, frequency, dan monetary dihitung relatif terhadap pelanggan yang memiliki transaksi.</p></div>
+            <p>Kenali pelanggan aktif, pelanggan bernilai tinggi, dan pelanggan yang perlu ditindaklanjuti.</p></div>
         </div>
-        <form class="report-filter" (ngSubmit)="applyFilters()">
+        <aside class="rfm-guide" aria-label="Penjelasan analitik RFM">
+          <strong>RFM membantu menentukan prioritas layanan dan promosi pelanggan.</strong>
+          <div class="rfm-guide-grid">
+            <div><b>R · Terakhir belanja</b><span>Jumlah hari sejak transaksi selesai terakhir. Semakin sedikit harinya, semakin baru pelanggan berbelanja.</span></div>
+            <div><b>F · Frekuensi</b><span>Jumlah transaksi selesai. Angka lebih tinggi berarti pelanggan lebih sering berbelanja.</span></div>
+            <div><b>M · Nilai belanja</b><span>Total penjualan historis pelanggan. Ini bukan laba dan belum dikurangi retur.</span></div>
+          </div>
+          <p>Skor dan segmen menggabungkan ketiga ukuran ini untuk membantu memilih tindak lanjut yang sesuai.</p>
+        </aside>
+        <form class="rfm-filter" (ngSubmit)="applyFilters()">
           <app-form-field label="Hitung hingga" forId="rfmAsOf" [required]="true">
             <input id="rfmAsOf" name="rfmAsOf" type="date" required
               [ngModel]="asOf()" (ngModelChange)="asOf.set($event)" />
@@ -55,7 +64,7 @@ function localDate(): string {
               } @empty { <tr><td colspan="3">Belum ada data segmen.</td></tr> }
             </tbody>
           </table></div>
-          <div class="report-filter">
+          <div class="rfm-pagination">
             <app-button buttonClass="admin-secondary-button" type="button" [disabled]="page() <= 1 || loading()"
               (click)="changePage(page() - 1)">Sebelumnya</app-button>
             <span>Halaman {{ page() }} dari {{ totalPages() }}</span>
@@ -82,6 +91,36 @@ function localDate(): string {
       </section>
     </app-admin-shell>
   `,
+  styles: [`
+    .rfm-section { display: grid; gap: 20px; padding: clamp(16px, 2.5vw, 28px); }
+    .rfm-section > .admin-section-heading { margin: 0; }
+    .rfm-guide { display: grid; gap: 12px; padding: 16px 18px; border: 1px solid #e3e5f2; border-radius: 12px; background: #f8f8ff; color: #393b52; }
+    .rfm-guide > strong { font-size: 14px; }
+    .rfm-guide-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+    .rfm-guide-grid > div { display: grid; align-content: start; gap: 5px; padding: 12px; border: 1px solid #e9e9f3; border-radius: 9px; background: #fff; }
+    .rfm-guide-grid b { color: #5146ad; font-size: 12px; }
+    .rfm-guide-grid span, .rfm-guide > p { margin: 0; color: #697087; font-size: 12px; line-height: 1.55; }
+    .rfm-filter { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin: 0; padding: 14px; border: 1px solid #e7e8f0; border-radius: 10px; background: #fcfcfe; }
+    .rfm-filter app-form-field { width: min(240px, 100%); }
+    .admin-summary-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+    .admin-summary-card { display: grid; gap: 8px; min-width: 0; padding: 18px; border: 1px solid #e7e8f0; border-radius: 11px; background: #fff; }
+    .admin-summary-card span { color: #697087; font-size: 12px; }
+    .admin-summary-card strong { overflow-wrap: anywhere; color: #292a3d; font-size: clamp(20px, 3vw, 26px); }
+    .rfm-section h3 { margin: 4px 0 -8px; color: #303144; font-size: 15px; }
+    .rfm-section .admin-table-scroll { max-width: 100%; border: 1px solid #e9eaf0; border-radius: 9px; }
+    .rfm-pagination { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 12px; padding: 12px 14px; border: 1px solid #e7e8f0; border-radius: 10px; background: #fcfcfe; }
+    .rfm-pagination > span { color: #62677b; font-size: 13px; }
+    .accounting-note { margin: 0; padding: 12px 14px; border-left: 3px solid #8a7de0; border-radius: 5px; background: #f8f7ff; color: #62677b; font-size: 12px; line-height: 1.55; }
+    @media (max-width: 700px) {
+      .rfm-section { gap: 15px; padding: 15px; }
+      .rfm-guide { padding: 13px; }
+      .rfm-guide-grid, .admin-summary-grid { grid-template-columns: minmax(0, 1fr); }
+      .rfm-filter { align-items: stretch; }
+      .rfm-filter app-form-field, .rfm-filter app-button { width: 100%; }
+      .rfm-pagination { justify-content: center; }
+      .rfm-pagination > span { order: -1; width: 100%; text-align: center; }
+    }
+  `],
 })
 export class CustomerRfmPage implements OnInit {
   protected readonly formatMoney = formatMoney;

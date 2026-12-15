@@ -11,7 +11,7 @@
 
   <div class="support-layout">
     <section class="support-panel">
-      @if (!isAdmin) {
+      @if (!isStaff) {
         <form ngNativeValidate class="support-form" (ngSubmit)="createTicket()">
           <h2>Buat tiket baru</h2>
           <label for="supportSubject">Subjek</label>
@@ -34,7 +34,25 @@
         </form>
       }
 
-      <h2>{{ isAdmin ? 'Semua tiket' : 'Tiket saya' }}</h2>
+      <h2>{{ isStaff ? 'Tiket dukungan' : 'Tiket saya' }}</h2>
+      <form class="support-ticket-filters" (ngSubmit)="searchTickets()">
+        <input type="search" name="ticketSearch" placeholder="Cari subjek, pemilik, atau pesan" aria-label="Cari tiket"
+          [ngModel]="ticketSearch()" (ngModelChange)="ticketSearch.set($event)" />
+        <select name="ticketStatusFilter" aria-label="Filter status" [ngModel]="ticketStatusFilter()" (ngModelChange)="ticketStatusFilter.set($event)">
+          <option value="all">Semua status</option><option value="open">Terbuka</option><option value="in_progress">Diproses</option><option value="resolved">Selesai</option><option value="closed">Ditutup</option>
+        </select>
+        @if (isAdmin) {
+          <select name="requesterFilter" aria-label="Filter pemilik tiket" [ngModel]="requesterFilter()" (ngModelChange)="requesterFilter.set($event)">
+            <option value="">Semua pemilik</option>@for (owner of requesters(); track owner.id) { <option [value]="owner.id">{{ owner.name }}</option> }
+          </select>
+          <select name="assignedFilter" aria-label="Filter petugas" [ngModel]="assignedFilter()" (ngModelChange)="assignedFilter.set($event)">
+            <option value="">Semua petugas</option>@for (agent of agents(); track agent.id) { <option [value]="agent.id">{{ agent.name }}</option> }
+          </select>
+        }
+        <label>Dari <input type="date" name="fromDate" [ngModel]="fromDate()" (ngModelChange)="fromDate.set($event)" /></label>
+        <label>Sampai <input type="date" name="toDate" [ngModel]="toDate()" (ngModelChange)="toDate.set($event)" /></label>
+        <button type="submit" class="support-button secondary">Terapkan</button>
+      </form>
       @if (!tickets().length && !loading()) {
         <p class="support-empty">Belum ada tiket dukungan.</p>
       }
@@ -43,7 +61,7 @@
           <li>
             <button type="button" class="support-ticket" [class.selected]="selected()?.id === ticket.id" (click)="open(ticket)">
               <span class="support-ticket-heading"><strong>{{ ticket.subject }}</strong><small>{{ statusLabel(ticket.status) }}</small></span>
-              @if (isAdmin && ticket.requesterName) { <span>{{ ticket.requesterName }}</span> }
+              @if (isStaff && ticket.requesterName) { <span>{{ ticket.requesterName }}</span> }
               @if (ticket.latestMessage) { <span class="support-preview">{{ ticket.latestMessage }}</span> }
               @if (ticket.articleTitle) { <span class="support-preview">Panduan: {{ ticket.articleTitle }}</span> }
               <small>{{ ticket.updatedAt | date: 'medium' }}</small>
@@ -51,6 +69,11 @@
           </li>
         }
       </ul>
+      <div class="support-pagination">
+        <span>{{ ticketTotal() }} tiket · halaman {{ ticketPage() }}</span>
+        <button type="button" class="support-button secondary" [disabled]="ticketPage() <= 1 || loading()" (click)="previousTicketPage()">Sebelumnya</button>
+        <button type="button" class="support-button secondary" [disabled]="ticketPage() * 20 >= ticketTotal() || loading()" (click)="nextTicketPage()">Berikutnya</button>
+      </div>
     </section>
 
     <section class="support-panel support-conversation">
@@ -64,30 +87,49 @@
                 <option value="resolved">Selesai</option><option value="closed">Ditutup</option>
               </select>
             </label>
+            <label for="ticketAssignee">Petugas
+              <select id="ticketAssignee" name="ticketAssignee" [ngModel]="ticket.assignedTo ?? ''" (ngModelChange)="assignTicket($event)" [disabled]="saving()">
+                <option value="">Belum ditugaskan</option>@for (agent of agents(); track agent.id) { <option [value]="agent.id">{{ agent.name }}</option> }
+              </select>
+            </label>
           } @else { <span class="support-status">{{ statusLabel(ticket.status) }}</span> }
         </header>
         @if (ticket.articleTitle) {
           <p class="support-linked-article">Artikel terkait: {{ ticket.articleTitle }}</p>
         }
+        @if (ticket.responseDueAt) { <p class="support-sla">Target respons: {{ ticket.responseDueAt | date: 'medium' }}</p> }
         <div class="support-message-list" aria-live="polite">
           @for (entry of messages(); track entry.id) {
             <article class="support-message" [class.own-message]="entry.authorId === auth.user()?.id">
               <strong>{{ entry.authorName || (entry.authorId === auth.user()?.id ? 'Saya' : 'Tim dukungan') }}</strong>
-              <p>{{ entry.message }}</p><small>{{ entry.createdAt | date: 'medium' }}</small>
+              @if (entry.message) { <p>{{ entry.message }}</p> }
+              @if (entry.attachmentUrl) { <button type="button" class="support-attachment" (click)="openAttachment(entry)">Buka lampiran: {{ entry.attachmentName }}</button> }
+              <small>{{ entry.createdAt | date: 'medium' }}</small>
             </article>
           }
         </div>
-        <p class="support-empty">Percakapan diperbarui otomatis setiap beberapa detik.</p>
+        @if (typingName()) { <p class="support-typing" aria-live="polite">{{ typingName() }} sedang mengetik...</p> }
+        @if (hasBeenRead()) { <p class="support-read-indicator">Pesan terakhir sudah dibaca {{ counterpartReadAt() | date: 'short' }}</p> }
+        <p class="support-empty">Percakapan diperbarui secara realtime melalui Socket.IO.</p>
         @if (ticket.status !== 'closed') {
           <form ngNativeValidate class="support-reply" (ngSubmit)="sendReply()">
             <label for="supportReply">Balas percakapan</label>
-            <textarea id="supportReply" name="reply" required maxlength="2000"
-              [ngModel]="reply()" (ngModelChange)="reply.set($event)"></textarea>
-            <button type="submit" class="support-button" [disabled]="saving() || !reply().trim()">
+            <textarea id="supportReply" name="reply" maxlength="2000"
+              [ngModel]="reply()" (ngModelChange)="onReplyChanged($event)"></textarea>
+            <label for="supportAttachment">Lampirkan gambar atau dokumen (maks. 10 MB)</label>
+            <input id="supportAttachment" type="file" accept="image/jpeg,image/png,image/webp,application/pdf" (change)="selectAttachment($event)" />
+            @if (attachment(); as file) { <small>Dipilih: {{ file.name }}</small> }
+            <button type="submit" class="support-button" [disabled]="saving() || (!reply().trim() && !attachment())">
               {{ saving() ? 'Mengirim...' : 'Kirim balasan' }}
             </button>
           </form>
         } @else { <p class="support-empty">Tiket ditutup dan tidak menerima balasan baru.</p> }
+        <section class="support-ticket-history" aria-label="Riwayat tiket">
+          <h3>Riwayat aktivitas</h3>
+          @for (event of ticketEvents(); track event.id) {
+            <p><strong>{{ event.actorName || 'Sistem' }}</strong> · {{ event.eventType }} · {{ event.createdAt | date: 'medium' }}</p>
+          } @empty { <p class="support-empty">Belum ada perubahan status atau penugasan.</p> }
+        </section>
       } @else {
         <div class="support-empty support-select-hint">Pilih tiket untuk melihat percakapan.</div>
       }

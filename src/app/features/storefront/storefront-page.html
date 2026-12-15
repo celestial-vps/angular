@@ -5,6 +5,7 @@
       @if (isCustomer()) {
         <a routerLink="/shop/engagement">Wishlist</a>
         <a routerLink="/shop/orders">Pesanan saya</a>
+        <a routerLink="/chat">Chat</a>
         <span>{{ profile()?.name || auth.user()?.name }}</span>
       } @else {
         <a routerLink="/login">Masuk</a>

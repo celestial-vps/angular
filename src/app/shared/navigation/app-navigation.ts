@@ -46,6 +46,9 @@ import { BranchSelectionService } from '../../core/state/branch-selection.servic
             <span class="nav-icon">▦</span><span>Sales</span><span class="nav-active-mark"></span>
           </a>
         }
+        <a class="nav-item nav-item-muted" routerLink="/chat" routerLinkActive="nav-item-active" ariaCurrentWhenActive="page" title="Chat">
+          <span class="nav-icon">◉</span><span>Chat</span><span class="nav-active-mark"></span>
+        </a>
         <a class="nav-item nav-item-muted" routerLink="/notifications" routerLinkActive="nav-item-active">
           <span class="nav-icon">♧</span><span>Notifikasi</span><span class="nav-active-mark"></span>
         </a>
@@ -54,9 +57,14 @@ import { BranchSelectionService } from '../../core/state/branch-selection.servic
             <span class="nav-icon">◷</span><span>HR Saya</span><span class="nav-active-mark"></span>
           </a>
         }
-        @if (['manager', 'branch_manager', 'supervisor'].includes(auth.user()?.role ?? '')) {
+        @if (auth.user()?.role !== 'admin' && hasPermission('branch.dashboard.view')) {
           <a class="nav-item nav-item-muted" routerLink="/branch-dashboard" routerLinkActive="nav-item-active">
             <span class="nav-icon">▦</span><span>Dashboard Cabang</span><span class="nav-active-mark"></span>
+          </a>
+        }
+        @if (auth.user()?.role !== 'admin' && hasAnyPermission('inventory.approvals.view', 'inventory.approvals.decide')) {
+          <a class="nav-item nav-item-muted" routerLink="/inventory-approvals" routerLinkActive="nav-item-active">
+            <span class="nav-icon">P</span><span>Persetujuan Stok</span><span class="nav-active-mark"></span>
           </a>
         }
         @if (auth.user()?.role === 'admin') {
@@ -144,69 +152,95 @@ export class AppNavigation implements OnInit {
         { label: 'Pencarian Global', path: '/admin/search', icon: '⌕' },
         { label: 'Customer', path: '/admin/customers', icon: '♙' },
         { label: 'Analitik Pelanggan RFM', path: '/admin/customer-analytics', icon: '▥' },
+        { label: 'CRM & Kampanye', path: '/admin/crm-campaigns', icon: '✦' },
         { label: 'Privasi Pelanggan', path: '/admin/customer-privacy', icon: '◇' },
         { label: 'Salesman', path: '/admin/salesmen', icon: '♧' },
         { label: 'Produk', path: '/admin/products', icon: '◫' },
+        { label: 'Product Variant', path: '/admin/product-variants', icon: '◇' },
+        { label: 'Satuan & Konversi', path: '/admin/units', icon: '≡' },
         { label: 'Kategori Produk', path: '/admin/product-categories', icon: '▦' },
         { label: 'Pengguna', path: '/admin/users', icon: '♙' },
         { label: 'Cabang', path: '/admin/branches', icon: '⌂' },
         { label: 'Dashboard Cabang', path: '/branch-dashboard', icon: '▦' },
         { label: 'Role', path: '/admin/roles', icon: '⚙' },
-        { label: 'Vendor', path: '/admin/vendors', icon: '▣' },
-        { label: 'Bahan Baku', path: '/admin/raw-materials', icon: '◈' },
-        { label: 'Peralatan', path: '/admin/equipment', icon: '▤' },
       ],
     },
     {
-      id: 'hris',
-      label: 'HRIS & PAYROLL',
-      items: [
-        { label: 'Data Karyawan', path: '/admin/hris/employees', icon: '♙' },
-        { label: 'Direktori & Layanan Karyawan', path: '/admin/hris/employee-experience', icon: '♧' },
-        { label: 'Pengembangan & Tata Kelola HR', path: '/admin/hris/governance', icon: '◎' },
-        { label: 'Absensi', path: '/admin/hris/attendance', icon: '◷' },
-        { label: 'Shift Kerja', path: '/admin/hris/shifts', icon: '◴' },
-        { label: 'Perencanaan & Coverage Shift', path: '/admin/hris/workforce', icon: '▦' },
-        { label: 'Tukar Shift Saya / Persetujuan Tim', path: '/hris/shift-swaps', icon: '⇄' },
-        { label: 'Cuti', path: '/admin/hris/leave', icon: '◷' },
-        { label: 'Lembur', path: '/admin/hris/overtime', icon: '◴' },
-        { label: 'Payroll', path: '/admin/hris/payroll', icon: '▤' },
-        { label: 'Payroll & Akuntansi', path: '/admin/hris/payroll-finance', icon: '⇄' },
-        { label: 'KPI', path: '/admin/hris/kpi', icon: '▥' },
-        { label: 'Rekrutmen', path: '/admin/hris/recruitment', icon: '♙' },
-        { label: 'Onboarding/Offboarding', path: '/admin/hris/lifecycle', icon: '↔' },
-        { label: 'Dokumen', path: '/admin/hris/documents', icon: '▤' },
-        { label: 'Pelatihan', path: '/admin/hris/training', icon: '▧' },
-        { label: 'Laporan HR', path: '/admin/hris/reports', icon: '▥' },
-        { label: 'Persetujuan', path: '/admin/hris/approvals', icon: '✓' },
-        { label: 'Audit HR', path: '/admin/hris/audit', icon: '≡' },
-        { label: 'Organisasi', path: '/admin/hris/organization', icon: '♧' },
-        { label: 'Reimbursement', path: '/admin/hris/claims', icon: '↙' },
-        { label: 'Saldo Cuti', path: '/admin/hris/balances', icon: '◷' },
-        { label: 'Pengembangan', path: '/admin/hris/development', icon: '↗' },
+      id: 'inventory', label: 'PERSEDIAAN & GUDANG', items: [
+        { label: 'Stok & Multi-Gudang', path: '/admin/inventory', icon: 'I' },
+        { label: 'Bahan Baku', path: '/admin/raw-materials', icon: 'B' },
+        { label: 'Scanner Barcode', path: '/admin/inventory-scanner', icon: 'B' },
+        { label: 'Perencanaan & Forecast', path: '/admin/inventory-planning/forecast', icon: 'F' },
+        { label: 'Reservasi / Backorder', path: '/admin/inventory-planning/reservations', icon: 'R' },
+        { label: 'Bin / Putaway', path: '/admin/inventory-planning/bins', icon: 'B' },
+        { label: 'Persetujuan Stok', path: '/inventory-approvals', icon: 'P' },
+        { label: 'QC & Karantina', path: '/admin/inventory-operations/quality-control', icon: 'Q' },
+        { label: 'Transfer Antar-Gudang', path: '/admin/inventory-operations/transfer-orders', icon: 'T' },
+        { label: 'Cycle Count', path: '/admin/inventory-operations/cycle-count', icon: 'C' },
+        { label: 'Lot / Serial & Recall', path: '/admin/inventory-operations/recall', icon: 'L' },
+        { label: 'Picking / Pengiriman', path: '/admin/inventory-operations/fulfillment', icon: 'P' },
+        { label: 'Barang Rusak / Kedaluwarsa', path: '/admin/inventory-losses', icon: 'R' },
       ],
     },
     {
-      id: 'transactions',
-      label: 'TRANSAKSI',
-      items: [
-        { label: 'Pembelian Bahan Baku', path: '/admin/purchases', icon: '↙' },
-        { label: 'Inventory Multi-Gudang', path: '/admin/inventory', icon: '▦' },
-        { label: 'Scanner Barcode', path: '/admin/inventory-scanner', icon: '⌕' },
-        { label: 'Perencanaan & Forecast', path: '/admin/inventory-planning/forecast', icon: '↗' },
-        { label: 'Reservasi / Backorder', path: '/admin/inventory-planning/reservations', icon: '◷' },
-        { label: 'Bin / Putaway', path: '/admin/inventory-planning/bins', icon: '▣' },
-        { label: 'Persetujuan Inventory', path: '/admin/inventory-approvals', icon: '✓' },
-        { label: 'Pengadaan / PO', path: '/admin/inventory-operations/purchase-orders', icon: '↙' },
-        { label: 'QC & Karantina', path: '/admin/inventory-operations/quality-control', icon: '✓' },
-        { label: 'Transfer Antar-Gudang', path: '/admin/inventory-operations/transfer-orders', icon: '⇄' },
-        { label: 'Retur Supplier', path: '/admin/inventory-operations/supplier-returns', icon: '↩' },
-        { label: 'Cycle Count', path: '/admin/inventory-operations/cycle-count', icon: '◷' },
-        { label: 'Lot / Serial & Recall', path: '/admin/inventory-operations/recall', icon: '⌕' },
-        { label: 'Picking / Pengiriman', path: '/admin/inventory-operations/fulfillment', icon: '⇢' },
-        { label: 'Retur Penjualan', path: '/admin/sales-returns', icon: '↩' },
-        { label: 'Garansi & Servis', path: '/admin/warranty-claims', icon: '⚒' },
-        { label: 'Barang Rusak / Kedaluwarsa', path: '/admin/inventory-losses', icon: '⊘' },
+      id: 'procurement', label: 'PEMBELIAN & PEMASOK', items: [
+        { label: 'Pembelian Bahan Baku', path: '/admin/purchases', icon: 'P' },
+        { label: 'Pengadaan / PO', path: '/admin/inventory-operations/purchase-orders', icon: 'O' },
+        { label: 'Vendor & Pemasok', path: '/admin/vendors', icon: 'V' },
+        { label: 'Retur Supplier', path: '/admin/inventory-operations/supplier-returns', icon: 'R' },
+        { label: 'Scorecard Supplier', path: '/admin/inventory-planning/suppliers', icon: 'S' },
+      ],
+    },
+    {
+      id: 'production', label: 'PRODUKSI', items: [
+        { label: 'Jadwal & Batch Produksi', path: '/admin/production', icon: 'P' },
+        { label: 'Resep Produksi', path: '/admin/production-recipes', icon: 'R' },
+        { label: 'Peralatan Produksi', path: '/admin/equipment', icon: 'A' },
+      ],
+    },
+    {
+      id: 'hris-people', label: 'KARYAWAN & REKRUTMEN', items: [
+        { label: 'Data Karyawan', path: '/admin/hris/employees', icon: 'K' },
+        { label: 'Direktori & Layanan Karyawan', path: '/admin/hris/employee-experience', icon: 'D' },
+        { label: 'Rekrutmen', path: '/admin/hris/recruitment', icon: 'R' },
+        { label: 'Onboarding / Offboarding', path: '/admin/hris/lifecycle', icon: 'O' },
+        { label: 'Dokumen Karyawan', path: '/admin/hris/documents', icon: 'D' },
+        { label: 'Organisasi', path: '/admin/hris/organization', icon: 'O' },
+      ],
+    },
+    {
+      id: 'hris-attendance', label: 'ABSENSI & SHIFT', items: [
+        { label: 'Absensi', path: '/admin/hris/attendance', icon: 'A' },
+        { label: 'Shift Kerja', path: '/admin/hris/shifts', icon: 'S' },
+        { label: 'Perencanaan & Coverage Shift', path: '/admin/hris/workforce', icon: 'P' },
+        { label: 'Tukar Shift / Persetujuan Tim', path: '/hris/shift-swaps', icon: 'T' },
+        { label: 'Cuti', path: '/admin/hris/leave', icon: 'C' },
+        { label: 'Saldo Cuti', path: '/admin/hris/balances', icon: 'S' },
+        { label: 'Lembur', path: '/admin/hris/overtime', icon: 'L' },
+        { label: 'Persetujuan HR', path: '/admin/hris/approvals', icon: 'P' },
+      ],
+    },
+    {
+      id: 'hris-payroll', label: 'PAYROLL & KLAIM', items: [
+        { label: 'Payroll', path: '/admin/hris/payroll', icon: 'P' },
+        { label: 'Payroll & Akuntansi', path: '/admin/hris/payroll-finance', icon: 'A' },
+        { label: 'Reimbursement', path: '/admin/hris/claims', icon: 'R' },
+      ],
+    },
+    {
+      id: 'hris-development', label: 'KINERJA & LAPORAN', items: [
+        { label: 'KPI', path: '/admin/hris/kpi', icon: 'K' },
+        { label: 'Pelatihan', path: '/admin/hris/training', icon: 'P' },
+        { label: 'Pengembangan', path: '/admin/hris/development', icon: 'P' },
+        { label: 'Pengembangan & Tata Kelola HR', path: '/admin/hris/governance', icon: 'T' },
+        { label: 'Laporan HR', path: '/admin/hris/reports', icon: 'L' },
+        { label: 'Audit HR', path: '/admin/hris/audit', icon: 'A' },
+      ],
+    },
+    {
+      id: 'returns-service', label: 'RETUR & LAYANAN', items: [
+        { label: 'Retur Penjualan', path: '/admin/sales-returns', icon: 'R' },
+        { label: 'Garansi & Servis', path: '/admin/warranty-claims', icon: 'G' },
       ],
     },
     {
@@ -219,24 +253,25 @@ export class AppNavigation implements OnInit {
       ],
     },
     {
-      id: 'pos',
-      label: 'POS & ORDER',
-      items: [
-        { label: 'Analitik Operasional POS', path: '/admin/pos/analytics', icon: '▥' },
-        { label: 'Promosi & Kupon', path: '/admin/pos/promotions', icon: '%' },
-        { label: 'Rekonsiliasi Pembayaran', path: '/admin/pos/settlements', icon: '⇄' },
-        { label: 'Shift Kasir', path: '/admin/pos/shifts', icon: '◷' },
-        { label: 'Kas & Rekonsiliasi Bank', path: '/admin/pos-controls', icon: '▤' },
-        { label: 'Antrean Offline', path: '/admin/pos/offline', icon: '↻' },
-        { label: 'Kebijakan Loyalty', path: '/admin/pos/policies', icon: '⚙' },
-        { label: 'Harga per Kanal/Cabang', path: '/admin/pos/pricing', icon: '↔' },
-        { label: 'Kesiapan Layanan', path: '/admin/pos/readiness', icon: '◉' },
-        { label: 'Merchandising & Katalog POS', path: '/admin/pos-merchandising', icon: '◫' },
-        { label: 'Pesanan Layanan, Sewa & Layaway', path: '/admin/pos-service-orders', icon: '⌂' },
-        { label: 'Produktivitas Staf POS', path: '/admin/pos-productivity', icon: '▥' },
+      id: 'sales-operations', label: 'PENJUALAN & KASIR', items: [
+        { label: 'Analitik Operasional POS', path: '/admin/pos/analytics', icon: 'A' },
+        { label: 'Shift Kasir', path: '/admin/pos/shifts', icon: 'S' },
+        { label: 'Rekonsiliasi Pembayaran', path: '/admin/pos/settlements', icon: 'R' },
+        { label: 'Kas & Rekonsiliasi Bank', path: '/admin/pos-controls', icon: 'K' },
+        { label: 'Antrean Offline', path: '/admin/pos/offline', icon: 'O' },
+        { label: 'Produktivitas Staf POS', path: '/admin/pos-productivity', icon: 'P' },
       ],
     },
     {
+      id: 'sales-channels', label: 'PROMOSI & KANAL PENJUALAN', items: [
+        { label: 'Promosi & Kupon', path: '/admin/pos/promotions', icon: '%' },
+        { label: 'Kebijakan Loyalty', path: '/admin/pos/policies', icon: 'L' },
+        { label: 'Harga per Kanal/Cabang', path: '/admin/pos/pricing', icon: 'H' },
+        { label: 'Kesiapan Layanan', path: '/admin/pos/readiness', icon: 'K' },
+        { label: 'Merchandising & Katalog POS', path: '/admin/pos-merchandising', icon: 'M' },
+        { label: 'Pesanan Layanan, Sewa & Layaway', path: '/admin/pos-service-orders', icon: 'P' },
+      ],
+    },    {
       id: 'reports',
       label: 'LAPORAN',
       items: [
@@ -247,7 +282,6 @@ export class AppNavigation implements OnInit {
         { label: 'Bahan Baku', path: '/admin/reports/raw-materials', icon: '◈' },
         { label: 'Peralatan', path: '/admin/reports/equipment', icon: '▤' },
         { label: 'Inventory Historis', path: '/admin/reports/inventory-history', icon: '◷' },
-        { label: 'Scorecard Supplier', path: '/admin/inventory-planning/suppliers', icon: '★' },
         { label: 'Audit Inventory', path: '/admin/inventory-planning/audit', icon: '≡' },
         { label: 'Laba Rugi', path: '/admin/reports/profit-loss', icon: '≋' },
         { label: 'Laporan Terjadwal', path: '/admin/reports/scheduled', icon: '◷' },
@@ -306,6 +340,16 @@ export class AppNavigation implements OnInit {
 
   ngOnInit(): void {
     if (this.auth.user()?.role === 'admin') this.branchSelection.load();
+    else this.auth.loadPermissions().subscribe({ error: () => undefined });
+  }
+
+  protected hasPermission(permission: string): boolean {
+    return this.auth.permissions()?.includes(permission) ?? false;
+  }
+
+  protected hasAnyPermission(...permissions: string[]): boolean {
+    const granted = this.auth.permissions() ?? [];
+    return permissions.some((permission) => granted.includes(permission));
   }
 
   protected selectBranch(branchId: string): void {

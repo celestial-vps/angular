@@ -218,6 +218,17 @@ export class HrisPage implements OnInit {
   protected readonly errorMessage = signal('');
   protected readonly successMessage = signal('');
   protected readonly employees = signal<HrisEmployee[]>([]);
+  protected readonly employeeGridRows = signal<HrisEmployee[]>([]);
+  protected readonly employeeGridSearch = signal('');
+  protected readonly employeeGridPage = signal(1);
+  protected readonly employeeGridLimit = signal(10);
+  protected readonly employeeGridTotal = signal(0);
+  protected readonly employeeGridLoading = signal(false);
+  protected readonly employeeGridPages = computed(() => Math.max(1, Math.ceil(this.employeeGridTotal() / this.employeeGridLimit())));
+  protected readonly employeeGridFirst = computed(() => this.employeeGridTotal() ? (this.employeeGridPage() - 1) * this.employeeGridLimit() + 1 : 0);
+  protected readonly employeeGridLast = computed(() => Math.min(this.employeeGridPage() * this.employeeGridLimit(), this.employeeGridTotal()));
+  private employeeSearchTimer?: ReturnType<typeof setTimeout>;
+  private employeeGridRequestId = 0;
   protected readonly shifts = signal<HrisShift[]>([]);
   protected readonly attendance = signal<HrisAttendance[]>([]);
   protected readonly leavePolicies = signal<HrisLeavePolicy[]>([]);
@@ -405,6 +416,7 @@ export class HrisPage implements OnInit {
   }
 
   ngOnInit(): void {
+    this.destroyRef.onDestroy(() => { if (this.employeeSearchTimer) clearTimeout(this.employeeSearchTimer); });
     this.route.paramMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((params) => {
       const requested = params.get('section');
       const available = this.isAdmin() ? this.adminSections : this.selfSections;
@@ -437,7 +449,7 @@ export class HrisPage implements OnInit {
     switch (this.section()) {
       case 'employees':
         this.api.getEmployees({ page: 1, limit: 100 }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
-          next: (result) => { this.employees.set(result.data); complete(); },
+          next: (result) => { this.employees.set(result.data); this.loadEmployeeGrid(); complete(); },
           error: fail,
         });
         break;
@@ -619,6 +631,41 @@ export class HrisPage implements OnInit {
         });
         break;
     }
+  }
+
+  protected searchEmployeeGrid(value: string): void {
+    this.employeeGridSearch.set(value);
+    this.employeeGridPage.set(1);
+    if (this.employeeSearchTimer) clearTimeout(this.employeeSearchTimer);
+    this.employeeSearchTimer = setTimeout(() => this.loadEmployeeGrid(), 250);
+  }
+
+  protected changeEmployeeGridPage(page: number): void {
+    if (page < 1 || page > this.employeeGridPages()) return;
+    this.employeeGridPage.set(page);
+    this.loadEmployeeGrid();
+  }
+
+  protected changeEmployeeGridLimit(limit: number): void {
+    this.employeeGridLimit.set(limit);
+    this.employeeGridPage.set(1);
+    this.loadEmployeeGrid();
+  }
+
+  private loadEmployeeGrid(): void {
+    const requestId = ++this.employeeGridRequestId;
+    this.employeeGridLoading.set(true);
+    this.api.getEmployees({
+      page: this.employeeGridPage(), limit: this.employeeGridLimit(), search: this.employeeGridSearch().trim() || undefined,
+    }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (result) => {
+        if (requestId !== this.employeeGridRequestId) return;
+        this.employeeGridRows.set(result.data);
+        this.employeeGridTotal.set(result.pagination.total);
+        this.employeeGridLoading.set(false);
+      },
+      error: (error: unknown) => { if (requestId !== this.employeeGridRequestId) return; this.employeeGridLoading.set(false); this.fail(error, 'Daftar karyawan gagal dimuat.'); },
+    });
   }
 
   protected createEmployee(): void {

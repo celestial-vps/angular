@@ -6,6 +6,8 @@ export interface Product {
   category: string;
   categoryId?: string | null;
   parentProductId?: string | null;
+  parentProductName?: string | null;
+  parentProductSku?: string | null;
   variantAttributes?: Record<string, string>;
   vendorId?: string | null;
   vendorName?: string | null;
@@ -19,8 +21,15 @@ export interface Product {
   trackingMode?: 'none' | 'batch_expiry' | 'serial_number';
   minStock?: number;
   unit: string;
+  unitConversions?: ProductUnitConversion[];
   active: boolean;
   imageUrl?: string | null;
+}
+
+export interface ProductUnitConversion {
+  id: string;
+  unitName: string;
+  baseQuantity: number;
 }
 
 export interface ProductBarcodeAlias {

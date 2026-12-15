@@ -87,6 +87,7 @@ export class PosApiService implements PosRepository {
       warehouseId?: string;
       sortBy?: string;
       sortOrder?: 'asc' | 'desc';
+      productType?: 'product' | 'variant';
     } = {},
   ): Observable<PageResponse<Product>> {
     let params = new HttpParams()
@@ -96,6 +97,7 @@ export class PosApiService implements PosRepository {
     if (query.warehouseId) params = params.set('warehouseId', query.warehouseId);
     if (query.sortBy) params = params.set('sortBy', query.sortBy);
     if (query.sortOrder) params = params.set('sortOrder', query.sortOrder);
+    if (query.productType) params = params.set('productType', query.productType);
     return this.http
       .get<ApiProductList>(`${this.baseUrl}/products`, { params })
       .pipe(
@@ -248,8 +250,7 @@ export class PosApiService implements PosRepository {
 
   getUserBranchAccessHistory(id: string): Observable<UserBranchAccessHistory[]> {
     return this.http
-      .get<{ data: UserBranchAccessHistory[] }>(`${this.baseUrl}/users/${id}/branch-access-history`)
-      .pipe(map((response) => response.data));
+      .get<UserBranchAccessHistory[]>(`${this.baseUrl}/users/${id}/branch-access-history`);
   }
 
   getUserBranchPermissions(id: string): Observable<UserBranchPermission[]> {

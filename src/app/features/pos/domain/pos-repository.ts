@@ -23,6 +23,7 @@ export interface PosRepository {
       warehouseId?: string;
       sortBy?: string;
       sortOrder?: 'asc' | 'desc';
+      productType?: 'product' | 'variant';
     },
   ): Observable<PageResponse<Product>>;
   getProductCursorPage(query: {

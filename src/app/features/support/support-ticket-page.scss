@@ -53,6 +53,15 @@
   gap: 1rem;
 }
 
+.support-ticket-filters { display: grid; gap: .5rem; margin: .75rem 0; }
+.support-ticket-filters input, .support-ticket-filters select { min-width: 0; border: 1px solid #cbd5e1; border-radius: .45rem; font: inherit; padding: .55rem; }
+.support-ticket-filters label { display: flex; align-items: center; gap: .45rem; color: #64748b; font-size: .85rem; }
+.support-pagination { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; justify-content: space-between; margin-top: .8rem; font-size: .8rem; }
+.support-sla, .support-typing, .support-read-indicator { color: #64748b; font-size: .82rem; margin: .4rem 0; }
+.support-ticket-history { border-top: 1px solid #e2e8f0; margin-top: 1rem; padding-top: .75rem; }
+.support-ticket-history h3 { font-size: .95rem; margin: 0 0 .5rem; }
+.support-ticket-history p { color: #64748b; font-size: .8rem; margin: .35rem 0; }
+
 .support-knowledge-heading,
 .support-knowledge-search,
 .support-article-actions {
@@ -239,6 +248,7 @@
   background: #ecfdf5;
   justify-self: end;
 }
+.support-attachment { border: 0; padding: 0; background: transparent; color: #0f766e; text-decoration: underline; cursor: pointer; }
 
 .support-message p {
   margin: .35rem 0;
@@ -278,6 +288,7 @@
   .support-article-fields {
     grid-template-columns: 1fr;
   }
+  .support-ticket-filters { grid-template-columns: 1fr; }
   .support-knowledge-heading {
     align-items: stretch;
     flex-direction: column;

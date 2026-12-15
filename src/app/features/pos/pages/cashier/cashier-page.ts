@@ -71,6 +71,7 @@ const defaultSplitTenders = (): SplitTenderDraft[] => [
   { method: 'cash', amount: null },
   { method: 'qris', amount: null },
 ];
+const MAX_POS_LINE_QUANTITY = 9999;
 
 @Component({
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -804,6 +805,7 @@ export class CashierPage implements OnInit {
       return {
         product,
         quantity: item.quantity,
+        unitFactor: 1,
         serialInput: item.serialNumbers?.join(', ') ?? '',
         serialNumbers: item.serialNumbers ?? [],
         note: item.note,
@@ -989,12 +991,14 @@ export class CashierPage implements OnInit {
   private buildCheckoutRequest(): CheckoutRequest {
     const fulfillment = this.fulfillmentType();
     return {
-      items: this.cart().map(({ product, quantity, serialNumbers, reservationId, note }) => ({
-        productId: product.id,
-        quantity,
-        ...(product.trackingMode === 'serial_number' ? { serialNumbers } : {}),
-        ...(reservationId ? { reservationId } : {}),
-        ...(note?.trim() ? { note: note.trim() } : {}),
+      items: this.cart().map((line) => ({
+        productId: line.product.id,
+        quantity: line.quantity,
+        ...(line.product.trackingMode === 'serial_number' ? { serialNumbers: line.serialNumbers } : {}),
+        ...(line.reservationId ? { reservationId: line.reservationId } : {}),
+        ...((line.note?.trim() || line.unitFactor > 1) ? {
+          note: [line.note?.trim(), line.unitFactor > 1 ? `${this.displayCartQuantity(line)} ${this.cartUnitName(line)} (${line.quantity} ${line.product.unit})` : ''].filter(Boolean).join(' · '),
+        } : {}),
       })),
       warehouseId: this.selectedWarehouseId(),
       ...(this.cashierShift() ? { cashierShiftId: this.cashierShift()!.id } : {}),
@@ -1234,17 +1238,17 @@ export class CashierPage implements OnInit {
     this.cart.update((lines) => {
       const line = lines.find((entry) => entry.product.id === product.id);
       if (line) {
-        if (line.quantity >= product.stock) {
+        if (line.quantity >= product.stock || line.quantity / line.unitFactor >= this.maxCartQuantity(product.stock, line.unitFactor)) {
           this.cartNotice.set(`Stok tersedia untuk ${product.name}: ${product.stock}.`);
           return lines;
         }
         return lines.map((entry) =>
           entry.product.id === product.id
-            ? { ...entry, quantity: entry.quantity + 1, reservationId: undefined }
+            ? { ...entry, quantity: entry.quantity + entry.unitFactor, reservationId: undefined }
             : entry,
         );
       }
-      return [...lines, { product, quantity: 1, serialInput: '', serialNumbers: [] }];
+      return [...lines, { product, quantity: 1, unitFactor: 1, serialInput: '', serialNumbers: [] }];
     });
     const afterQuantity = this.cart().find((entry) => entry.product.id === product.id)?.quantity ?? 0;
     if (afterQuantity !== beforeQuantity) {
@@ -1263,7 +1267,8 @@ export class CashierPage implements OnInit {
   protected changeQuantity(productId: string, delta: number): void {
     const beforeLine = this.cart().find((line) => line.product.id === productId);
     if (!beforeLine) return;
-    const nextQuantity = Math.max(0, Math.min(beforeLine.product.stock, beforeLine.quantity + delta));
+    const maximumBaseQuantity = this.maxCartQuantity(beforeLine.product.stock, beforeLine.unitFactor) * beforeLine.unitFactor;
+    const nextQuantity = Math.max(0, Math.min(maximumBaseQuantity, beforeLine.quantity + delta * beforeLine.unitFactor));
     if (nextQuantity === beforeLine.quantity) return;
     this.cart.update((lines) =>
       lines
@@ -1292,9 +1297,10 @@ export class CashierPage implements OnInit {
 
   protected setQuantity(productId: string, value: string | number | null): void {
     const beforeLine = this.cart().find((line) => line.product.id === productId);
-    const quantity = value === null || value === '' ? 0 : Number(value);
-    if (!beforeLine || !Number.isInteger(quantity) || quantity < 1 || quantity > beforeLine.product.stock) {
-      this.cartNotice.set('Jumlah harus bilangan bulat positif dan tidak boleh melebihi stok tersedia.');
+    const displayQuantity = value === null || value === '' ? 0 : Number(value);
+    const quantity = beforeLine ? displayQuantity * beforeLine.unitFactor : 0;
+    if (!beforeLine || !Number.isInteger(displayQuantity) || displayQuantity < 1 || displayQuantity > this.maxCartQuantity(beforeLine.product.stock, beforeLine.unitFactor)) {
+      this.cartNotice.set('Jumlah harus bilangan bulat 1–9.999 dan tidak boleh melebihi stok tersedia.');
       return;
     }
     if (quantity === beforeLine.quantity) return;
@@ -1312,6 +1318,38 @@ export class CashierPage implements OnInit {
       afterQuantity: quantity,
       beforeLine,
     });
+    this.cartNotice.set('');
+    this.refreshPriceQuote();
+  }
+
+  protected maxCartQuantity(stock: number, unitFactor = 1): number {
+    return Math.max(0, Math.min(MAX_POS_LINE_QUANTITY, Math.floor(Math.min(Number(stock) || 0, 100000) / Math.max(1, unitFactor))));
+  }
+
+  protected displayCartQuantity(line: CartLine): number {
+    return line.quantity / line.unitFactor;
+  }
+
+  protected cartUnitName(line: CartLine): string {
+    return line.product.unitConversions?.find((unit) => unit.baseQuantity === line.unitFactor)?.unitName ?? line.product.unit;
+  }
+
+  protected setCartUnit(productId: string, unitFactor: number): void {
+    const line = this.cart().find((item) => item.product.id === productId);
+    if (!line) return;
+    const nextFactor = line.product.unitConversions?.find((unit) => unit.baseQuantity === unitFactor)?.baseQuantity ?? 1;
+    const displayQuantity = line.quantity / line.unitFactor;
+    const nextQuantity = displayQuantity * nextFactor;
+    if (!Number.isInteger(nextQuantity) || nextQuantity > line.product.stock || displayQuantity > this.maxCartQuantity(line.product.stock, nextFactor)) {
+      this.cartNotice.set('Stok tidak cukup untuk unit konversi yang dipilih.');
+      return;
+    }
+    this.cart.update((lines) => lines.map((item) => item.product.id !== productId ? item : {
+      ...item,
+      quantity: nextQuantity,
+      unitFactor: nextFactor,
+      reservationId: undefined,
+    }));
     this.cartNotice.set('');
     this.refreshPriceQuote();
   }
@@ -1838,6 +1876,7 @@ export class CashierPage implements OnInit {
     this.cart.set(parkedCart.items.map((item) => ({
       product: item.product,
       quantity: item.quantity,
+      unitFactor: 1,
       serialInput: item.serialNumbers.join(', '),
       serialNumbers: item.serialNumbers,
       note: item.note ?? '',
@@ -1883,6 +1922,7 @@ export class CashierPage implements OnInit {
     this.cart.set(draft.items.map((item) => ({
       product: item.product,
       quantity: item.quantity,
+      unitFactor: 1,
       serialInput: item.serialNumbers.join(', '),
       serialNumbers: [...item.serialNumbers],
       note: item.note ?? '',
@@ -2151,6 +2191,7 @@ export class CashierPage implements OnInit {
 interface CartLine {
   product: Product;
   quantity: number;
+  unitFactor: number;
   serialInput: string;
   serialNumbers: string[];
   note?: string;

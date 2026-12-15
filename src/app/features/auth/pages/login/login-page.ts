@@ -26,6 +26,7 @@ export class LoginPage {
   protected readonly submitting = signal(false);
   protected readonly errorMessage = signal('');
   protected readonly mfaChallengeToken = signal('');
+  protected readonly showPassword = signal(false);
 
   constructor() {
     const reason = this.route.snapshot.queryParamMap.get('reason');

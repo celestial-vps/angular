@@ -1,4 +1,5 @@
 @use './app/features/admin/pages/management/management-page';
+@use './app/features/admin/pages/units/units-page';
 
 :root {
   color-scheme: light;
@@ -247,7 +248,26 @@ a {
   grid-column: 1 / -1;
 }
 .admin-page app-form-field > label.form-field b {
-  color: #d6756d;
+  color: #dc2626;
+  font-weight: 800;
+}
+
+/* Tanda wajib untuk label native, termasuk label yang terpisah dari input. */
+label:not(.form-field):has(input[required])::after,
+label:not(.form-field):has(select[required])::after,
+label:not(.form-field):has(textarea[required])::after,
+label:not(.form-field):has(+ input[required])::after,
+label:not(.form-field):has(+ select[required])::after,
+label:not(.form-field):has(+ textarea[required])::after,
+label:not(.form-field):has(+ div input[required])::after,
+label:not(.form-field):has(+ div select[required])::after,
+label:not(.form-field):has(+ div textarea[required])::after,
+label.form-field:not(:has(> span > b)):has(input[required])::after,
+label.form-field:not(:has(> span > b)):has(select[required])::after,
+label.form-field:not(:has(> span > b)):has(textarea[required])::after {
+  content: ' *';
+  color: #dc2626;
+  font-weight: 800;
 }
 .admin-page app-form-field > label.form-field small {
   margin-left: 5px;
@@ -358,6 +378,29 @@ a {
 }
 .input-wrap input::placeholder {
   color: #b0b1bc;
+}
+.password-toggle {
+  display: grid;
+  flex: 0 0 28px;
+  width: 28px;
+  height: 32px;
+  padding: 4px;
+  place-items: center;
+  border: 0;
+  border-radius: 6px;
+  color: #77788a;
+  background: transparent;
+  cursor: pointer;
+}
+.password-toggle:hover,
+.password-toggle:focus-visible {
+  color: var(--purple);
+  background: #f3f1ff;
+}
+.password-toggle svg {
+  display: block;
+  width: 20px;
+  height: 20px;
 }
 .button {
   display: inline-flex;
@@ -919,7 +962,9 @@ a {
 .pos-layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 318px;
-  align-items: start;
+  align-items: stretch;
+  min-height: calc(100vh - 245px);
+  min-height: calc(100dvh - 245px);
   gap: 19px;
 }
 .catalog-panel,
@@ -931,6 +976,8 @@ a {
   box-shadow: 0 4px 16px #30314406;
 }
 .catalog-panel {
+  display: flex;
+  flex-direction: column;
   padding: 20px;
 }
 .catalog-heading,
@@ -1372,26 +1419,54 @@ kbd {
   display: inline-flex;
   align-items: center;
   width: fit-content;
-  height: 22px;
-  margin-top: 3px;
-  border: 1px solid #ededf2;
-  border-radius: 5px;
+  height: 32px;
+  margin-top: 5px;
+  border: 1px solid #deddf0;
+  border-radius: 8px;
+  background: #fff;
+  box-shadow: 0 2px 6px #27234a12;
+  overflow: hidden;
+}
+.quantity-control select {
+  max-width: 104px;
+  height: 30px;
+  padding: 0 7px;
+  border: 0;
+  border-right: 1px solid #ededf2;
+  color: #5146ad;
+  background: #f7f6ff;
+  font: 600 12px var(--font-display);
+  cursor: pointer;
 }
 .quantity-control button {
   display: grid;
-  width: 24px;
-  height: 20px;
+  width: 30px;
+  height: 30px;
   place-items: center;
   border: 0;
   color: #6a5fc4;
   background: transparent;
-  font-size: 16px;
+  font-size: 19px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.quantity-control button:hover {
+  background: #f3f1ff;
 }
 .quantity-control span {
-  min-width: 18px;
-  color: #666778;
-  font-size: 11px;
+  min-width: 34px;
+  padding: 0 7px;
+  color: #5146ad;
+  font-size: 12px;
+  font-weight: 700;
   text-align: center;
+}
+.quantity-control .quantity-unit {
+  display: grid;
+  height: 30px;
+  place-items: center;
+  background: #f7f6ff;
+  border-left: 1px solid #ededf2;
 }
 .cart-line-total {
   display: flex;
@@ -1753,8 +1828,10 @@ kbd {
   }
   .pos-layout {
     grid-template-columns: 1fr;
+    min-height: 0;
   }
   .catalog-panel {
+    display: block;
     padding: 15px 12px;
   }
   .cart-panel {

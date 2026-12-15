@@ -1,0 +1,80 @@
+<app-admin-shell title="Chat" description="Percakapan langsung dengan pelanggan dan salesman." eyebrow="PUSAT PESAN" [roleLabel]="roleLabel()" (logout)="logout()">
+<section class="chat-page">
+  <section class="chat-shell" aria-label="Chat">
+    <aside class="chat-sidebar">
+      <header class="chat-sidebar-heading">
+        <div><p>PERCAKAPAN</p><h1>Chat</h1></div>
+        <button type="button" aria-label="Segarkan daftar chat" (click)="loadList()">↻</button>
+      </header>
+      <form class="chat-search" (ngSubmit)="searchContacts()">
+        <span aria-hidden="true">⌕</span>
+        <input type="search" name="chatSearch" [placeholder]="isAdmin ? 'Cari nama atau nomor' : 'Cari percakapan'"
+          [ngModel]="search()" (ngModelChange)="search.set($event)" />
+      </form>
+      <div class="chat-filter-label">{{ isAdmin ? 'PELANGGAN & SALESMAN' : 'PESAN' }} <span>{{ listItems().length }}</span></div>
+      <div class="chat-contact-list">
+        @if (loading() && !listItems().length) { <p class="chat-empty">Memuat percakapan...</p> }
+        @for (item of listItems(); track item.id) {
+          <button type="button" class="chat-contact" [class.active]="selectedContact()?.contactId === item.id || selectedTicket()?.id === item.id"
+            [class.selected]="selectedContact()?.contactId === item.id || selectedTicket()?.id === item.id" (click)="open(item)">
+            <span class="chat-avatar" [class.salesman]="item.contact?.contactRole === 'salesman'">{{ initials(item.title) }}</span>
+            <span class="chat-contact-copy">
+              <span class="chat-contact-top"><strong>{{ item.title }}</strong><time>{{ item.updatedAt | date: 'shortTime' }}</time></span>
+              <span class="chat-contact-number">{{ item.phone }}</span>
+              <span class="chat-contact-bottom"><span>{{ item.preview }}</span>@if (item.unread) { <b>{{ item.unread > 99 ? '99+' : item.unread }}</b> }</span>
+            </span>
+          </button>
+        } @empty {
+          @if (!loading()) { <p class="chat-empty">{{ isAdmin ? 'Kontak pelanggan dan salesman tidak ditemukan.' : 'Belum ada percakapan. Buka menu Bantuan untuk membuat tiket.' }}</p> }
+        }
+      </div>
+      @if (!isAdmin) { <a class="new-ticket-link" routerLink="/support">Buat tiket bantuan</a> }
+    </aside>
+
+    <section class="chat-conversation">
+      @if (selectedTicket(); as ticket) {
+        <header class="chat-topbar">
+          <button type="button" class="chat-mobile-back" aria-label="Kembali ke daftar" (click)="backToList()">‹</button>
+          <span class="chat-avatar">{{ initials(selectedContact()?.contactName || (isAdmin ? 'Chat' : 'Tim dukungan')) }}</span>
+          <div><strong>{{ selectedContact()?.contactName || (isAdmin ? ticket.subject : 'Tim dukungan') }}</strong>
+            <small>{{ selectedContact()?.contactPhone || (isAdmin ? 'Percakapan dukungan' : ticket.subject) }}</small></div>
+          @if (ticket.status === 'closed') { <span class="closed-pill">Ditutup</span> }
+        </header>
+        <div class="chat-wallpaper">
+          <div class="chat-messages" aria-live="polite">
+            @for (message of messages(); track message.id) {
+              <article class="chat-bubble" [class.mine]="message.authorId === auth.user()?.id">
+                @if (message.message) { <p>{{ message.message }}</p> }
+                @if (message.attachmentUrl) { <span class="chat-file">📎 {{ message.attachmentName }}</span> }
+                <time>{{ message.createdAt | date: 'shortTime' }}</time>
+              </article>
+            } @empty { <p class="chat-empty chat-start-note">Percakapan dimulai. Kirim pesan untuk menghubungi {{ selectedContact()?.contactName || 'tim dukungan' }}.</p> }
+            @if (typingName()) { <p class="typing-indicator">{{ typingName() }} sedang mengetik...</p> }
+          </div>
+        </div>
+        @if (hasBeenRead()) { <p class="read-state">Dibaca {{ readAt() | date: 'short' }}</p> }
+        @if (ticket.status === 'closed') { <div class="chat-closed-note">Percakapan ini sudah ditutup. Pesan yang dikirim akan membuka percakapan baru.</div> }
+        <form class="chat-composer" (ngSubmit)="sendReply()">
+          <textarea name="reply" rows="1" [placeholder]="ticket.status === 'closed' ? 'Ketik pesan untuk memulai percakapan baru' : 'Ketik pesan'" [ngModel]="reply()" (ngModelChange)="notifyTyping($event)" (keydown.enter)="$event.preventDefault(); sendReply()"></textarea>
+          <button type="submit" [disabled]="saving() || !reply().trim()" aria-label="Kirim pesan">➤</button>
+        </form>
+      } @else if (selectedContact(); as contact) {
+        <header class="chat-topbar">
+          <button type="button" class="chat-mobile-back" aria-label="Kembali ke daftar" (click)="backToList()">‹</button>
+          <span class="chat-avatar" [class.salesman]="contact.contactRole === 'salesman'">{{ initials(contact.contactName) }}</span>
+          <div><strong>{{ contact.contactName }}</strong><small>{{ contact.contactPhone || 'Percakapan baru' }}</small></div>
+        </header>
+        <div class="chat-wallpaper"><div class="chat-messages"><p class="chat-empty chat-start-note">{{ saving() ? 'Membuka percakapan…' : 'Percakapan belum terbuka. Kirim pesan untuk mencoba kembali.' }}</p></div></div>
+        <form class="chat-composer" (ngSubmit)="sendReply()">
+          <textarea name="reply" rows="1" placeholder="Ketik pesan" [ngModel]="reply()" (ngModelChange)="notifyTyping($event)" (keydown.enter)="$event.preventDefault(); sendReply()"></textarea>
+          <button type="submit" [disabled]="saving() || !reply().trim()" aria-label="Kirim pesan">➤</button>
+        </form>
+      } @else {
+        <div class="chat-welcome"><span class="welcome-mark">✉</span><h2>Chat pelanggan dan salesman</h2>
+          <p>{{ isAdmin ? 'Pilih nomor di sebelah kiri untuk membuka percakapan.' : 'Pilih percakapan untuk membaca dan membalas pesan.' }}</p></div>
+      }
+      @if (errorMessage()) { <p class="chat-error" role="alert">{{ errorMessage() }}</p> }
+    </section>
+  </section>
+</section>
+</app-admin-shell>

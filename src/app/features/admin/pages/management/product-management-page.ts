@@ -7,14 +7,17 @@ import {
   signal,
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { Router } from '@angular/router';
+import { ActivatedRoute, Router } from '@angular/router';
 import { of, switchMap } from 'rxjs';
 import { AuthService } from '../../../../core/auth/auth.service';
 import { ProductDataQualityApiService } from '../../../../core/data-access/product-data-quality-api.service';
+import { ProductUnitConversionApiService } from '../../../../core/data-access/product-unit-conversion-api.service';
+import { UnitApiService } from '../../../../core/data-access/unit-api.service';
 import { StoreShippingApiService, StoreShippingZone } from '../../../../core/data-access/store-shipping-api.service';
 import { POS_REPOSITORY } from '../../../pos/application/pos-repository.token';
-import { PageResponse, Product, ProductBarcodeAlias, ProductRequest } from '../../../../shared/models/pos.models';
+import { PageResponse, Product, ProductBarcodeAlias, ProductRequest, ProductUnitConversion } from '../../../../shared/models/pos.models';
 import { ProductDataQualityReport } from '../../../../shared/models/product.models';
+import { UnitOfMeasure } from '../../../../shared/models/unit.models';
 import { PRODUCT_CATEGORY_REPOSITORY } from '../../application/product-category-repository.token';
 import { ProductCategory } from '../../domain/models/product-category.models';
 import { VENDOR_REPOSITORY } from '../../application/vendor-repository.token';
@@ -118,15 +121,19 @@ const productImportColumns: SpreadsheetImportColumn[] = [
 })
 export class ProductManagementPage implements OnDestroy, OnInit {
   protected readonly auth = inject(AuthService);
+  protected readonly productType: 'product' | 'variant' = inject(ActivatedRoute).snapshot.data['productType'] === 'variant' ? 'variant' : 'product';
   private readonly api = inject(POS_REPOSITORY);
   private readonly dataQualityApi = inject(ProductDataQualityApiService);
   private readonly shippingApi = inject(StoreShippingApiService);
   private readonly categoriesRepository = inject(PRODUCT_CATEGORY_REPOSITORY);
   private readonly vendorsRepository = inject(VENDOR_REPOSITORY);
   private readonly router = inject(Router);
+  private readonly unitConversionApi = inject(ProductUnitConversionApiService);
+  private readonly unitApi = inject(UnitApiService);
   protected readonly formatMoney = formatMoney;
 
   protected readonly products = signal<Product[]>([]);
+  protected readonly units = signal<UnitOfMeasure[]>([]);
   protected readonly shippingZones = signal<StoreShippingZone[]>([]);
   protected readonly shippingZoneDraft = signal({ name: '', postalPrefix: '', baseFee: 0, perKgFee: 0, etaMinDays: 1, etaMaxDays: 5, active: true });
   protected readonly editingShippingZoneId = signal<string | null>(null);
@@ -135,6 +142,9 @@ export class ProductManagementPage implements OnDestroy, OnInit {
   protected readonly loadingProductDataQuality = signal(false);
   protected readonly barcodeAliasProduct = signal<Product | null>(null);
   protected readonly barcodeAliases = signal<ProductBarcodeAlias[]>([]);
+  protected readonly productUnitConversions = signal<ProductUnitConversion[]>([]);
+  protected readonly unitConversionDraft = signal({ unitName: '', baseQuantity: 1 });
+  protected readonly savingUnitConversion = signal(false);
   protected readonly barcodeAliasDraft = signal({ barcode: '', label: '' });
   protected readonly loadingBarcodeAliases = signal(false);
   protected readonly savingBarcodeAlias = signal(false);
@@ -162,11 +172,24 @@ export class ProductManagementPage implements OnDestroy, OnInit {
   protected readonly errorMessage = signal('');
   protected readonly successMessage = signal('');
   ngOnInit(): void {
+    this.loadUnits();
     this.loadProducts();
-    this.loadProductDataQuality();
+    if (this.productType === 'product') this.loadProductDataQuality();
     this.loadCategories('');
     this.loadVendors('');
-    this.loadShippingZones();
+    if (this.productType === 'product') this.loadShippingZones();
+    if (this.productType === 'variant') this.loadParentProducts();
+  }
+
+  protected isVariantPage(): boolean { return this.productType === 'variant'; }
+
+  protected activeUnits(): UnitOfMeasure[] { return this.units().filter((unit) => unit.active); }
+
+  private loadUnits(): void {
+    this.unitApi.list().subscribe({
+      next: (units) => this.units.set(units),
+      error: (error: unknown) => this.errorMessage.set(apiErrorMessage(error, 'Master satuan gagal dimuat.')),
+    });
   }
 
   ngOnDestroy(): void {
@@ -238,6 +261,7 @@ export class ProductManagementPage implements OnDestroy, OnInit {
       search: this.productSearch(),
       sortBy: this.productSortBy(),
       sortOrder: this.productSortOrder(),
+      productType: this.productType,
     }).subscribe({
       next: (response: PageResponse<Product>) => {
         this.products.set(response.data);
@@ -368,6 +392,7 @@ export class ProductManagementPage implements OnDestroy, OnInit {
   protected editProduct(product: Product): void {
     this.clearSelectedImage();
     this.editingProductId.set(product.id);
+    this.productUnitConversions.set(product.unitConversions ?? []);
     this.productForm.set({
       name: product.name,
       sku: product.sku,
@@ -403,8 +428,52 @@ export class ProductManagementPage implements OnDestroy, OnInit {
   protected resetProductForm(): void {
     this.productForm.set(emptyProduct());
     this.editingProductId.set(null);
+    this.productUnitConversions.set([]);
+    this.unitConversionDraft.set({ unitName: '', baseQuantity: 1 });
     this.clearSelectedImage();
     this.productImagePreview.set(null);
+  }
+
+  protected loadUnitConversions(productId: string): void {
+    this.unitConversionApi.list(productId).subscribe({
+      next: (rows) => this.productUnitConversions.set(rows),
+      error: (error: unknown) => this.setError(error, 'Konversi unit gagal dimuat.'),
+    });
+  }
+
+  protected updateUnitConversionDraft<K extends 'unitName' | 'baseQuantity'>(
+    field: K,
+    value: { unitName: string; baseQuantity: number }[K],
+  ): void {
+    this.unitConversionDraft.update((draft) => ({ ...draft, [field]: value }));
+  }
+
+  protected saveUnitConversion(): void {
+    const productId = this.editingProductId();
+    const draft = this.unitConversionDraft();
+    if (!productId || !draft.unitName.trim() || !Number.isInteger(draft.baseQuantity) || draft.baseQuantity < 2) return;
+    this.savingUnitConversion.set(true);
+    this.unitConversionApi.create(productId, { unitName: draft.unitName.trim(), baseQuantity: draft.baseQuantity }).subscribe({
+      next: () => {
+        this.unitConversionDraft.set({ unitName: '', baseQuantity: 1 });
+        this.loadUnitConversions(productId);
+        this.savingUnitConversion.set(false);
+        this.successMessage.set('Konversi unit berhasil ditambahkan.');
+      },
+      error: (error: unknown) => {
+        this.savingUnitConversion.set(false);
+        this.setError(error, 'Konversi unit gagal disimpan.');
+      },
+    });
+  }
+
+  protected removeUnitConversion(conversion: ProductUnitConversion): void {
+    const productId = this.editingProductId();
+    if (!productId || !window.confirm(`Hapus konversi ${conversion.unitName}?`)) return;
+    this.unitConversionApi.deactivate(productId, conversion.id).subscribe({
+      next: () => this.loadUnitConversions(productId),
+      error: (error: unknown) => this.setError(error, 'Konversi unit gagal dihapus.'),
+    });
   }
 
   protected searchCategories(search: string): void {
@@ -441,7 +510,7 @@ export class ProductManagementPage implements OnDestroy, OnInit {
   protected loadParentProducts(): void {
     if (this.parentProducts().length || this.loadingParentProducts()) return;
     this.loadingParentProducts.set(true);
-    this.api.getProducts({ page: 1, limit: 100, sortBy: 'name', sortOrder: 'asc' }).subscribe({
+    this.api.getProducts({ page: 1, limit: 100, sortBy: 'name', sortOrder: 'asc', productType: 'product' }).subscribe({
       next: (result) => {
         this.parentProducts.set(result.data);
         this.loadingParentProducts.set(false);
@@ -540,6 +609,10 @@ export class ProductManagementPage implements OnDestroy, OnInit {
 
   protected saveProduct(): void {
     const form = this.productForm();
+    if (this.productType === 'variant' && !form.parentProductId) {
+      this.errorMessage.set('Pilih produk induk untuk membuat product variant.');
+      return;
+    }
     let variantAttributes: Record<string, string>;
     try {
       const parsed: unknown = JSON.parse(form.variantAttributesJson || '{}');
@@ -596,8 +669,8 @@ export class ProductManagementPage implements OnDestroy, OnInit {
       description: form.description.trim() || null,
       warrantyDays: form.warrantyDays,
       shippingWeightKg: form.shippingWeightKg,
-      parentProductId: form.parentProductId || null,
-      variantAttributes,
+      parentProductId: this.productType === 'variant' ? form.parentProductId : null,
+      variantAttributes: this.productType === 'variant' ? variantAttributes : {},
       unit: form.unit.trim(),
       salePrice: form.salePrice,
       costPrice: form.costPrice,

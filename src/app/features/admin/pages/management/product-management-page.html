@@ -1,7 +1,7 @@
 <app-admin-shell
-  title="Produk"
-  description="Kelola katalog, harga, stok, dan gambar produk."
-  eyebrow="PENGATURAN TOKO"
+  [title]="isVariantPage() ? 'Product Variant' : 'Produk'"
+  [description]="isVariantPage() ? 'Kelola SKU, atribut, harga, dan stok untuk setiap varian produk.' : 'Kelola produk induk dan katalog yang tidak memiliki varian.'"
+  [eyebrow]="isVariantPage() ? 'KATALOG PRODUK' : 'PENGATURAN TOKO'"
   [errorMessage]="errorMessage()"
   [successMessage]="successMessage()"
   (logout)="logout()"
@@ -12,13 +12,13 @@
     <div class="admin-section-heading">
       <div class="section-icon product-section-icon">▦</div>
       <div>
-        <h2 id="product-heading">Produk</h2>
-        <p>Tambah atau ubah informasi produk dan stok katalog.</p>
+        <h2 id="product-heading">{{ isVariantPage() ? 'Daftar product variant' : 'Daftar produk' }}</h2>
+        <p>{{ isVariantPage() ? 'Setiap varian memiliki SKU dan stok sendiri, serta terhubung ke satu produk induk.' : 'Produk induk menyimpan identitas bersama; SKU dan stok varian dikelola terpisah.' }}</p>
       </div>
-      <app-badge class="admin-count">{{ products().length }} produk</app-badge>
+      <app-badge class="admin-count">{{ products().length }} {{ isVariantPage() ? 'variant' : 'produk' }}</app-badge>
     </div>
 
-    @if (productDataQuality(); as quality) {
+    @if (!isVariantPage() && productDataQuality(); as quality) {
       <section class="operation-warning product-quality-warning" aria-label="Pemeriksaan kelengkapan katalog">
         <div class="operation-record-heading">
           <strong>{{ quality.pagination.total }} produk aktif perlu dilengkapi</strong>
@@ -35,13 +35,15 @@
       </section>
     }
 
-    <app-spreadsheet-import [columns]="productImportColumns" [uniqueBy]="productImportUniqueKeys" [busy]="importingProducts()" (importRows)="importProducts($event)" />
+    @if (!isVariantPage()) {
+      <app-spreadsheet-import [columns]="productImportColumns" [uniqueBy]="productImportUniqueKeys" [busy]="importingProducts()" (importRows)="importProducts($event)" />
+    }
     <div class="management-grid">
       <form ngNativeValidate id="product-form" class="admin-form-card" (ngSubmit)="saveProduct()">
         <div class="form-card-heading">
           <div>
-            <h3>{{ editingProductId() ? 'Ubah produk' : 'Tambah produk baru' }}</h3>
-            <p>Informasi produk yang tampil di kasir.</p>
+            <h3>{{ editingProductId() ? (isVariantPage() ? 'Ubah product variant' : 'Ubah produk') : (isVariantPage() ? 'Tambah product variant' : 'Tambah produk') }}</h3>
+            <p>{{ isVariantPage() ? 'SKU, harga, barcode, dan stok diatur pada setiap varian.' : 'Informasi utama produk dan pilihan variannya dikelola terpisah.' }}</p>
           </div>
           @if (editingProductId()) {
             <button class="text-button" type="button" (click)="resetProductForm()">
@@ -73,12 +75,13 @@
               (ngModelChange)="updateProductField('sku', $event)"
             />
           </app-form-field>
-          <app-form-field label="Kategori lama (opsional)" forId="productCategory">
+          <app-form-field label="Kategori" forId="productCategory" hint="Wajib diisi. Memilih kategori produk di bawah akan mengisi nama ini otomatis." [required]="true">
             <input
               id="productCategory"
               name="productCategory"
+              required
               maxlength="100"
-              placeholder="Dipakai untuk kompatibilitas produk lama"
+              placeholder="Contoh: Minuman"
               [ngModel]="productForm().category"
               (ngModelChange)="updateProductField('category', $event)"
             />
@@ -94,17 +97,19 @@
               }
             </select>
           </app-form-field>
-          <app-form-field label="Produk induk varian" forId="productParent">
-            <select id="productParent" name="productParent" [ngModel]="productForm().parentProductId" (focus)="loadParentProducts()" (ngModelChange)="updateProductField('parentProductId', $event)">
-              <option value="">Produk mandiri / induk</option>
-              @for (parent of availableVariantParents(); track parent.id) {
-                <option [value]="parent.id">{{ parent.name }} · {{ parent.sku }}</option>
-              }
-            </select>
-          </app-form-field>
-          <app-form-field label="Atribut varian (JSON)" forId="productVariantAttributes" hint='Contoh: {"ukuran":"M","warna":"Hitam"}'>
-            <textarea id="productVariantAttributes" name="productVariantAttributes" maxlength="2000" [ngModel]="productForm().variantAttributesJson" (ngModelChange)="updateProductField('variantAttributesJson', $event)"></textarea>
-          </app-form-field>
+          @if (isVariantPage()) {
+            <app-form-field label="Produk induk" forId="productParent" [required]="true">
+              <select id="productParent" name="productParent" required [ngModel]="productForm().parentProductId" (focus)="loadParentProducts()" (ngModelChange)="updateProductField('parentProductId', $event)">
+                <option value="">Pilih produk induk</option>
+                @for (parent of availableVariantParents(); track parent.id) {
+                  <option [value]="parent.id">{{ parent.name }} - {{ parent.sku }}</option>
+                }
+              </select>
+            </app-form-field>
+            <app-form-field label="Atribut varian (JSON)" forId="productVariantAttributes" hint='Contoh: {"ukuran":"M","warna":"Hitam"}'>
+              <textarea id="productVariantAttributes" name="productVariantAttributes" maxlength="2000" [ngModel]="productForm().variantAttributesJson" (ngModelChange)="updateProductField('variantAttributesJson', $event)"></textarea>
+            </app-form-field>
+          }
           <app-form-field label="Cari vendor" forId="productVendorSearch" [wide]="true">
             <input id="productVendorSearch" name="productVendorSearch" maxlength="100" placeholder="Ketik nama vendor untuk mencari" [ngModel]="productForm().vendorSearch" (ngModelChange)="searchVendors($event)" />
           </app-form-field>
@@ -171,16 +176,36 @@
             <input id="productMinStock" name="productMinStock" type="number" required min="0" step="1" [ngModel]="productForm().minStock" (ngModelChange)="updateProductField('minStock', $event === null ? null : +$event)" />
           </app-form-field>
           <app-form-field label="Satuan" forId="unit" [required]="true">
-            <input
-              id="unit"
-              name="unit"
-              required
-              maxlength="30"
-              placeholder="pcs, kg, botol"
-              [ngModel]="productForm().unit"
-              (ngModelChange)="updateProductField('unit', $event)"
-            />
+            <select id="unit" name="unit" required [ngModel]="productForm().unit" (ngModelChange)="updateProductField('unit', $event)">
+              <option value="" disabled>Pilih satuan dari master</option>
+              @for (unit of activeUnits(); track unit.id) {
+                <option [value]="unit.code">{{ unit.name }} ({{ unit.code }})</option>
+              }
+            </select>
           </app-form-field>
+            <section class="form-field-wide unit-conversion-editor" aria-label="Konversi satuan produk">
+              <h4>Konversi satuan</h4>
+              <p>Satuan dasar saat ini: {{ productForm().unit }}. Tambahkan satuan alternatif, misalnya 1 lusin = 12 {{ productForm().unit }}. Stok tetap dicatat dalam satuan dasar.</p>
+              @if (!editingProductId()) { <small>Simpan produk terlebih dahulu, lalu buka produk dengan tombol Edit untuk mengatur konversi.</small> }
+              <div class="form-grid">
+                <label>Nama unit alternatif
+                  <input name="conversionUnitName" maxlength="30" placeholder="lusin" [disabled]="!editingProductId()" [ngModel]="unitConversionDraft().unitName" (ngModelChange)="updateUnitConversionDraft('unitName', $event)" />
+                </label>
+                <label>Isi dalam {{ productForm().unit }}
+                  <input name="conversionBaseQuantity" type="number" min="2" max="100000" step="1" [disabled]="!editingProductId()" [ngModel]="unitConversionDraft().baseQuantity" (ngModelChange)="updateUnitConversionDraft('baseQuantity', +$event)" />
+                </label>
+                <button type="button" [disabled]="!editingProductId() || savingUnitConversion()" (click)="saveUnitConversion()">Tambah konversi</button>
+              </div>
+              @if (productUnitConversions().length) {
+                <ul>
+                  @for (conversion of productUnitConversions(); track conversion.id) {
+                    <li><span>1 {{ conversion.unitName }} = {{ conversion.baseQuantity }} {{ productForm().unit }}</span><button type="button" (click)="removeUnitConversion(conversion)">Hapus</button></li>
+                  }
+                </ul>
+              } @else {
+                <small>Belum ada unit alternatif untuk produk ini.</small>
+              }
+            </section>
           <app-form-field label="Berat pengiriman (kg)" forId="shippingWeightKg">
             <input id="shippingWeightKg" name="shippingWeightKg" type="number" min="0" max="10000" step="0.001" [ngModel]="productForm().shippingWeightKg" (ngModelChange)="updateProductField('shippingWeightKg', +$event)" />
           </app-form-field>
@@ -319,7 +344,7 @@
                     <td>
                       <strong>{{ product.name }}</strong
                       ><small>{{ product.sku }} · {{ product.barcode || 'Tanpa barcode' }} · {{ product.category || 'Umum' }}</small>
-                      @if (product.parentProductId) { <small>Varian · {{ variantSummary(product) }}</small> }
+                      @if (isVariantPage()) { <small>Induk: {{ product.parentProductName || product.parentProductId }} · {{ variantSummary(product) }}</small> }
                       <small>{{ product.brand || 'Tanpa merek' }} · Vendor: {{ product.vendorName || '—' }}</small>
                     </td>
                     <td>{{ formatMoney(product.salePrice) }}</td>
@@ -377,8 +402,8 @@
           <div class="admin-empty">
             {{
               productTotal()
-                ? 'Produk tidak ditemukan dengan kata kunci tersebut.'
-                : 'Belum ada produk. Isi formulir untuk menambah produk pertama.'
+                ? (isVariantPage() ? 'Product variant tidak ditemukan dengan kata kunci tersebut.' : 'Produk tidak ditemukan dengan kata kunci tersebut.')
+                : (isVariantPage() ? 'Belum ada product variant. Pilih produk induk dan buat varian pertama.' : 'Belum ada produk. Isi formulir untuk menambah produk pertama.')
             }}
           </div>
         }
@@ -386,12 +411,13 @@
           [page]="productPage()"
           [pageCount]="productPageCount()"
           [total]="productTotal()"
-          label="Paginasi produk"
+          [label]="isVariantPage() ? 'Paginasi product variant' : 'Paginasi produk'"
           (pageChange)="setProductPage($event)"
         />
       </div>
     </div>
   </section>
+  @if (!isVariantPage()) {
   <section class="admin-section" aria-labelledby="shipping-rates-heading">
     <div class="admin-section-heading">
       <div><h2 id="shipping-rates-heading">Tarif pengiriman per zona</h2><p>Prefix kode pos terpanjang yang cocok akan digunakan. Tarif dihitung dari biaya dasar ditambah berat × tarif per kg.</p></div>
@@ -414,4 +440,5 @@
       </tbody></table></div>
     } @else { <div class="admin-empty">Belum ada tarif. Tambahkan zona agar ongkir dapat dihitung saat checkout.</div> }
   </section>
+  }
 </app-admin-shell>

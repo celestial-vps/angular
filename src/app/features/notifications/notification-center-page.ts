@@ -1,16 +1,17 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, inject, OnInit, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
-import { Router, RouterLink } from '@angular/router';
+import { Router } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { AuthService } from '../../core/auth/auth.service';
 import { NotificationCenterApiService } from '../../core/data-access/notification-center-api.service';
-import { NotificationPage, UserNotification } from '../../shared/models/notification.models';
+import { SupportTicketSocketService } from '../../core/data-access/support-ticket-socket.service';
+import { NotificationCategory, NotificationPage, UserNotification } from '../../shared/models/notification.models';
 import { UiAdminShell } from '../../shared/ui/admin-shell/ui-admin-shell';
 import { apiErrorMessage } from '../../shared/utils/api-error-message';
 
 @Component({
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [DatePipe, RouterLink, UiAdminShell],
+  imports: [DatePipe, UiAdminShell],
   selector: 'app-notification-center-page',
   styleUrl: './notification-center-page.scss',
   templateUrl: './notification-center-page.html',
@@ -19,6 +20,7 @@ export class NotificationCenterPage implements OnInit {
   protected readonly auth = inject(AuthService);
   private readonly router = inject(Router);
   private readonly api = inject(NotificationCenterApiService);
+  private readonly socket = inject(SupportTicketSocketService);
   private readonly destroyRef = inject(DestroyRef);
 
   protected readonly notifications = signal<UserNotification[]>([]);
@@ -37,6 +39,19 @@ export class NotificationCenterPage implements OnInit {
     return 'Pengguna';
   }
 
+  protected categoryLabel(category: NotificationCategory): string {
+    const labels: Record<NotificationCategory, string> = {
+      order: 'Pesanan',
+      approval: 'Persetujuan',
+      stock: 'Stok',
+      payment: 'Pembayaran',
+      accounting: 'Akuntansi',
+      operations: 'Operasional',
+      support: 'Dukungan',
+    };
+    return labels[category];
+  }
+
   protected logout(): void {
     this.auth.logout().subscribe({
       next: () => void this.router.navigate(['/login']),
@@ -46,6 +61,10 @@ export class NotificationCenterPage implements OnInit {
 
   ngOnInit(): void {
     this.refresh();
+    this.socket.notifications$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((notification) => {
+      this.notifications.update((items) => [notification, ...items.filter((item) => item.id !== notification.id)].slice(0, 20));
+      if (!notification.readAt) this.unreadCount.update((count) => count + 1);
+    });
   }
 
   protected refresh(): void {

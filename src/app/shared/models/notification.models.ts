@@ -1,4 +1,4 @@
-export type NotificationCategory = 'order' | 'approval' | 'stock' | 'payment';
+export type NotificationCategory = 'order' | 'approval' | 'stock' | 'payment' | 'accounting' | 'operations' | 'support';
 
 export interface UserNotification {
   id: string;

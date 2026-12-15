@@ -24,7 +24,7 @@
       <div class="notification-list">
         @for (notification of notifications(); track notification.id) {
           <article class="notification-card" [class.notification-unread]="!notification.readAt">
-            <div class="notification-type">{{ notification.category }}</div>
+            <div class="notification-type">{{ categoryLabel(notification.category) }}</div>
             <div class="notification-copy">
               <h2>{{ notification.title }}</h2>
               <p>{{ notification.body }}</p>

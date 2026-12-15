@@ -86,15 +86,21 @@
           </div>
           <app-button buttonClass="admin-primary-button" [disabled]="saving()">Simpan karyawan</app-button>
         </form>
+      </div>
 
-        <section class="hris-card">
-          <h2>Daftar karyawan</h2>
-          @if (employees().length) {
+      <section class="hris-card employee-list-card">
+          <div class="employee-grid-heading"><div><h2>Daftar karyawan</h2><p>{{ employeeGridTotal() }} karyawan ditemukan</p></div>
+            <div class="employee-grid-controls"><label for="employeeGridSearch">Cari karyawan<input id="employeeGridSearch" type="search" [ngModel]="employeeGridSearch()" (ngModelChange)="searchEmployeeGrid($event)" name="employeeGridSearch" placeholder="Nama, kode, departemen, jabatan" /></label>
+              <label for="employeeGridLimit">Baris per halaman<select id="employeeGridLimit" [ngModel]="employeeGridLimit()" (ngModelChange)="changeEmployeeGridLimit(+$event)" name="employeeGridLimit"><option [ngValue]="10">10</option><option [ngValue]="25">25</option><option [ngValue]="50">50</option></select></label>
+            </div>
+          </div>
+          @if (employeeGridLoading()) { <div class="admin-empty">Memuat daftar karyawan...</div> }
+          @if (employeeGridRows().length) {
             <div class="hris-table-wrap">
               <table class="hris-table">
                 <thead><tr><th>Kode / Nama</th><th>Departemen & jabatan</th><th>Status</th><th>Gaji pokok</th><th>BPJS</th></tr></thead>
                 <tbody>
-                  @for (employee of employees(); track employee.id) {
+                  @for (employee of employeeGridRows(); track employee.id) {
                     <tr>
                       <td><strong>{{ employee.employeeCode }}</strong><br />{{ employee.fullName }}</td>
                       <td>{{ employee.department }}<br /><small>{{ employee.jobTitle }}</small></td>
@@ -106,11 +112,11 @@
                 </tbody>
               </table>
             </div>
-          } @else if (!loading()) {
-            <div class="admin-empty">Belum ada data karyawan.</div>
+            <div class="employee-pagination"><span>Menampilkan {{ employeeGridFirst() }}–{{ employeeGridLast() }} dari {{ employeeGridTotal() }}</span><div><button type="button" [disabled]="employeeGridPage() <= 1 || employeeGridLoading()" (click)="changeEmployeeGridPage(employeeGridPage() - 1)">Sebelumnya</button><span>Halaman {{ employeeGridPage() }} dari {{ employeeGridPages() }}</span><button type="button" [disabled]="employeeGridPage() >= employeeGridPages() || employeeGridLoading()" (click)="changeEmployeeGridPage(employeeGridPage() + 1)">Berikutnya</button></div></div>
+          } @else if (!employeeGridLoading()) {
+            <div class="admin-empty">{{ employeeGridSearch().trim() ? 'Tidak ada karyawan yang cocok dengan pencarian.' : 'Belum ada data karyawan.' }}</div>
           }
-        </section>
-      </div>
+      </section>
     }
 
     @if (section() === 'attendance') {

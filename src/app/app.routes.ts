@@ -4,6 +4,7 @@ import { adminGuard } from './core/auth/admin.guard';
 import { cashierGuard } from './core/auth/cashier.guard';
 import { customerGuard } from './core/auth/customer.guard';
 import { supplierGuard } from './core/auth/supplier.guard';
+import { permissionGuard } from './core/auth/permission.guard';
 
 export const routes: Routes = [
   {
@@ -71,6 +72,11 @@ export const routes: Routes = [
         ),
   },
   {
+    path: 'chat',
+    canActivate: [authGuard],
+    loadComponent: () => import('./features/chat/chat-page').then((module) => module.ChatPage),
+  },
+  {
     path: 'support',
     canActivate: [authGuard],
     loadComponent: () =>
@@ -107,6 +113,15 @@ export const routes: Routes = [
     loadComponent: () =>
       import('./features/branch-dashboard/branch-dashboard-page').then(
         (module) => module.BranchDashboardPage,
+      ),
+  },
+  {
+    path: 'inventory-approvals',
+    canActivate: [authGuard, permissionGuard],
+    data: { permissions: ['inventory.approvals.view', 'inventory.approvals.decide'] },
+    loadComponent: () =>
+      import('./features/admin/pages/inventory-approvals/inventory-approvals-page').then(
+        (module) => module.InventoryApprovalsPage,
       ),
   },
   {
@@ -188,7 +203,23 @@ export const routes: Routes = [
           ),
       },
       {
+        path: 'units',
+        loadComponent: () =>
+          import('./features/admin/pages/units/units-page').then(
+            (module) => module.UnitsPage,
+          ),
+      },
+      {
         path: 'products',
+        data: { productType: 'product' },
+        loadComponent: () =>
+          import('./features/admin/pages/management/product-management-page').then(
+            (module) => module.ProductManagementPage,
+          ),
+      },
+      {
+        path: 'product-variants',
+        data: { productType: 'variant' },
         loadComponent: () =>
           import('./features/admin/pages/management/product-management-page').then(
             (module) => module.ProductManagementPage,
@@ -247,6 +278,13 @@ export const routes: Routes = [
           ),
       },
       {
+        path: 'crm-campaigns',
+        loadComponent: () =>
+          import('./features/admin/pages/crm-campaigns/crm-campaigns-page').then(
+            (module) => module.CrmCampaignsPage,
+          ),
+      },
+      {
         path: 'business-planning',
         loadComponent: () =>
           import('./features/admin/pages/business-planning/business-planning-page').then(
@@ -279,6 +317,20 @@ export const routes: Routes = [
         loadComponent: () =>
           import('./features/admin/pages/raw-materials/raw-materials-page').then(
             (module) => module.RawMaterialsPage,
+          ),
+      },
+      {
+        path: 'production',
+        loadComponent: () =>
+          import('./features/admin/pages/production/production-page').then(
+            (module) => module.ProductionPage,
+          ),
+      },
+      {
+        path: 'production-recipes',
+        loadComponent: () =>
+          import('./features/admin/pages/production-recipes/production-recipes-page').then(
+            (module) => module.ProductionRecipesPage,
           ),
       },
       {
@@ -321,13 +373,6 @@ export const routes: Routes = [
         loadComponent: () =>
           import('./features/admin/pages/inventory-operations/inventory-operations-page').then(
             (module) => module.InventoryOperationsPage,
-          ),
-      },
-      {
-        path: 'inventory-approvals',
-        loadComponent: () =>
-          import('./features/admin/pages/inventory-approvals/inventory-approvals-page').then(
-            (module) => module.InventoryApprovalsPage,
           ),
       },
       {

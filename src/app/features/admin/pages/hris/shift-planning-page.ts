@@ -5,7 +5,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { BranchApiService } from '../../../../core/data-access/branch-api.service';
 import { AuthService } from '../../../../core/auth/auth.service';
 import { HrisApiService } from '../../../../core/data-access/hris-api.service';
-import { HrWorkforcePlanningApiService, MyShift, OvertimeBudgetRow, ShiftRequirement, ShiftSwapOption, ShiftSwapRequest, WorkforceCoverageRow, WorkforceScheduleRow } from '../../../../core/data-access/hr-workforce-planning-api.service';
+import { HrWorkforcePlanningApiService, MyShift, OvertimeBudgetRow, RecurringRosterResult, ShiftRequirement, ShiftSwapOption, ShiftSwapRequest, WorkforceCoverageRow, WorkforceScheduleRow } from '../../../../core/data-access/hr-workforce-planning-api.service';
 import { StoreBranch } from '../../../../shared/models/branch.models';
 import { HrisEmployee, HrisShift } from '../../domain/models/hris.models';
 import { UiAdminShell } from '../../../../shared/ui/admin-shell/ui-admin-shell';
@@ -35,6 +35,7 @@ export class ShiftPlanningPage implements OnInit {
   protected readonly requirementDraft = signal({ shiftId: '', dayOfWeek: 1, requiredCount: 2 });
   protected readonly assignmentDraft = signal({ employeeId: '', shiftId: '', workDate: dateToday(), notes: '' });
   protected readonly overtimeDraft = signal({ month: monthStart(), hoursBudget: 0, amountBudget: 0 });
+  protected readonly rosterDraft = signal({ startDate: dateToday(), weeks: 4, minimumStaffPerShift: 1 });
   protected readonly saving = signal(false);
   protected readonly errorMessage = signal('');
   protected readonly successMessage = signal('');
@@ -57,8 +58,10 @@ export class ShiftPlanningPage implements OnInit {
   protected updateRequirement<K extends keyof ReturnType<typeof this.requirementDraft>>(key: K, value: ReturnType<typeof this.requirementDraft>[K]): void { this.requirementDraft.update((draft) => ({ ...draft, [key]: value })); }
   protected updateAssignment<K extends keyof ReturnType<typeof this.assignmentDraft>>(key: K, value: ReturnType<typeof this.assignmentDraft>[K]): void { this.assignmentDraft.update((draft) => ({ ...draft, [key]: value })); }
   protected updateOvertime<K extends keyof ReturnType<typeof this.overtimeDraft>>(key: K, value: ReturnType<typeof this.overtimeDraft>[K]): void { this.overtimeDraft.update((draft) => ({ ...draft, [key]: value })); }
+  protected updateRoster<K extends keyof ReturnType<typeof this.rosterDraft>>(key: K, value: ReturnType<typeof this.rosterDraft>[K]): void { this.rosterDraft.update((draft) => ({ ...draft, [key]: value })); }
   protected saveRequirement(): void { this.saving.set(true); this.api.setRequirement({ branchId: this.branchId(), ...this.requirementDraft() }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({ next: () => { this.saving.set(false); this.successMessage.set('Kebutuhan staf shift tersimpan.'); this.load(); }, error: (error: unknown) => this.fail(error, 'Kebutuhan staf tidak dapat disimpan.') }); }
   protected saveAssignment(): void { this.saving.set(true); this.api.assign({ ...this.assignmentDraft(), branchId: this.branchId() }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({ next: () => { this.saving.set(false); this.successMessage.set('Jadwal shift tersimpan.'); this.load(); }, error: (error: unknown) => this.fail(error, 'Jadwal shift tidak dapat disimpan.') }); }
+  protected generateRoster(): void { if (!this.branchId()) { this.errorMessage.set('Pilih cabang sebelum membuat roster.'); return; } this.saving.set(true); this.api.generateRecurringRoster({ branchId: this.branchId(), ...this.rosterDraft() }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({ next: (result: RecurringRosterResult) => { this.saving.set(false); this.from.set(result.startDate); this.to.set(result.endDate); this.successMessage.set(`Roster ${result.startDate}–${result.endDate}: ${result.scheduledCount} jadwal baru, ${result.preservedExistingCount} jadwal lama dipertahankan. Kebutuhan minimum ${result.minimumStaffPerShift} orang/shift disiapkan (${result.staffingRequirementsCreated} aturan baru).`); this.load(); }, error: (error: unknown) => this.fail(error, 'Roster berulang tidak dapat dibuat.') }); }
   protected saveOvertimeBudget(): void { this.saving.set(true); this.api.setOvertimeBudget({ ...this.overtimeDraft(), branchId: this.branchId() }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({ next: () => { this.saving.set(false); this.successMessage.set('Anggaran lembur tersimpan.'); this.load(); }, error: (error: unknown) => this.fail(error, 'Anggaran lembur tidak dapat disimpan.') }); }
   protected decideSwap(request: ShiftSwapRequest, decision: 'approved' | 'rejected'): void { this.saving.set(true); this.api.decideSwap(request.id, decision).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({ next: () => { this.saving.set(false); this.successMessage.set(`Permintaan ${decision === 'approved' ? 'disetujui' : 'ditolak'}.`); this.api.getSwapRequests().subscribe((rows) => this.swaps.set(rows)); this.load(); }, error: (error: unknown) => this.fail(error, 'Keputusan permintaan gagal disimpan.') }); }
   protected fail(error: unknown, fallback: string): void { this.saving.set(false); this.errorMessage.set(apiErrorMessage(error, fallback)); }

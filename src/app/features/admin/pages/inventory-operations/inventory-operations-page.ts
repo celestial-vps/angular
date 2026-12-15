@@ -512,6 +512,12 @@ export class InventoryOperationsPage implements OnInit {
 
   protected updatePurchase(key: keyof ReturnType<typeof this.purchaseDraft>, value: string): void {
     this.purchaseDraft.update((draft) => ({ ...draft, [key]: value }));
+    if ((key === 'vendorId' || key === 'itemId' || key === 'itemType') && this.purchaseDraft().vendorId && this.purchaseDraft().itemType === 'product' && this.purchaseDraft().itemId) {
+      this.vendorsApi.getProductPrice(this.purchaseDraft().vendorId, this.purchaseDraft().itemId).subscribe({
+        next: (price: { unitCost: string | number } | null) => { if (price) this.purchaseDraft.update((draft) => ({ ...draft, unitCost: String(price.unitCost) })); },
+        error: () => undefined,
+      });
+    }
   }
 
   protected updateReturn(key: keyof ReturnType<typeof this.returnDraft>, value: string): void {

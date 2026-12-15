@@ -335,6 +335,12 @@
                         <span class="product-sku"
                           >{{ product.sku }} <span>·</span> {{ product.stock }} {{ product.unit }}</span
                         >
+                        <span class="product-unit-options" [attr.aria-label]="'Satuan jual ' + product.name">
+                          <span class="product-unit-option product-unit-base">{{ product.unit }}</span>
+                          @for (conversion of product.unitConversions ?? []; track conversion.id) {
+                            <span class="product-unit-option">{{ conversion.unitName }} · {{ conversion.baseQuantity }} {{ product.unit }}</span>
+                          }
+                        </span>
                         <span class="product-price"
                           >{{ formatMoney(unitPrice(product)) }}<span class="add-product">+</span></span
                         >
@@ -580,7 +586,7 @@
                   <span class="cart-line-avatar">{{ initials(line.product.name) }}</span>
                   <div class="cart-line-info">
                     <strong>{{ line.product.name }}</strong>
-                    <small>{{ formatMoney(unitPrice(line.product)) }}</small>
+                    <small>{{ formatMoney(unitPrice(line.product) * line.unitFactor) }} per {{ cartUnitName(line) }}</small>
                     <small class="price-explanation">{{ priceExplanation(line.product.id) }} · Promo: {{ promotionExplanation(line.product.id) }}</small>
                     @if (splitBillEnabled()) {
                       <label class="split-bill-assignment">
@@ -592,6 +598,12 @@
                       </label>
                     }
                     <div class="quantity-control">
+                      <select [ngModel]="line.unitFactor" (ngModelChange)="setCartUnit(line.product.id, +$event)" [attr.aria-label]="'Satuan ' + line.product.name">
+                        <option [ngValue]="1">{{ line.product.unit }}</option>
+                        @for (conversion of line.product.unitConversions ?? []; track conversion.id) {
+                          <option [ngValue]="conversion.baseQuantity">{{ conversion.unitName }} ({{ conversion.baseQuantity }} {{ line.product.unit }})</option>
+                        }
+                      </select>
                       <button
                         type="button"
                         (click)="changeQuantity(line.product.id, -1)"
@@ -599,7 +611,8 @@
                       >
                         −
                       </button>
-                      <input type="number" min="1" [max]="line.product.stock" [ngModel]="line.quantity" (ngModelChange)="setQuantity(line.product.id, $event)" [attr.aria-label]="'Koreksi jumlah ' + line.product.name" />
+                      <input type="number" min="1" step="1" inputmode="numeric" [max]="maxCartQuantity(line.product.stock, line.unitFactor)" [ngModel]="displayCartQuantity(line)" (ngModelChange)="setQuantity(line.product.id, $event)" [attr.aria-label]="'Koreksi jumlah ' + line.product.name + ' dalam ' + cartUnitName(line)" />
+                      <span class="quantity-unit">{{ cartUnitName(line) }}</span>
                       <button
                         type="button"
                         (click)="addToCart(line.product)"
@@ -760,7 +773,7 @@
               <details class="checkout-preview">
                 <summary>Pratinjau rincian sebelum pembayaran</summary>
                 @for (line of cart(); track line.product.id) {
-                  <div><span>{{ line.quantity }} × {{ line.product.name }}</span><strong>{{ formatMoney(unitPrice(line.product) * line.quantity) }}</strong></div>
+                  <div><span>{{ displayCartQuantity(line) }} × {{ cartUnitName(line) }} {{ line.product.name }}</span><strong>{{ formatMoney(unitPrice(line.product) * line.quantity) }}</strong></div>
                   <small>{{ priceExplanation(line.product.id) }} · {{ promotionExplanation(line.product.id) }}</small>
                 }
                 <div><span>Diskon keseluruhan</span><strong>− {{ formatMoney(discount()) }}</strong></div>

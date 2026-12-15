@@ -1,6 +1,6 @@
 import { HttpClient } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
-import { Observable } from 'rxjs';
+import { Observable, map } from 'rxjs';
 import { PageResponse } from '../../shared/models/pos.models';
 import { Vendor } from '../../features/admin/domain/models/vendor.models';
 import { VendorRepository } from '../../features/admin/domain/vendor-repository';
@@ -13,6 +13,15 @@ type VendorRequest = Omit<Vendor, 'id'>;
 export class VendorApiService implements VendorRepository {
   private readonly http = inject(HttpClient);
   private readonly baseUrl = '/api/v1';
+
+  getProductPrice(vendorId: string, productId: string): Observable<{ unitCost: string | number } | null> {
+    return this.http.get<{ data: Array<{ productId: string; unitCost: string | number }> }>(`${this.baseUrl}/vendors/${encodeURIComponent(vendorId)}/product-prices`)
+      .pipe(map((response) => response.data.find((row) => row.productId === productId) ?? null));
+  }
+
+  saveProductPrice(vendorId: string, productId: string, unitCost: string): Observable<unknown> {
+    return this.http.put(`${this.baseUrl}/vendors/${encodeURIComponent(vendorId)}/product-prices`, { productId, unitCost });
+  }
 
   getVendors(query: ResourceListQuery = {}): Observable<PageResponse<Vendor>> {
     return this.http.post<PageResponse<Vendor>>(

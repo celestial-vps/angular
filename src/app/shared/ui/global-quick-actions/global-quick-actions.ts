@@ -1,30 +1,24 @@
-import { ChangeDetectionStrategy, Component, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, inject, OnInit, signal } from '@angular/core';
+import { Router } from '@angular/router';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { catchError, interval, of, startWith, switchMap } from 'rxjs';
+import { AuthService } from '../../../core/auth/auth.service';
+import { NotificationCenterApiService } from '../../../core/data-access/notification-center-api.service';
+import { SupportTicketSocketService } from '../../../core/data-access/support-ticket-socket.service';
+import { UserNotification } from '../../models/notification.models';
 
-type ActivePanel = 'notifications' | 'whatsapp' | null;
+type ActivePanel = 'whatsapp' | null;
 
 @Component({
   changeDetection: ChangeDetectionStrategy.OnPush,
   selector: 'app-global-quick-actions',
   template: `
     <div class="quick-actions" (keydown.escape)="closePanel()">
-      @if (activePanel() === 'notifications') {
-        <section class="quick-panel" id="notification-panel" aria-labelledby="notification-heading">
-          <div class="panel-heading">
-            <h2 id="notification-heading">Notifikasi</h2>
-            <button type="button" class="panel-close" aria-label="Tutup notifikasi" (click)="closePanel()">×</button>
-          </div>
-          <div class="empty-state">
-            <span class="empty-icon" aria-hidden="true">
-              <svg viewBox="0 0 24 24">
-                <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4" />
-              </svg>
-            </span>
-            <strong>Belum ada notifikasi</strong>
-            <p>Peringatan stok, kedaluwarsa, persetujuan, dan shift kasir akan muncul di sini.</p>
-          </div>
-        </section>
+      @if (latestNotification(); as notification) {
+        <button type="button" class="notification-toast" (click)="openNotifications()">
+          <strong>{{ notification.title }}</strong><span>{{ notification.body }}</span>
+        </button>
       }
-
       @if (activePanel() === 'whatsapp') {
         <section class="quick-panel" id="whatsapp-panel" aria-labelledby="whatsapp-heading">
           <div class="panel-heading">
@@ -39,14 +33,16 @@ type ActivePanel = 'notifications' | 'whatsapp' | null;
         <button
           type="button"
           class="action-button notification-button"
-          aria-label="Buka notifikasi"
-          [attr.aria-controls]="activePanel() === 'notifications' ? 'notification-panel' : null"
-          [attr.aria-expanded]="activePanel() === 'notifications'"
-          (click)="togglePanel('notifications')"
+          [attr.aria-label]="unreadCount() ? 'Buka notifikasi, ' + unreadCount() + ' belum dibaca' : 'Buka notifikasi'"
+          title="Buka pusat notifikasi"
+          (click)="openNotifications()"
         >
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4" />
           </svg>
+          @if (unreadCount() > 0) {
+            <span class="notification-badge" aria-live="polite">{{ unreadCount() > 99 ? '99+' : unreadCount() }}</span>
+          }
         </button>
         <button
           type="button"
@@ -77,6 +73,13 @@ type ActivePanel = 'notifications' | 'whatsapp' | null;
       gap: 0.75rem;
     }
 
+    .notification-toast {
+      display: grid; gap: .25rem; width: min(22rem, calc(100vw - 2rem)); padding: .85rem 1rem;
+      border: 1px solid #c7d2fe; border-radius: .85rem; background: #fff; color: #242637;
+      box-shadow: 0 8px 28px #17203329; text-align: left; cursor: pointer;
+    }
+    .notification-toast span { color: #64748b; font-size: .82rem; }
+
     .action-buttons {
       display: grid;
       justify-items: end;
@@ -101,8 +104,25 @@ type ActivePanel = 'notifications' | 'whatsapp' | null;
     }
 
     .notification-button {
+      position: relative;
       color: #242637;
       background: #fff;
+    }
+
+    .notification-badge {
+      position: absolute;
+      top: -0.2rem;
+      right: -0.2rem;
+      display: grid;
+      min-width: 1.15rem;
+      height: 1.15rem;
+      place-items: center;
+      padding: 0 0.2rem;
+      border: 2px solid #fff;
+      border-radius: 999px;
+      background: #dc2626;
+      color: #fff;
+      font: 700 0.65rem/1 'Segoe UI', Arial, sans-serif;
     }
 
     .notification-button svg {
@@ -203,8 +223,37 @@ type ActivePanel = 'notifications' | 'whatsapp' | null;
     }
   `,
 })
-export class GlobalQuickActions {
+export class GlobalQuickActions implements OnInit {
   protected readonly activePanel = signal<ActivePanel>(null);
+  protected readonly unreadCount = signal(0);
+  protected readonly latestNotification = signal<UserNotification | null>(null);
+  private readonly auth = inject(AuthService);
+  private readonly api = inject(NotificationCenterApiService);
+  private readonly router = inject(Router);
+  private readonly destroyRef = inject(DestroyRef);
+  private readonly socket = inject(SupportTicketSocketService);
+
+  ngOnInit(): void {
+    this.socket.notifications$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((notification) => {
+      this.unreadCount.update((count) => count + 1);
+      this.latestNotification.set(notification);
+      window.setTimeout(() => {
+        if (this.latestNotification()?.id === notification.id) this.latestNotification.set(null);
+      }, 7000);
+    });
+    interval(30000).pipe(
+      startWith(0),
+      switchMap(() => this.auth.user()
+        ? this.api.list(1, 1).pipe(catchError(() => of(null)))
+        : of(null)),
+      takeUntilDestroyed(this.destroyRef),
+    ).subscribe((page) => this.unreadCount.set(page?.unreadCount ?? 0));
+  }
+
+  protected openNotifications(): void {
+    this.closePanel();
+    void this.router.navigate(['/notifications']);
+  }
 
   protected togglePanel(panel: Exclude<ActivePanel, null>): void {
     this.activePanel.update((current) => current === panel ? null : panel);

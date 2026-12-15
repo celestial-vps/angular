@@ -1,0 +1,85 @@
+<app-admin-shell
+  title="Satuan & Konversi"
+  description="Atur satuan yang konsisten dan lihat hubungan nilainya dengan jelas."
+  eyebrow="DATA MASTER"
+  [errorMessage]="errorMessage()"
+  [successMessage]="successMessage()"
+  (logout)="logout()"
+  (dismissError)="dismissError()"
+  (dismissSuccess)="dismissSuccess()"
+>
+  <section class="unit-overview" aria-label="Ringkasan data satuan">
+    <article class="unit-overview-card"><span class="unit-overview-icon">◉</span><div><strong>{{ activeUnitCount() }}</strong><span>Satuan aktif</span></div></article>
+    <article class="unit-overview-card"><span class="unit-overview-icon">⇄</span><div><strong>{{ dimensions().length }}</strong><span>Jenis satuan</span></div></article>
+    <article class="unit-overview-card"><span class="unit-overview-icon">↔</span><div><strong>{{ conversions().length }}</strong><span>Konversi tersimpan</span></div></article>
+  </section>
+
+  <section class="admin-section unit-management-section" aria-labelledby="unit-master-title">
+    <div class="unit-section-heading">
+      <div><span class="unit-section-kicker">01 · MASTER</span><h2 id="unit-master-title">Daftar satuan</h2><p>Kelompokkan satuan berdasarkan jenis, seperti massa, volume, panjang, atau jumlah.</p></div>
+      <span class="unit-section-mark" aria-hidden="true">U</span>
+    </div>
+
+    <form class="unit-create-card" (ngSubmit)="saveUnit()">
+      <div class="unit-create-copy"><strong>Tambah satuan</strong><span>Gunakan kode singkat yang mudah dikenali, contohnya kg atau pcs.</span></div>
+      <label>Kode satuan<input name="unitCode" required maxlength="30" placeholder="kg" [ngModel]="unitDraft().code" (ngModelChange)="updateUnit('code', $event)" /></label>
+      <label>Nama satuan<input name="unitName" required maxlength="80" placeholder="Kilogram" [ngModel]="unitDraft().name" (ngModelChange)="updateUnit('name', $event)" /></label>
+      <label>Jenis satuan<input name="unitDimension" required maxlength="40" placeholder="massa" [ngModel]="unitDraft().dimension" (ngModelChange)="updateUnit('dimension', $event)" /></label>
+      <button class="admin-primary-button" type="submit" [disabled]="saving()"><span aria-hidden="true">＋</span> Tambah satuan</button>
+    </form>
+
+    @if (units().length) {
+      <div class="unit-group-list">
+        @for (dimension of dimensions(); track dimension) {
+          <section class="unit-group-card" [attr.aria-label]="'Satuan jenis ' + dimension">
+            <div class="unit-group-title"><span class="unit-group-dot"></span><h3>{{ dimension }}</h3><span>{{ unitsForDimension(dimension).length }} satuan</span></div>
+            <div class="unit-chip-list">
+              @for (unit of unitsForDimension(dimension); track unit.id) {
+                <article class="unit-chip" [class.unit-chip-inactive]="!unit.active">
+                  <span class="unit-chip-code">{{ unit.code }}</span><span class="unit-chip-name">{{ unit.name }}</span>
+                  @if (unit.active) { <button type="button" class="unit-chip-action" [attr.aria-label]="'Nonaktifkan satuan ' + unit.name" (click)="deactivate(unit)">Nonaktifkan</button> }
+                  @else { <span class="unit-inactive-label">Nonaktif</span> }
+                </article>
+              }
+            </div>
+          </section>
+        }
+      </div>
+    } @else {
+      <div class="unit-empty-state"><span aria-hidden="true">◉</span><strong>Belum ada satuan</strong><p>Tambahkan satuan pertama melalui formulir di atas.</p></div>
+    }
+  </section>
+
+  <section class="admin-section unit-management-section" aria-labelledby="unit-conversion-title">
+    <div class="unit-section-heading">
+      <div><span class="unit-section-kicker">02 · HUBUNGAN NILAI</span><h2 id="unit-conversion-title">Konversi satuan</h2><p>Tentukan berapa banyak satuan tujuan yang setara dengan satu satuan asal.</p></div>
+      <span class="unit-section-mark unit-conversion-mark" aria-hidden="true">⇄</span>
+    </div>
+
+    <form class="unit-conversion-form" (ngSubmit)="saveConversion()">
+      <label>Satuan asal<select name="fromUnit" required [ngModel]="conversionDraft().fromUnitId" (ngModelChange)="updateConversion('fromUnitId', $event)"><option value="">Pilih satuan asal</option>@for (unit of activeUnits(); track unit.id) { <option [value]="unit.id">{{ unit.name }} ({{ unit.code }}) · {{ unit.dimension }}</option> }</select></label>
+      <span class="unit-conversion-arrow" aria-hidden="true">→</span>
+      <label>Satuan tujuan<select name="toUnit" required [disabled]="!conversionDraft().fromUnitId" [ngModel]="conversionDraft().toUnitId" (ngModelChange)="updateConversion('toUnitId', $event)"><option value="">Pilih satuan tujuan</option>@for (unit of compatibleUnits(); track unit.id) { <option [value]="unit.id">{{ unit.name }} ({{ unit.code }})</option> }</select></label>
+      <label class="unit-factor-field">Nilai tujuan<div class="unit-factor-input"><span>1</span><input name="conversionFactor" type="number" min="0.00000001" step="any" required [ngModel]="conversionDraft().factor" (ngModelChange)="updateConversion('factor', +$event)" /><span class="unit-factor-unit">{{ unitCode(conversionDraft().toUnitId) }}</span></div></label>
+      <button class="admin-primary-button" type="submit" [disabled]="saving() || !conversionDraft().fromUnitId || !conversionDraft().toUnitId">Simpan konversi</button>
+      @if (conversionDraft().fromUnitId && conversionDraft().toUnitId) {
+        <p class="unit-conversion-preview">Pratinjau: <strong>1 {{ unitCode(conversionDraft().fromUnitId) }} = {{ conversionDraft().factor | number: '1.0-8' }} {{ unitCode(conversionDraft().toUnitId) }}</strong></p>
+      }
+    </form>
+
+    <div class="unit-conversion-list-heading"><h3>Konversi tersimpan</h3><span>{{ conversions().length }} aturan</span></div>
+    @if (conversions().length) {
+      <div class="unit-conversion-list">
+        @for (row of conversions(); track row.id) {
+          <article class="unit-conversion-card">
+            <span class="unit-conversion-card-icon" aria-hidden="true">⇄</span>
+            <div class="unit-conversion-equation"><strong>1 {{ row.fromUnit.code }} <span>→</span> {{ row.factor | number: '1.0-8' }} {{ row.toUnit.code }}</strong><small>{{ row.fromUnit.name }} ke {{ row.toUnit.name }} · {{ row.fromUnit.dimension }}</small></div>
+            <button type="button" class="unit-remove-button" [attr.aria-label]="'Hapus konversi ' + row.fromUnit.code + ' ke ' + row.toUnit.code" (click)="removeConversion(row)">Hapus</button>
+          </article>
+        }
+      </div>
+    } @else {
+      <div class="unit-empty-state unit-empty-compact"><span aria-hidden="true">↔</span><strong>Belum ada konversi</strong><p>Pilih dua satuan dari jenis yang sama untuk menambahkan aturan.</p></div>
+    }
+  </section>
+</app-admin-shell>

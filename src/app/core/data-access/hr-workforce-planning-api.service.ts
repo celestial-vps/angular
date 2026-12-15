@@ -11,6 +11,7 @@ export interface ShiftSwapRequest { id: string; status: string; reason: string; 
 export interface ShiftSwapOption { requesterAssignmentId: string; targetAssignmentId: string; workDate: string; branchId: string; branchCode: string; requesterShift: string; targetName: string; targetEmployeeCode: string; targetShift: string; }
 export interface MyShift { id: string; workDate: string; branchId: string; branchCode: string; branchName: string; shiftId: string; shiftName: string; startTime: string; endTime: string; }
 export interface OvertimeBudgetRow { branchId: string; branchCode: string; branchName: string; hoursUsed: number; amountUsed: number; hoursBudget: number; amountBudget: number; status: 'not_configured' | 'within_budget' | 'warning' | 'over_budget'; }
+export interface RecurringRosterResult { branchId: string; startDate: string; endDate: string; weeks: number; scheduledCount: number; preservedExistingCount: number; activeEmployeeCount: number; minimumStaffPerShift: number; staffingRequirementsCreated: number; }
 
 @Injectable({ providedIn: 'root' })
 export class HrWorkforcePlanningApiService {
@@ -27,6 +28,7 @@ export class HrWorkforcePlanningApiService {
   getRequirements(branchId: string): Observable<ShiftRequirement[]> { return this.get('/requirements', this.query({ branchId })); }
   setRequirement(input: { branchId: string; shiftId: string; dayOfWeek: number; requiredCount: number }): Observable<ShiftRequirement> { return this.put('/requirements', input); }
   assign(input: { employeeId: string; shiftId: string; branchId: string; workDate: string; notes: string }): Observable<WorkforceScheduleRow> { return this.post('/schedule', input); }
+  generateRecurringRoster(input: { branchId: string; startDate: string; weeks: number; minimumStaffPerShift: number }): Observable<RecurringRosterResult> { return this.post('/schedule/recurring', input); }
   getSwapRequests(): Observable<ShiftSwapRequest[]> { return this.get('/swaps'); }
   decideSwap(id: string, decision: 'approved' | 'rejected', decisionNote = ''): Observable<unknown> { return this.post(`/swaps/${id}/decision`, { decision, decisionNote }); }
   setOvertimeBudget(input: { branchId: string; month: string; hoursBudget: number; amountBudget: number }): Observable<unknown> { return this.put('/overtime-budget', input); }

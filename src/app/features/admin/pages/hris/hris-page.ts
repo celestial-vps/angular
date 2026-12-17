@@ -1013,8 +1013,9 @@ export class HrisPage implements OnInit {
   protected markAttendance(action: 'check-in' | 'check-out'): void {
     this.attendanceBusy.set(true);
     this.errorMessage.set('');
-    const request = action === 'check-in' ? this.api.checkIn() : this.api.checkOut();
-    request.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+    const submit = (location?: { latitude: number; longitude: number }) => {
+      const request = action === 'check-in' ? this.api.checkIn(location) : this.api.checkOut(location);
+      request.pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: () => {
         this.attendanceBusy.set(false);
         this.successMessage.set(action === 'check-in' ? 'Absensi masuk tercatat.' : 'Absensi pulang tercatat.');
@@ -1024,7 +1025,14 @@ export class HrisPage implements OnInit {
         this.attendanceBusy.set(false);
         this.fail(error, 'Absensi gagal dicatat.');
       },
-    });
+      });
+    };
+    if (!navigator.geolocation) { submit(); return; }
+    navigator.geolocation.getCurrentPosition(
+      (position) => submit({ latitude: position.coords.latitude, longitude: position.coords.longitude }),
+      () => submit(),
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 },
+    );
   }
 
   protected savePayrollRules(): void {

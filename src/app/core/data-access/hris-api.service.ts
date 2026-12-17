@@ -352,12 +352,12 @@ export class HrisApiService {
     }).pipe(map(unwrap));
   }
 
-  checkIn(): Observable<HrisAttendance> {
-    return this.http.post<ApiEnvelope<HrisAttendance>>(`${this.baseUrl}/me/attendance/check-in`, {}).pipe(map(unwrap));
+  checkIn(location?: { latitude: number; longitude: number }): Observable<HrisAttendance> {
+    return this.http.post<ApiEnvelope<HrisAttendance>>(`${this.baseUrl}/me/attendance/check-in`, location ?? {}).pipe(map(unwrap));
   }
 
-  checkOut(): Observable<HrisAttendance> {
-    return this.http.post<ApiEnvelope<HrisAttendance>>(`${this.baseUrl}/me/attendance/check-out`, {}).pipe(map(unwrap));
+  checkOut(location?: { latitude: number; longitude: number }): Observable<HrisAttendance> {
+    return this.http.post<ApiEnvelope<HrisAttendance>>(`${this.baseUrl}/me/attendance/check-out`, location ?? {}).pipe(map(unwrap));
   }
 
   adjustAttendance(input: {

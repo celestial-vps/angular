@@ -32,6 +32,8 @@ import {
 } from '../../shared/models/identity.models';
 import { PosRepository } from '../../features/pos/domain/pos-repository';
 
+interface ApiEnvelope<T> { message?: string; data: T; }
+
 type ApiProduct = Omit<Product, 'salePrice' | 'costPrice'> & {
   salePrice: number | string;
   costPrice?: number | string | null;
@@ -309,15 +311,18 @@ export class PosApiService implements PosRepository {
   }
 
   getUserRoles(): Observable<UserRole[]> {
-    return this.http.get<UserRole[]>(`${this.baseUrl}/user-roles`);
+    return this.http.get<UserRole[] | ApiEnvelope<UserRole[]>>(`${this.baseUrl}/user-roles`)
+      .pipe(map((response) => Array.isArray(response) ? response : response.data));
   }
 
   createUserRole(request: UserRoleCreateRequest): Observable<UserRole> {
-    return this.http.post<UserRole>(`${this.baseUrl}/user-roles`, request);
+    return this.http.post<UserRole | ApiEnvelope<UserRole>>(`${this.baseUrl}/user-roles`, request)
+      .pipe(map((response) => 'data' in response ? response.data : response));
   }
 
   updateUserRole(id: string, request: UserRoleUpdateRequest): Observable<UserRole> {
-    return this.http.patch<UserRole>(`${this.baseUrl}/user-roles/${id}`, request);
+    return this.http.patch<UserRole | ApiEnvelope<UserRole>>(`${this.baseUrl}/user-roles/${id}`, request)
+      .pipe(map((response) => 'data' in response ? response.data : response));
   }
 
   checkout(request: CheckoutRequest, idempotencyKey = crypto.randomUUID()): Observable<Sale> {

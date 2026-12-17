@@ -13,6 +13,13 @@ export const routes: Routes = [
       import('./features/auth/pages/login/login-page').then((module) => module.LoginPage),
   },
   {
+    path: 'careers',
+    loadComponent: () =>
+      import('./features/public-careers/career-portal-page').then(
+        (module) => module.CareerPortalPage,
+      ),
+  },
+  {
     path: 'supplier/orders',
     canActivate: [authGuard, supplierGuard],
     loadComponent: () =>
@@ -160,6 +167,20 @@ export const routes: Routes = [
           ),
       },
       {
+        path: 'audit-logs',
+        loadComponent: () =>
+          import('./features/admin/pages/audit-logs/audit-logs-page').then(
+            (module) => module.AuditLogsPage,
+          ),
+      },
+      {
+        path: 'notification-routing',
+        loadComponent: () =>
+          import('./features/admin/pages/notification-routing-page').then(
+            (module) => module.NotificationRoutingPage,
+          ),
+      },
+      {
         path: 'integrations',
         loadComponent: () =>
           import('./features/admin/pages/integrations-page').then(
@@ -194,6 +215,66 @@ export const routes: Routes = [
           import('./features/admin/pages/supplier-finance/supplier-finance-page').then(
             (module) => module.SupplierFinancePage,
           ),
+      },
+      {
+        path: 'accounting/tax-submissions',
+        loadComponent: () =>
+          import('./features/admin/pages/accounting/manual-tax-submissions-page').then(
+            (module) => module.ManualTaxSubmissionsPage,
+          ),
+      },
+      {
+        path: 'accounting/consolidation',
+        loadComponent: () =>
+          import('./features/admin/pages/accounting/consolidation-page').then(
+            (module) => module.AccountingConsolidationPage,
+          ),
+      },
+      {
+        path: 'accounting/supplier-invoices',
+        loadComponent: () =>
+          import('./features/admin/pages/accounting/supplier-invoice-captures-page').then(
+            (module) => module.SupplierInvoiceCapturesPage,
+          ),
+      },
+      {
+        path: 'accounting/intercompany-eliminations',
+        loadComponent: () =>
+          import('./features/admin/pages/accounting/intercompany-eliminations-page').then(
+            (module) => module.IntercompanyEliminationsPage,
+          ),
+      },
+      {
+        path: 'market-prices',
+        loadComponent: () => import('./features/admin/pages/competitor-prices/competitor-prices-page').then((module) => module.CompetitorPricesPage),
+      },
+      {
+        path: 'sustainability/emissions',
+        loadComponent: () => import('./features/admin/pages/sustainability/sustainability-emissions-page').then((module) => module.SustainabilityEmissionsPage),
+      },
+      {
+        path: 'operations/:moduleKey',
+        loadComponent: () => import('./features/admin/pages/operational-register-page').then((module) => module.OperationalRegisterPage),
+      },
+      {
+        path: 'sustainability/waste',
+        loadComponent: () => import('./features/admin/pages/sustainability/waste-dashboard-page').then((module) => module.WasteDashboardPage),
+      },
+      {
+        path: 'supplier-delivery-appointments',
+        loadComponent: () => import('./features/admin/pages/supplier-delivery-appointments/supplier-delivery-appointments-page').then((module) => module.SupplierDeliveryAppointmentsPage),
+      },
+      {
+        path: 'sales-quotations',
+        loadComponent: () => import('./features/admin/pages/sales-quotations/sales-quotations-page').then((module) => module.SalesQuotationsPage),
+      },
+      {
+        path: 'equipment-maintenance-backlog',
+        loadComponent: () => import('./features/admin/pages/equipment-maintenance-backlog/equipment-maintenance-backlog-page').then((module) => module.EquipmentMaintenanceBacklogPage),
+      },
+      {
+        path: 'equipment-calibrations',
+        loadComponent: () => import('./features/admin/pages/equipment-calibrations/equipment-calibrations-page').then((module) => module.EquipmentCalibrationsPage),
       },
       {
         path: 'accounting/:section',
@@ -261,6 +342,13 @@ export const routes: Routes = [
         loadComponent: () =>
           import('./features/admin/pages/management/management-page').then(
             (module) => module.ManagementPage,
+          ),
+      },
+      {
+        path: 'navigation-menus',
+        loadComponent: () =>
+          import('./features/admin/pages/navigation-menus/navigation-menus-page').then(
+            (module) => module.NavigationMenusPage,
           ),
       },
       {
@@ -338,6 +426,13 @@ export const routes: Routes = [
         loadComponent: () =>
           import('./features/admin/pages/purchases/purchases-page').then(
             (module) => module.PurchasesPage,
+          ),
+      },
+      {
+        path: 'purchase-requisitions',
+        loadComponent: () =>
+          import('./features/admin/pages/purchase-requisitions/purchase-requisitions-page').then(
+            (module) => module.PurchaseRequisitionsPage,
           ),
       },
       {

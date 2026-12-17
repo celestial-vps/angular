@@ -15,6 +15,9 @@ const emptyBranch = (): BranchRequest => ({
   address: '',
   phone: '',
   timezone: 'Asia/Jakarta',
+  geofenceLatitude: null,
+  geofenceLongitude: null,
+  geofenceRadiusMeters: null,
 });
 
 @Component({
@@ -66,6 +69,9 @@ export class BranchesPage implements OnInit {
       address: branch.address ?? '',
       phone: branch.phone ?? '',
       timezone: branch.timezone,
+      geofenceLatitude: branch.geofenceLatitude === null ? null : Number(branch.geofenceLatitude),
+      geofenceLongitude: branch.geofenceLongitude === null ? null : Number(branch.geofenceLongitude),
+      geofenceRadiusMeters: branch.geofenceRadiusMeters,
     });
     this.errorMessage.set('');
     this.successMessage.set('');
@@ -85,6 +91,9 @@ export class BranchesPage implements OnInit {
       address: form.address?.trim() || null,
       phone: form.phone?.trim() || null,
       timezone: form.timezone?.trim() || 'Asia/Jakarta',
+      geofenceLatitude: form.geofenceLatitude === null || form.geofenceLatitude === undefined ? null : Number(form.geofenceLatitude),
+      geofenceLongitude: form.geofenceLongitude === null || form.geofenceLongitude === undefined ? null : Number(form.geofenceLongitude),
+      geofenceRadiusMeters: form.geofenceRadiusMeters === null || form.geofenceRadiusMeters === undefined ? null : Number(form.geofenceRadiusMeters),
     };
     if (!request.code || !request.name) {
       this.errorMessage.set('Kode dan nama cabang wajib diisi.');

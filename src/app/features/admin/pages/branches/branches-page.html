@@ -34,6 +34,15 @@
         <app-form-field label="Zona waktu" forId="branchTimezone">
           <input id="branchTimezone" name="branchTimezone" required maxlength="80" placeholder="Asia/Jakarta" [ngModel]="form().timezone" (ngModelChange)="updateField('timezone', $event)" />
         </app-form-field>
+        <app-form-field label="Latitude geofence" forId="branchGeofenceLatitude">
+          <input id="branchGeofenceLatitude" name="branchGeofenceLatitude" type="number" min="-90" max="90" step="0.0000001" [ngModel]="form().geofenceLatitude" (ngModelChange)="updateField('geofenceLatitude', $event === null || $event === '' ? null : +$event)" />
+        </app-form-field>
+        <app-form-field label="Longitude geofence" forId="branchGeofenceLongitude">
+          <input id="branchGeofenceLongitude" name="branchGeofenceLongitude" type="number" min="-180" max="180" step="0.0000001" [ngModel]="form().geofenceLongitude" (ngModelChange)="updateField('geofenceLongitude', $event === null || $event === '' ? null : +$event)" />
+        </app-form-field>
+        <app-form-field label="Radius absensi (meter)" forId="branchGeofenceRadius">
+          <input id="branchGeofenceRadius" name="branchGeofenceRadius" type="number" min="25" max="5000" step="1" [ngModel]="form().geofenceRadiusMeters" (ngModelChange)="updateField('geofenceRadiusMeters', $event === null || $event === '' ? null : +$event)" />
+        </app-form-field>
       </div>
       <app-button buttonClass="admin-primary-button" type="submit" [disabled]="saving()" [loading]="saving()">
         {{ saving() ? 'Menyimpan...' : editingId() ? 'Simpan perubahan' : 'Tambah cabang' }}
@@ -50,13 +59,14 @@
       } @else if (branches().length) {
         <div class="admin-table-scroll">
           <table class="admin-table">
-            <thead><tr><th>KODE / CABANG</th><th>GUDANG</th><th>ZONA WAKTU</th><th>STATUS</th><th>AKSI</th></tr></thead>
+            <thead><tr><th>KODE / CABANG</th><th>GUDANG</th><th>ZONA WAKTU</th><th>GEOFENCE</th><th>STATUS</th><th>AKSI</th></tr></thead>
             <tbody>
               @for (branch of branches(); track branch.id) {
                 <tr>
                   <td><strong>{{ branch.code }} · {{ branch.name }}</strong><small>{{ branch.address || 'Alamat belum diisi' }}</small></td>
                   <td>{{ branch.warehouses.length }}</td>
                   <td>{{ branch.timezone }}</td>
+                  <td>{{ branch.geofenceLatitude !== null && branch.geofenceLatitude !== undefined ? branch.geofenceRadiusMeters + ' m' : 'Tidak aktif' }}</td>
                   <td>{{ branch.active ? 'Aktif' : 'Nonaktif' }}</td>
                   <td><div class="product-actions">
                     <button class="table-edit-button" type="button" (click)="edit(branch)">Ubah</button>

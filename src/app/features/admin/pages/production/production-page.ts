@@ -14,7 +14,7 @@ interface ProductionRecipe { id: string; name: string; productId: string; output
 interface ProductionMaterialTrace { id: string; quantity: number; unitCost: number; rawMaterial?: { name: string; unit: string }; sourceLots: Array<{ lotNumber: string; quantity: number; unitCost: number }>; }
 interface ProductionRun { id: string; reference: string; recipeName?: string | null; recipeVersion?: number | null; product?: ProductionOption; quantity: number; targetQuantity?: number; yieldVariancePercent?: number; toleranceExceeded?: boolean; operator?: ProductionOption; startedAt?: string | null; completedAt?: string | null; notes?: string | null; createdAt: string; materials: ProductionMaterialTrace[]; equipment: Array<{ equipmentRecord?: { name: string; assetTag: string | null } }>; byproducts?: Array<{ productId: string; quantity: number; lotId?: string }>; waste?: Array<{ rawMaterialId: string; quantity: number; reason: string }>; actualMaterialUses?: { expected: Array<{ rawMaterialId: string; quantity: number }>; actual: Array<{ rawMaterialId: string; quantity: number }> }; qcStatus: 'pending' | 'passed' | 'rejected'; qcNote?: string | null; outputLot?: { lotNumber: string }; }
 interface StageInspection { id: string; stageIndex: number; stageName: string; status: 'passed' | 'rejected'; measurements: Record<string, unknown>; note?: string | null; inspectedAt?: string; }
-interface ProductionWorkOrder { id: string; reference: string; recipeId: string; recipeVersion: number; targetQuantity: number; scheduledAt: string; status: 'scheduled' | 'in_progress' | 'completed' | 'cancelled'; startedAt?: string | null; completedAt?: string | null; recipe?: ProductionRecipe; location?: ProductionOption; operator?: ProductionOption; productionRun?: ProductionRun; stageInspections?: StageInspection[]; }
+interface ProductionWorkOrder { id: string; reference: string; recipeId: string; recipeVersion: number; targetQuantity: number; scheduledAt: string; estimatedDurationMinutes: number; equipmentIds: string[]; status: 'scheduled' | 'in_progress' | 'completed' | 'cancelled'; startedAt?: string | null; completedAt?: string | null; recipe?: ProductionRecipe; location?: ProductionOption; operator?: ProductionOption; productionRun?: ProductionRun; stageInspections?: StageInspection[]; }
 interface ProductivitySummary { periodDays: number; totalBatches: number; targetOutput: number; actualOutput: number; averageYieldVariancePercent: number; totalMaterialCost: number; materialCostPerOutputUnit: number; wasteQuantity: number; }
 interface MaterialRequirement { rawMaterialId: string; locationId: string; requiredQuantity: number; availableQuantity: number; shortageQuantity: number; workOrderCount: number; material?: ProductionOption; }
 interface MaterialRequirementSummary { pendingWorkOrders: number; requirements: MaterialRequirement[]; }
@@ -51,6 +51,8 @@ export class ProductionPage implements OnInit {
   protected readonly workOrderOperatorId = signal('');
   protected readonly workOrderTarget = signal<number | null>(null);
   protected readonly workOrderScheduledAt = signal(this.defaultScheduleTime());
+  protected readonly workOrderDuration = signal(60);
+  protected readonly workOrderEquipmentIds = signal<string[]>([]);
   protected readonly workOrderBusy = signal(false);
   protected readonly completingWorkOrder = signal<ProductionWorkOrder | null>(null);
   protected readonly completionQuantity = signal<number | null>(null);
@@ -184,10 +186,15 @@ export class ProductionPage implements OnInit {
     this.http.post<ProductionWorkOrder>('/api/v1/production/work-orders', {
       recipeId: this.workOrderRecipeId(), locationId: this.workOrderLocationId(), targetQuantity: this.workOrderTarget(),
       scheduledAt: new Date(this.workOrderScheduledAt()).toISOString(), operatorId: this.workOrderOperatorId() || null,
+      estimatedDurationMinutes: this.workOrderDuration(),
+      equipmentIds: this.workOrderEquipmentIds(),
     }).pipe(finalize(() => this.workOrderBusy.set(false))).subscribe({
       next: () => { this.success.set('Perintah kerja terjadwal. Stok belum berubah sampai batch diselesaikan.'); this.workOrderTarget.set(null); this.load(); },
       error: (error) => this.error.set(error?.error?.message ?? 'Perintah kerja gagal dibuat.'),
     });
+  }
+  protected toggleWorkOrderEquipment(id: string, checked: boolean): void {
+    this.workOrderEquipmentIds.update((ids) => checked ? [...new Set([...ids, id])] : ids.filter((item) => item !== id));
   }
   protected startWorkOrder(order: ProductionWorkOrder): void {
     this.http.patch<ProductionWorkOrder>(`/api/v1/production/work-orders/${order.id}/start`, {}).subscribe({ next: () => this.load(), error: (error) => this.error.set(error?.error?.message ?? 'Perintah kerja gagal dimulai.') });

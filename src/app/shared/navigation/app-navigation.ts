@@ -1,15 +1,25 @@
-import { Component, EventEmitter, inject, OnInit, Output, signal } from '@angular/core';
+import { AfterViewInit, Component, ElementRef, EventEmitter, inject, OnInit, Output, signal, ViewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink, RouterLinkActive } from '@angular/router';
 import { AuthService } from '../../core/auth/auth.service';
 import { UiButtonDirective } from '../ui/button/ui-button.directive';
 import { BranchSelectionService } from '../../core/state/branch-selection.service';
+import { NavigationMenuApiService, NavigationMenuGroup } from '../../core/data-access/navigation-menu-api.service';
+
+const SIDEBAR_STATE_KEY = 'retail-pos.sidebar-state.v1';
+interface SidebarState { expandedGroups: Record<string, boolean>; scrollTop: number; }
+function readSidebarState(): SidebarState | null {
+  try {
+    const value = sessionStorage.getItem(SIDEBAR_STATE_KEY);
+    return value ? JSON.parse(value) as SidebarState : null;
+  } catch { return null; }
+}
 
 @Component({
   imports: [FormsModule, RouterLink, RouterLinkActive, UiButtonDirective],
   selector: 'app-navigation',
   template: `
-    <aside class="sidebar">
+    <aside class="sidebar" #sidebar (scroll)="rememberSidebarScroll($event)">
       <a class="brand" routerLink="/" aria-label="Beranda Kasir POS">
         <span class="brand-mark">K</span>
         <span>KASIR<span class="brand-dot">.</span></span>
@@ -52,6 +62,19 @@ import { BranchSelectionService } from '../../core/state/branch-selection.servic
         <a class="nav-item nav-item-muted" routerLink="/notifications" routerLinkActive="nav-item-active">
           <span class="nav-icon">♧</span><span>Notifikasi</span><span class="nav-active-mark"></span>
         </a>
+        @if (auth.user()?.role !== 'admin' && auth.user()?.role !== 'supplier') {
+          @for (group of roleNavigationGroups(); track group.groupKey) {
+            @if (group.groupKey !== 'main') {
+              <span class="nav-label">{{ group.label }}</span>
+              @for (item of group.items; track item.menuKey) {
+                <a class="nav-item nav-item-muted" [routerLink]="item.path" routerLinkActive="nav-item-active"
+                  [routerLinkActiveOptions]="{ exact: true }" [title]="item.label">
+                  <span class="nav-icon">{{ item.icon }}</span><span>{{ item.label }}</span><span class="nav-active-mark"></span>
+                </a>
+              }
+            }
+          }
+        }
         @if (auth.user() && auth.user()?.role !== 'admin' && auth.user()?.role !== 'customer' && auth.user()?.role !== 'supplier') {
           <a class="nav-item nav-item-muted" routerLink="/my-hr/attendance" routerLinkActive="nav-item-active">
             <span class="nav-icon">◷</span><span>HR Saya</span><span class="nav-active-mark"></span>
@@ -140,9 +163,11 @@ import { BranchSelectionService } from '../../core/state/branch-selection.servic
     </aside>
   `,
 })
-export class AppNavigation implements OnInit {
+export class AppNavigation implements OnInit, AfterViewInit {
   protected readonly auth = inject(AuthService);
   protected readonly branchSelection = inject(BranchSelectionService);
+  private readonly navigationApi = inject(NavigationMenuApiService);
+  protected readonly roleNavigationGroups = signal<NavigationMenuGroup[]>([]);
   private readonly router = inject(Router);
   protected readonly adminNavigationGroups = [
     {
@@ -163,6 +188,7 @@ export class AppNavigation implements OnInit {
         { label: 'Cabang', path: '/admin/branches', icon: '⌂' },
         { label: 'Dashboard Cabang', path: '/branch-dashboard', icon: '▦' },
         { label: 'Role', path: '/admin/roles', icon: '⚙' },
+        { label: 'Menu per Role', path: '/admin/navigation-menus', icon: 'M' },
       ],
     },
     {
@@ -184,6 +210,8 @@ export class AppNavigation implements OnInit {
     },
     {
       id: 'procurement', label: 'PEMBELIAN & PEMASOK', items: [
+        { label: 'Jadwal Kedatangan Pemasok', path: '/admin/supplier-delivery-appointments', icon: 'D' },
+        { label: 'Permintaan Pembelian & RFQ', path: '/admin/purchase-requisitions', icon: 'R' },
         { label: 'Pembelian Bahan Baku', path: '/admin/purchases', icon: 'P' },
         { label: 'Pengadaan / PO', path: '/admin/inventory-operations/purchase-orders', icon: 'O' },
         { label: 'Vendor & Pemasok', path: '/admin/vendors', icon: 'V' },
@@ -193,6 +221,8 @@ export class AppNavigation implements OnInit {
     },
     {
       id: 'production', label: 'PRODUKSI', items: [
+        { label: 'Antrean Pemeliharaan Peralatan', path: '/admin/equipment-maintenance-backlog', icon: 'M' },
+        { label: 'Kalibrasi & Sertifikasi Alat', path: '/admin/equipment-calibrations', icon: 'K' },
         { label: 'Jadwal & Batch Produksi', path: '/admin/production', icon: 'P' },
         { label: 'Resep Produksi', path: '/admin/production-recipes', icon: 'R' },
         { label: 'Peralatan Produksi', path: '/admin/equipment', icon: 'A' },
@@ -223,13 +253,13 @@ export class AppNavigation implements OnInit {
     {
       id: 'hris-payroll', label: 'PAYROLL & KLAIM', items: [
         { label: 'Payroll', path: '/admin/hris/payroll', icon: 'P' },
-        { label: 'Payroll & Akuntansi', path: '/admin/hris/payroll-finance', icon: 'A' },
+        { label: 'Payroll, Anggaran & Akuntansi', path: '/admin/hris/payroll-finance', icon: 'A' },
         { label: 'Reimbursement', path: '/admin/hris/claims', icon: 'R' },
       ],
     },
     {
       id: 'hris-development', label: 'KINERJA & LAPORAN', items: [
-        { label: 'KPI', path: '/admin/hris/kpi', icon: 'K' },
+        { label: 'KPI & Kinerja', path: '/admin/hris/kpi', icon: 'K' },
         { label: 'Pelatihan', path: '/admin/hris/training', icon: 'P' },
         { label: 'Pengembangan', path: '/admin/hris/development', icon: 'P' },
         { label: 'Pengembangan & Tata Kelola HR', path: '/admin/hris/governance', icon: 'T' },
@@ -247,6 +277,7 @@ export class AppNavigation implements OnInit {
       id: 'store-operations',
       label: 'OPERASIONAL TOKO',
       items: [
+        { label: 'Dashboard Limbah', path: '/admin/sustainability/waste', icon: '♻' },
         { label: 'Pusat Operasional', path: '/admin/store-operations', icon: '◉' },
         { label: 'Kasus Layanan & Pengumuman', path: '/admin/internal-workflows', icon: '✦' },
         { label: 'Biaya Operasional Cabang', path: '/admin/branch-operating-costs', icon: '⊖' },
@@ -254,18 +285,25 @@ export class AppNavigation implements OnInit {
     },
     {
       id: 'sales-operations', label: 'PENJUALAN & KASIR', items: [
+        { label: 'Penawaran Penjualan', path: '/admin/sales-quotations', icon: 'Q' },
+        { label: 'Register Kasir', path: '/admin/pos/registers', icon: 'R' },
         { label: 'Analitik Operasional POS', path: '/admin/pos/analytics', icon: 'A' },
         { label: 'Shift Kasir', path: '/admin/pos/shifts', icon: 'S' },
         { label: 'Rekonsiliasi Pembayaran', path: '/admin/pos/settlements', icon: 'R' },
         { label: 'Kas & Rekonsiliasi Bank', path: '/admin/pos-controls', icon: 'K' },
         { label: 'Antrean Offline', path: '/admin/pos/offline', icon: 'O' },
+        { label: 'Serah Terima Penjualan', path: '/admin/pos/handoffs', icon: 'S' },
+        { label: 'Tinjauan Risiko Transaksi', path: '/admin/pos/risk-review', icon: '!' },
         { label: 'Produktivitas Staf POS', path: '/admin/pos-productivity', icon: 'P' },
       ],
     },
     {
       id: 'sales-channels', label: 'PROMOSI & KANAL PENJUALAN', items: [
+        { label: 'Pantauan Harga Kompetitor', path: '/admin/market-prices', icon: '↔' },
         { label: 'Promosi & Kupon', path: '/admin/pos/promotions', icon: '%' },
         { label: 'Kebijakan Loyalty', path: '/admin/pos/policies', icon: 'L' },
+        { label: 'Hadiah Loyalty', path: '/admin/pos/loyalty-rewards', icon: 'H' },
+        { label: 'Kartu Hadiah', path: '/admin/pos/gift-cards', icon: 'G' },
         { label: 'Harga per Kanal/Cabang', path: '/admin/pos/pricing', icon: 'H' },
         { label: 'Kesiapan Layanan', path: '/admin/pos/readiness', icon: 'K' },
         { label: 'Merchandising & Katalog POS', path: '/admin/pos-merchandising', icon: 'M' },
@@ -309,12 +347,12 @@ export class AppNavigation implements OnInit {
         { label: 'Laba Rugi', path: '/admin/accounting/income-statement', icon: '≋' },
         { label: 'Neraca', path: '/admin/accounting/balance-sheet', icon: '⚖' },
         { label: 'Arus Kas', path: '/admin/accounting/cash-flow', icon: '⇄' },
-        { label: 'Prakiraan Arus Kas', path: '/admin/accounting/cash-flow-forecast', icon: '◷' },
+        { label: 'Prakiraan & Skenario Keuangan', path: '/admin/accounting/cash-flow-forecast', icon: '◷' },
         { label: 'Buku Besar', path: '/admin/accounting/general-ledger', icon: '▤' },
         { label: 'Neraca Saldo', path: '/admin/accounting/trial-balance', icon: '⊞' },
         { label: 'Saldo Awal', path: '/admin/accounting/opening-balances', icon: '↥' },
         { label: 'Tutup Buku', path: '/admin/accounting/close', icon: '▣' },
-        { label: 'Pengaturan Akuntansi', path: '/admin/accounting/settings', icon: '⚙' },
+        { label: 'Pengaturan, Kurs & Revaluasi', path: '/admin/accounting/settings', icon: '⚙' },
       ],
     },
     {
@@ -322,6 +360,7 @@ export class AppNavigation implements OnInit {
       label: 'KUALITAS & IMPOR',
       items: [
         { label: 'Platform & Tata Kelola', path: '/admin/platform-governance', icon: '⚙' },
+        { label: 'Log Audit Aplikasi', path: '/admin/audit-logs', icon: '≡' },
         { label: 'Integrasi & Webhook', path: '/admin/integrations', icon: '↗' },
         { label: 'Marketplace & Kanal', path: '/admin/marketplace', icon: '▣' },
         { label: 'Pusat Kualitas Data', path: '/admin/data-quality', icon: '✓' },
@@ -329,10 +368,13 @@ export class AppNavigation implements OnInit {
       ],
     },
   ];
+  private readonly savedSidebarState = readSidebarState();
+  @ViewChild('sidebar') private sidebarElement?: ElementRef<HTMLElement>;
   protected readonly expandedGroups = signal<Record<string, boolean>>(
     Object.fromEntries(this.adminNavigationGroups.map((group) => [
       group.id,
-      group.items.some(({ path }) => this.router.url === path || this.router.url.startsWith(`${path}/`)),
+      this.savedSidebarState?.expandedGroups?.[group.id] ??
+        group.items.some(({ path }) => this.router.url === path || this.router.url.startsWith(`${path}/`)),
     ])),
   );
 
@@ -340,7 +382,19 @@ export class AppNavigation implements OnInit {
 
   ngOnInit(): void {
     if (this.auth.user()?.role === 'admin') this.branchSelection.load();
-    else this.auth.loadPermissions().subscribe({ error: () => undefined });
+    else {
+      this.auth.loadPermissions().subscribe({ error: () => undefined });
+      if (this.auth.user()?.role !== 'supplier') {
+        this.navigationApi.getMyMenus().subscribe({ next: (groups) => this.roleNavigationGroups.set(groups), error: () => undefined });
+      }
+    }
+  }
+
+  ngAfterViewInit(): void {
+    const scrollTop = this.savedSidebarState?.scrollTop ?? 0;
+    if (scrollTop > 0) requestAnimationFrame(() => {
+      if (this.sidebarElement) this.sidebarElement.nativeElement.scrollTop = scrollTop;
+    });
   }
 
   protected hasPermission(permission: string): boolean {
@@ -362,6 +416,17 @@ export class AppNavigation implements OnInit {
 
   protected toggleGroup(groupId: string): void {
     this.expandedGroups.update((groups) => ({ ...groups, [groupId]: !groups[groupId] }));
+    this.saveSidebarState(this.sidebarElement?.nativeElement.scrollTop ?? this.savedSidebarState?.scrollTop ?? 0);
+  }
+
+  protected rememberSidebarScroll(event: Event): void {
+    this.saveSidebarState((event.currentTarget as HTMLElement).scrollTop);
+  }
+
+  private saveSidebarState(scrollTop: number): void {
+    try {
+      sessionStorage.setItem(SIDEBAR_STATE_KEY, JSON.stringify({ expandedGroups: this.expandedGroups(), scrollTop }));
+    } catch { /* Session storage may be disabled. */ }
   }
 
   protected initials(name: string): string {

@@ -1,6 +1,8 @@
 @use './app/features/admin/pages/management/management-page';
 @use './app/features/admin/pages/units/units-page';
 
+.route-point-icon{background:transparent;border:0}.route-pin{display:flex;width:28px;height:28px;align-items:center;justify-content:center;border:2px solid #fff;border-radius:50%;box-shadow:0 2px 8px rgba(15,35,75,.45);background:#315efb;color:#fff;font:700 11px/1 'Segoe UI',Arial,sans-serif}.route-pin.origin{background:#16854e}.route-pin.destination{background:#bd3c30}.route-pin.stop{background:#315efb}
+
 :root {
   color-scheme: light;
   font-family: 'Segoe UI', Arial, sans-serif;
@@ -540,6 +542,7 @@ label.form-field:not(:has(> span > b)):has(textarea[required])::after {
   width: 238px;
   padding: 27px 17px 15px;
   overflow-y: auto;
+  scrollbar-gutter: stable;
   border-right: 1px solid #efeff4;
   background: #fff;
 }
@@ -724,6 +727,8 @@ label.form-field:not(:has(> span > b)):has(textarea[required])::after {
   padding-left: 4px;
 }
 .profile-button {
+  position: relative;
+  z-index: 1;
   display: flex;
   align-items: center;
   gap: 9px;
@@ -734,7 +739,10 @@ label.form-field:not(:has(> span > b)):has(textarea[required])::after {
   border-top: 1px solid #f0f0f4;
   background: transparent;
   text-align: left;
+  cursor: pointer;
 }
+.profile-button:hover { background: #f8f8fb; }
+.profile-button:focus-visible { outline: 2px solid var(--purple); outline-offset: 2px; }
 .profile-avatar {
   width: 32px;
   height: 32px;

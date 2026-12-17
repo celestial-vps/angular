@@ -13,6 +13,9 @@ export interface StoreBranch {
   address: string | null;
   phone: string | null;
   timezone: string;
+  geofenceLatitude?: number | string | null;
+  geofenceLongitude?: number | string | null;
+  geofenceRadiusMeters?: number | null;
   active: boolean;
   warehouses: BranchWarehouse[];
 }
@@ -23,6 +26,9 @@ export interface BranchRequest {
   address?: string | null;
   phone?: string | null;
   timezone?: string;
+  geofenceLatitude?: number | null;
+  geofenceLongitude?: number | null;
+  geofenceRadiusMeters?: number | null;
   active?: boolean;
 }
 

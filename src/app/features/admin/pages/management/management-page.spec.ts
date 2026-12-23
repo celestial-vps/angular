@@ -54,6 +54,7 @@ describe('ManagementPage', () => {
     routeData = { section };
     const fixture = TestBed.createComponent(ManagementPage);
     fixture.detectChanges();
+    http.expectOne({ method: 'GET', url: '/api/v1/navigation/me' }).flush([]);
     http.expectOne({ method: 'GET', url: '/api/v1/user-roles' }).flush([
       {
         id: '550e8400-e29b-41d4-a716-446655440001',
@@ -196,6 +197,7 @@ describe('ManagementPage', () => {
       employeeCode: null,
       territory: null,
       commissionRate: null,
+      maxTransactionAmount: null,
       branchIds: ['550e8400-e29b-41d4-a716-446655440030'],
     });
     request.flush({
@@ -208,6 +210,16 @@ describe('ManagementPage', () => {
         active: true,
       },
     });
+    // New accounts get their initial per-branch permissions saved right after creation.
+    const branchPermissions = http.expectOne({
+      method: 'PUT',
+      url: '/api/v1/users/550e8400-e29b-41d4-a716-446655440032/branch-permissions',
+    });
+    expect(branchPermissions.request.body).toEqual(expect.objectContaining({
+      branches: [expect.objectContaining({ branchId: '550e8400-e29b-41d4-a716-446655440030' })],
+      changeReason: 'Pengaturan izin cabang awal',
+    }));
+    branchPermissions.flush({ message: 'Success', data: [] });
     http.expectOne({ method: 'POST', url: '/api/v1/salesmen/q' }).flush({
       data: [],
       pagination: { page: 1, limit: 5, total: 0 },
@@ -285,6 +297,12 @@ describe('ManagementPage', () => {
     expect(reportPermission).not.toBeNull();
     reportPermission!.click();
     fixture.detectChanges();
+    // Permission changes require an audit reason of at least five characters.
+    const reason = roleRow?.querySelector<HTMLTextAreaElement>('#role-reason-550e8400-e29b-41d4-a716-446655440002');
+    expect(reason).not.toBeNull();
+    reason!.value = 'Akses approval stok untuk kasir';
+    reason!.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
 
     roleRow?.querySelector<HTMLButtonElement>('.role-permission-list button')?.click();
     fixture.detectChanges();
@@ -292,7 +310,10 @@ describe('ManagementPage', () => {
       method: 'PATCH',
       url: '/api/v1/user-roles/550e8400-e29b-41d4-a716-446655440002',
     });
-    expect(request.request.body).toEqual({ permissions: ['inventory.approvals.view'] });
+    expect(request.request.body).toEqual({
+      permissions: ['inventory.approvals.view'],
+      changeReason: 'Akses approval stok untuk kasir',
+    });
     request.flush({
       message: 'Success',
       data: {
@@ -331,6 +352,7 @@ describe('ManagementPage', () => {
       email: 'sari@example.test',
       password: 'password-minimum-12',
       role: 'kasir',
+      maxTransactionAmount: null,
       branchIds: ['550e8400-e29b-41d4-a716-446655440030'],
     });
     request.flush({
@@ -343,6 +365,14 @@ describe('ManagementPage', () => {
         active: true,
       },
     });
+    const branchPermissions = http.expectOne({
+      method: 'PUT',
+      url: '/api/v1/users/550e8400-e29b-41d4-a716-446655440015/branch-permissions',
+    });
+    expect(branchPermissions.request.body).toEqual(expect.objectContaining({
+      branches: [expect.objectContaining({ branchId: '550e8400-e29b-41d4-a716-446655440030' })],
+    }));
+    branchPermissions.flush({ message: 'Success', data: [] });
     http.expectOne(
       '/api/v1/users?page=1&limit=5&search=&sortBy=name&sortOrder=asc',
     ).flush({

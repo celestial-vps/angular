@@ -1,3 +1,4 @@
+import { TaxIdentity } from '../../../../shared/models/tax-identity.models';
 export interface Customer {
   id: string;
   name: string;
@@ -20,6 +21,8 @@ export interface Customer {
   salesmanId: string;
   salesmanName?: string;
   active: boolean;
+  /** Only present for administrators. */
+  taxIdentity?: TaxIdentity;
 }
 
 export type CustomerWrite = Omit<

@@ -184,7 +184,27 @@
         <div class="accounting-journal-list">
           @for (journal of journals(); track journal.id) {
             <article class="accounting-journal-card">
-              <header><div><strong>{{ journal.description }}</strong><small>{{ journal.entryDate | date: 'mediumDate' }} · {{ journal.sourceType || 'manual' }}</small></div><code>{{ journal.id }}</code></header>
+              <header><div><strong>{{ journal.description }}</strong><small>{{ journal.entryDate | date: 'mediumDate' }} · {{ journal.sourceType === 'journal_reversal' ? 'jurnal pembalik' : (journal.sourceType || 'manual') }}</small></div><code>{{ journal.id }}</code></header>
+              @if (journal.reversedByJournalId) {
+                <p class="accounting-note">Sudah dibalik{{ journal.reversedOn ? ' pada ' + (journal.reversedOn | date: 'mediumDate') : '' }} · jurnal pembalik <code>{{ journal.reversedByJournalId }}</code></p>
+              } @else if (canReverse(journal)) {
+                @if (reversingJournalId() === journal.id) {
+                  <form class="accounting-form" (ngSubmit)="reverseJournal(journal)">
+                    <app-form-field label="Tanggal jurnal pembalik" [forId]="'reverseDate-' + journal.id" [required]="true">
+                      <input [id]="'reverseDate-' + journal.id" [name]="'reverseDate-' + journal.id" type="date" [min]="journal.entryDate" required
+                        [ngModel]="reversalDraft().entryDate" (ngModelChange)="updateReversalDraft('entryDate', $event)" />
+                    </app-form-field>
+                    <app-form-field label="Alasan" [forId]="'reverseReason-' + journal.id" [required]="true" hint="Minimal 5 karakter, tercatat di keterangan jurnal">
+                      <input [id]="'reverseReason-' + journal.id" [name]="'reverseReason-' + journal.id" maxlength="300" required
+                        [ngModel]="reversalDraft().reason" (ngModelChange)="updateReversalDraft('reason', $event)" />
+                    </app-form-field>
+                    <app-button buttonClass="admin-primary-button" type="submit" [disabled]="saving()" [loading]="saving()">Posting jurnal pembalik</app-button>
+                    <button class="table-edit-button" type="button" [disabled]="saving()" (click)="cancelReversal()">Batal</button>
+                  </form>
+                } @else {
+                  <button class="table-edit-button" type="button" [disabled]="saving()" (click)="startReversal(journal)">Balik jurnal</button>
+                }
+              }
               <div class="admin-table-scroll">
                 <table class="admin-table"><thead><tr><th>AKUN</th><th>KETERANGAN</th><th>DEBIT</th><th>KREDIT</th></tr></thead>
                   <tbody>@for (line of journal.lines; track line.id) {
@@ -350,6 +370,15 @@
           <app-form-field label="Tanggal pembayaran" forId="settlementDate" [required]="true"><input id="settlementDate" name="settlementDate" type="date" required [ngModel]="paymentDraft().paidAt" (ngModelChange)="updatePaymentDraft('paidAt', $event)" /></app-form-field>
           <app-form-field label="Jumlah pembayaran" forId="settlementAmount" [required]="true"><input id="settlementAmount" name="settlementAmount" type="number" min="0.01" step="0.01" required [ngModel]="paymentDraft().amount" (ngModelChange)="updatePaymentDraft('amount', $event)" /></app-form-field>
           <app-form-field label="Metode pembayaran" forId="settlementMethod"><select id="settlementMethod" name="settlementMethod" [ngModel]="paymentDraft().paymentMethod" (ngModelChange)="updatePaymentDraft('paymentMethod', $event)"><option value="cash">Tunai</option><option value="bank_transfer">Transfer bank</option><option value="card">Kartu</option><option value="qris">QRIS</option><option value="edc">EDC</option></select></app-form-field>
+          @if (section() === 'payables') {
+            <label class="active-toggle"><input id="settlementWithhold" name="settlementWithhold" type="checkbox" [ngModel]="paymentDraft().withhold" (ngModelChange)="updatePaymentDraft('withhold', $event)" /><span>Potong PPh 23</span></label>
+            @if (paymentDraft().withhold) {
+              <app-form-field label="Jenis objek PPh 23" forId="pph23Category"><select id="pph23Category" name="pph23Category" [ngModel]="paymentDraft().pph23Category" (ngModelChange)="updatePaymentDraft('pph23Category', $event)">@for (option of pph23Options; track option.value) { <option [value]="option.value">{{ option.label }} ({{ option.rate }}%)</option> }</select></app-form-field>
+              <app-form-field label="DPP (tanpa PPN)" forId="pph23Base" hint="Kosongkan bila sama dengan jumlah pembayaran"><input id="pph23Base" name="pph23Base" type="number" min="0.01" step="0.01" [ngModel]="paymentDraft().pph23Base" (ngModelChange)="updatePaymentDraft('pph23Base', $event)" /></app-form-field>
+              <app-form-field label="Kode objek pajak e-Bupot" forId="pph23ObjectCode" hint="Opsional, contoh 24-104-01"><input id="pph23ObjectCode" name="pph23ObjectCode" maxlength="9" [ngModel]="paymentDraft().pph23ObjectCode" (ngModelChange)="updatePaymentDraft('pph23ObjectCode', $event)" /></app-form-field>
+              <p class="accounting-note" role="status">Perkiraan PPh 23 {{ pph23Estimate().rate }}%: {{ formatMoney(pph23Estimate().amount) }}; dibayar ke pemasok {{ formatMoney(pph23Estimate().net) }}. Jika pemasok belum punya NPWP/NIK, tarif dinaikkan 100% secara otomatis.</p>
+            }
+          }
           <app-button buttonClass="admin-primary-button" type="submit" [disabled]="saving()" [loading]="saving()">Catat pembayaran</app-button>
         </form>
       }

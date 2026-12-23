@@ -6,6 +6,11 @@ import { ActivatedRoute, Router } from '@angular/router';
 import { firstValueFrom, forkJoin, fromEvent, map, Observable, switchMap } from 'rxjs';
 import { AuthService } from '../../../../core/auth/auth.service';
 import { InventoryApiService } from '../../../../core/data-access/inventory-api.service';
+import { SavedViewConfiguration } from '../../../../core/data-access/saved-views-api.service';
+import { SavedViewsBar } from '../../../../shared/ui/saved-views/saved-views-bar';
+import {
+  buildPurchaseOrderViewConfiguration, parsePurchaseOrderViewConfiguration, PURCHASE_ORDER_STATUS_OPTIONS, PurchaseOrderStatusFilter,
+} from './purchase-order-saved-view';
 import {
   InventoryOfflineStoreService,
   OfflinePurchaseReceipt,
@@ -117,6 +122,7 @@ const daysAgo = (days: number): string => {
     UiFormField,
     UiPagination,
     SpreadsheetImport,
+    SavedViewsBar,
   ],
   selector: 'app-inventory-operations-page',
   styleUrl: './inventory-operations-page.scss',
@@ -142,6 +148,10 @@ export class InventoryOperationsPage implements OnInit {
   protected readonly page = signal(1);
   protected readonly pageSize = 20;
   protected readonly total = signal(0);
+  protected readonly purchaseOrderStatusOptions = PURCHASE_ORDER_STATUS_OPTIONS;
+  protected readonly purchaseOrderStatus = signal<PurchaseOrderStatusFilter>('all');
+  protected readonly purchaseOrderSavedConfiguration = computed<SavedViewConfiguration>(() =>
+    buildPurchaseOrderViewConfiguration(this.purchaseOrderStatus()));
   protected readonly loading = signal(false);
   protected readonly saving = signal(false);
   private readonly clockNow = signal(Date.now());
@@ -489,6 +499,14 @@ export class InventoryOperationsPage implements OnInit {
     return Math.max(1, Math.ceil(this.eligibleSalesTotal() / this.pageSize));
   }
 
+  protected setPurchaseOrderStatus(status: PurchaseOrderStatusFilter): void {
+    this.purchaseOrderStatus.set(parsePurchaseOrderViewConfiguration({ status }));
+    this.page.set(1);
+    this.load();
+  }
+  protected applyPurchaseOrderView(configuration: SavedViewConfiguration): void {
+    this.setPurchaseOrderStatus(parsePurchaseOrderViewConfiguration(configuration));
+  }
   protected setSection(section: WorkflowSection): void {
     this.page.set(1);
     this.section.set(section);
@@ -1321,7 +1339,7 @@ export class InventoryOperationsPage implements OnInit {
     let request: Observable<{ data: unknown[]; pagination: { total: number } }>;
     switch (this.section()) {
       case 'purchase-orders':
-        request = this.workflows.getPurchaseOrders(query);
+        request = this.workflows.getPurchaseOrders({ ...query, status: this.purchaseOrderStatus() });
         break;
       case 'supplier-returns':
         request = this.workflows.getSupplierReturns(query);

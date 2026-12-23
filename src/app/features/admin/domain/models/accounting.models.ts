@@ -42,6 +42,10 @@ export interface AccountingJournal {
   exchangeRate?: string | number;
   createdAt: string;
   lines: AccountingJournalLine[];
+  /** Set by GET /accounting/journals: manual journals that have not been reversed can be reversed. */
+  reversible?: boolean;
+  reversedByJournalId?: string | null;
+  reversedOn?: string | null;
 }
 
 export interface AccountingJournalDraft {
@@ -83,6 +87,7 @@ export interface AccountingSettings {
   accumulatedDepreciation: string;
   retainedEarnings: string;
   customerStoreCreditLiability?: string;
+  pph23Payable?: string;
   taxRate: string;
   paymentMethods: {
     cash: string;
@@ -314,6 +319,39 @@ export interface AccountingReceivableAging {
   }>;
 }
 
+export type AccountingAgingBucket = 'current' | '1-30' | '31-60' | '61-90' | '90+';
+
+/** Supplier invoices owed on a date, grouped by days past due (GET /accounting/payables/aging). */
+export interface AccountingPayablesAging {
+  asOf: string;
+  totalOutstanding: string;
+  buckets: Array<{ bucket: AccountingAgingBucket; count: number; outstandingAmount: string }>;
+  dueSoon: { days: number; count: number; outstandingAmount: string };
+  vendors: Array<{
+    vendorId: string;
+    vendorName: string | null;
+    count: number;
+    totalOutstanding: string;
+    buckets: Record<AccountingAgingBucket, string>;
+    oldestDaysPastDue: number;
+  }>;
+  items: Array<{
+    id: string;
+    vendorId: string;
+    vendorName: string | null;
+    reference: string;
+    description: string;
+    issueDate: string;
+    dueDate: string | null;
+    total: string;
+    paidAmount: string;
+    outstandingAmount: string;
+    daysPastDue: number;
+    daysUntilDue: number | null;
+    bucket: AccountingAgingBucket;
+  }>;
+}
+
 export interface AccountingOpenItem {
   id: string;
   kind: AccountingOpenItemKind;
@@ -360,3 +398,51 @@ export interface AccountingAsset {
 }
 
 export type AccountingReport = Record<string, unknown>;
+
+/** PPh 23 withheld from a supplier payment. */
+export interface AccountingWithholdingRequest {
+  category: 'services' | 'rent' | 'dividend' | 'interest' | 'royalty' | 'prize';
+  baseAmount?: string;
+  objectCode?: string | null;
+}
+export interface AccountingSettlementResult {
+  id: string;
+  settledAmount: string;
+  outstandingAmount: string;
+  status: 'open' | 'partial' | 'paid';
+  withholding?: {
+    id: string; category: string; objectCode: string | null; baseAmount: string; rate: number;
+    amount: string; netPaid: string; withoutTaxId: boolean; taxPeriod: string;
+  };
+}
+export interface AccountingWithholding {
+  id: string; taxType: 'pph23'; category: string; objectCode: string | null;
+  baseAmount: string; rate: string; amount: string;
+  vendorId: string; vendorName: string; vendorNpwp: string | null; vendorNitku: string | null; vendorTaxName: string;
+  withoutTaxId: boolean; taxPeriod: string; withheldAt: string; certificateNumber: string | null;
+  journalId: string; invoiceReference: string;
+}
+export interface AccountingWithholdingRegister {
+  period: string;
+  summary: { count: number; baseAmount: string; amount: string; withoutCertificate: number };
+  data: AccountingWithholding[];
+}
+
+/** Monthly VAT return (SPT Masa PPN) preparation. */
+export interface VatAmounts { count: number; dpp: string; vat: string; }
+export interface VatReturnSummary {
+  period: string;
+  output: { posSales: VatAmounts; receivableInvoices: VatAmounts; salesReturns: VatAmounts; totalDpp: string; totalVat: string };
+  input: VatAmounts & { maxCreditDelayPeriods: number };
+  netVat: string;
+  result: 'underpaid' | 'overpaid' | 'nil';
+}
+export interface VatInputInvoice {
+  id: string; vendorId: string; vendorName: string; vendorNpwp: string;
+  taxInvoiceNumber: string; taxInvoiceDate: string; dpp: string; vatAmount: string; creditPeriod: string;
+  reference: string | null; status: 'active' | 'void'; voidReason: string | null;
+}
+export interface VatInputInvoiceRequest {
+  vendorId: string; taxInvoiceNumber: string; taxInvoiceDate: string; dpp: string; vatAmount: string;
+  creditPeriod?: string | null; reference?: string | null;
+}

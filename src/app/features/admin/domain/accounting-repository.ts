@@ -12,6 +12,7 @@ import {
   AccountingJournalRequest,
   AccountingOpenItem,
   AccountingOpenItemKind,
+  AccountingPayablesAging,
   AccountingReceivableAging,
   AccountingReceivableFollowUp,
   AccountingParty,
@@ -24,7 +25,13 @@ import {
   AccountingRecurringJournal,
   AccountingReport,
   AccountingReportType,
-  AccountingSettings
+  AccountingSettings,
+  AccountingSettlementResult,
+  AccountingWithholdingRegister,
+  AccountingWithholdingRequest,
+  VatInputInvoice,
+  VatInputInvoiceRequest,
+  VatReturnSummary
 } from './models/accounting.models';
 
 export interface AccountingRepository {
@@ -54,6 +61,7 @@ export interface AccountingRepository {
   updateAccount(id: string, input: { name?: string; active?: boolean }): Observable<AccountingAccount>;
   getJournals(from: string, to: string): Observable<AccountingJournal[]>;
   createJournal(input: AccountingJournalRequest): Observable<AccountingJournal>;
+  reverseJournal(id: string, input: { entryDate: string; reason: string }): Observable<AccountingJournal>;
   getUnpostedJournalDrafts(): Observable<AccountingJournalDraft[]>;
   createJournalDraft(input: AccountingJournalRequest): Observable<AccountingJournalDraft>;
   postJournalDraft(id: string): Observable<AccountingJournal>;
@@ -84,6 +92,7 @@ export interface AccountingRepository {
   }): Observable<AccountingJournal>;
   getParties(kind: 'customer' | 'vendor'): Observable<AccountingParty[]>;
   getOpenItems(kind: AccountingOpenItemKind): Observable<AccountingOpenItem[]>;
+  getPayablesAging(filter?: { asOf?: string; vendorId?: string }): Observable<AccountingPayablesAging>;
   getReceivablesAging(asOf?: string): Observable<AccountingReceivableAging>;
   recordReceivableFollowUp(id: string, input: {
     contactMethod: AccountingReceivableFollowUp['contactMethod'];
@@ -96,7 +105,14 @@ export interface AccountingRepository {
   }): Observable<AccountingOpenItem>;
   settleOpenItem(id: string, input: {
     paidAt: string; amount: string; paymentMethod: 'cash' | 'bank_transfer' | 'card' | 'qris' | 'edc';
-  }): Observable<{ id: string; settledAmount: string; outstandingAmount: string; status: 'open' | 'partial' | 'paid' }>;
+    withholding?: AccountingWithholdingRequest | null;
+  }): Observable<AccountingSettlementResult>;
+  getTaxWithholdings(period: string): Observable<AccountingWithholdingRegister>;
+  getVatReturn(period: string): Observable<VatReturnSummary>;
+  getVatInputInvoices(period: string, includeVoid?: boolean): Observable<VatInputInvoice[]>;
+  createVatInputInvoice(input: VatInputInvoiceRequest): Observable<VatInputInvoice>;
+  voidVatInputInvoice(id: string, reason: string): Observable<VatInputInvoice>;
+  setWithholdingCertificate(id: string, certificateNumber: string): Observable<{ id: string; certificateNumber: string | null }>;
   getAssets(): Observable<AccountingAsset[]>;
   capitalizeAsset(id: string, input: {
     entryDate: string; paymentMethod: 'cash' | 'bank_transfer' | 'card' | 'qris' | 'edc';

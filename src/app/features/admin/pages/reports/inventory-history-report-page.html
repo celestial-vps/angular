@@ -52,6 +52,7 @@
       </app-form-field>
       <app-button buttonClass="admin-primary-button" type="submit" [disabled]="loading()">Terapkan filter</app-button>
     </form>
+    <app-saved-views-bar resource="admin.reports.inventory-history" [configuration]="savedConfiguration()" (applyView)="applySavedView($event)" />
 
     @if (loading()) {
       <div class="admin-empty">Memuat laporan inventory...</div>

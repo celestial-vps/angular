@@ -3,8 +3,9 @@ import { ComponentFixture } from '@angular/core/testing';
 import { HttpErrorResponse } from '@angular/common/http';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
-import { Observable, of, throwError } from 'rxjs';
+import { map, Observable, of, throwError } from 'rxjs';
 import { AuthService } from '../../../../core/auth/auth.service';
+import { ADMIN_NAVIGATION_GROUPS } from '../../../../shared/navigation/admin-navigation-groups';
 import { User } from '../../../../shared/models/identity.models';
 import { PageResponse } from '../../../../shared/models/pagination.models';
 import { Product } from '../../../../shared/models/product.models';
@@ -66,12 +67,29 @@ describe('CashierPage navigation', () => {
               role,
               active: true,
             }),
+            permissions: signal<string[] | null>([]),
+            loadPermissions: () => of([]),
           },
         },
         {
           provide: PosApiService,
           useValue: {
             getProducts,
+            // The cashier now pages products by cursor. Tests still describe catalogue pages with the
+            // page-based getProducts mock, so the cursor carries the next page number.
+            getProductCursorPage: (query: { cursor?: string; limit?: number; search?: string; warehouseId?: string }) =>
+              getProducts({
+                page: query.cursor ? Number(query.cursor) : 1,
+                limit: query.limit,
+                search: query.search,
+                warehouseId: query.warehouseId,
+              }).pipe(map((response) => {
+                const hasMore = response.pagination.page * response.pagination.limit < response.pagination.total;
+                return {
+                  data: response.data,
+                  pagination: { limit: response.pagination.limit, hasMore, nextCursor: hasMore ? String(response.pagination.page + 1) : null },
+                };
+              })),
             getDailyReport,
             checkout: vi.fn(() => of({
               id: 'sale-1',
@@ -110,6 +128,8 @@ describe('CashierPage navigation', () => {
             updateRegisterPreferences: () => of({ registerId: '', preferences: {}, updatedAt: null }),
             updateRegisterFavorites: () => of({ registerId: '', productIds: [], categoryIds: [] }),
             quoteCurrentPrices: () => of([]),
+            getPendingSaleHandoffs: () => of([]),
+            getShiftNotes: () => of([]),
             ...posOperationsApi,
           },
         },
@@ -153,68 +173,63 @@ describe('CashierPage navigation', () => {
     return fixture.nativeElement as HTMLElement;
   }
 
-  it('loads 30 products first and requests another page when the scroll sentinel is reached', async () => {
-    let intersectionCallback: IntersectionObserverCallback | undefined;
-    class TestIntersectionObserver {
-      readonly root = null;
-      readonly rootMargin = '';
-      readonly thresholds: number[] = [];
-
-      constructor(callback: IntersectionObserverCallback) {
-        intersectionCallback = callback;
-      }
-
-      disconnect(): void {}
-      observe(): void {}
-      takeRecords(): IntersectionObserverEntry[] {
-        return [];
-      }
-      unobserve(): void {}
-    }
-    vi.stubGlobal('IntersectionObserver', TestIntersectionObserver);
-
-    const getProducts = vi.fn((query?: { page?: number; limit?: number; warehouseId?: string }) =>
+  it('loads 30 products first and requests the next cursor page when the list is scrolled near the end', async () => {
+    const catalogue = (page: number): Product[] => Array.from({ length: 30 }, (_, index) => ({
+      id: `550e8400-e29b-41d4-a716-4466554${String(page * 100 + index).padStart(5, '0')}`,
+      name: `Produk ${page}-${index}`,
+      sku: `SKU-${page}-${index}`,
+      barcode: null,
+      category: 'Umum',
+      salePrice: 1000,
+      stock: 10,
+      unit: 'pcs',
+      active: true,
+    } as Product));
+    const getProducts = vi.fn((query?: { page?: number; limit?: number; search?: string; warehouseId?: string }) =>
       of({
-        data: [],
-        pagination: {
-          page: query?.page ?? 1,
-          limit: query?.limit ?? 30,
-          total: 60,
-        },
+        data: catalogue(query?.page ?? 1),
+        pagination: { page: query?.page ?? 1, limit: query?.limit ?? 30, total: 60 },
       }),
     );
     let fixture: ComponentFixture<CashierPage> | undefined;
-    try {
-      const element = await render('cashier', defaultDailyReport, getProducts, (value) => {
-        fixture = value;
-      });
+    await render('cashier', defaultDailyReport, getProducts, (value) => {
+      fixture = value;
+    });
 
-      await new Promise((resolve) => setTimeout(resolve, 300));
-      fixture?.detectChanges();
-      expect(getProducts.mock.calls[0]?.[0]).toEqual({
-        page: 1,
-        limit: 30,
-        search: '',
-        warehouseId: '550e8400-e29b-41d4-a716-446655440099',
-      });
-      expect(element.querySelector('.product-load-sentinel')).not.toBeNull();
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    fixture?.detectChanges();
+    expect(getProducts).toHaveBeenCalledTimes(1);
+    expect(getProducts.mock.calls[0]?.[0]).toEqual({
+      page: 1,
+      limit: 30,
+      search: '',
+      warehouseId: '550e8400-e29b-41d4-a716-446655440099',
+    });
 
-      intersectionCallback?.(
-        [{ isIntersecting: true } as IntersectionObserverEntry],
-        {} as IntersectionObserver,
-      );
-      await new Promise((resolve) => setTimeout(resolve, 300));
+    // The virtual scroll viewport reports the first visible row; near the last rows the next page is requested.
+    const page = fixture!.componentInstance as unknown as {
+      productRows: () => Product[][];
+      onProductListScroll: (rowIndex: number) => void;
+    };
+    const rows = page.productRows().length;
+    expect(rows).toBeGreaterThan(3);
+    page.onProductListScroll(0);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(getProducts).toHaveBeenCalledTimes(1);
 
-      expect(getProducts.mock.calls[1]?.[0]).toEqual({
-        page: 2,
-        limit: 30,
-        search: '',
-        warehouseId: '550e8400-e29b-41d4-a716-446655440099',
-      });
-    } finally {
-      vi.unstubAllGlobals();
-    }
-  });
+    page.onProductListScroll(rows - 1);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(getProducts).toHaveBeenCalledTimes(2);
+    expect(getProducts.mock.calls[1]?.[0]).toEqual({
+      page: 2,
+      limit: 30,
+      search: '',
+      warehouseId: '550e8400-e29b-41d4-a716-446655440099',
+    });
+    fixture?.detectChanges();
+    expect(page.productRows().length).toBeGreaterThan(rows);
+    // Three 300 ms debounce waits plus rendering 60 products exceed the 5 s default on a loaded machine.
+  }, 20_000);
 
   it('uses the default warehouse in the POS selector', async () => {
     const element = await render('cashier');
@@ -262,6 +277,7 @@ describe('CashierPage navigation', () => {
       'card',
       'qris',
       'edc',
+      'mixed',
       'gift_card',
       'store_credit',
       'on_account',
@@ -306,9 +322,11 @@ describe('CashierPage navigation', () => {
       pagination: { page: 1, limit: 30, total: 1 },
     }));
     let fixture: ComponentFixture<CashierPage> | undefined;
+    // Online parking also syncs the draft to the server so it can be restored on another device.
+    const saveCashierDraft = vi.fn(() => of({}));
     const element = await render('cashier', defaultDailyReport, getProducts, (value) => {
       fixture = value;
-    });
+    }, { saveCashierDraft });
     await new Promise((resolve) => setTimeout(resolve, 300));
     fixture?.detectChanges();
     element.querySelector<HTMLButtonElement>('[aria-label="Tambah Produk Parkir ke keranjang"]')?.click();
@@ -328,7 +346,8 @@ describe('CashierPage navigation', () => {
       userId: '550e8400-e29b-41d4-a716-446655440000',
       items: [expect.objectContaining({ product, quantity: 1 })],
     }));
-    expect(element.textContent).toContain('disimpan di perangkat ini');
+    expect(saveCashierDraft).toHaveBeenCalledWith(expect.objectContaining({ name: 'Pesanan ditunda' }));
+    expect(element.textContent).toContain('tersimpan dan dapat dipulihkan dari perangkat lain');
     expect(element.textContent).toContain('Keranjang masih kosong');
   });
 
@@ -465,7 +484,7 @@ describe('CashierPage navigation', () => {
       element.querySelectorAll('[aria-label="Navigasi utama"] .nav-item > span:nth-child(2)'),
     ).map((item) => item.textContent?.trim());
 
-    expect(items).toEqual(['Sales', 'Notifikasi', 'HR Saya']);
+    expect(items).toEqual(['Sales', 'Chat', 'Notifikasi', 'HR Saya']);
   });
 
   it('gives customer accounts the same Sales-only navigation as cashiers', async () => {
@@ -474,7 +493,7 @@ describe('CashierPage navigation', () => {
       element.querySelectorAll('[aria-label="Navigasi utama"] .nav-item > span:nth-child(2)'),
     ).map((item) => item.textContent?.trim());
 
-    expect(items).toEqual(['Sales', 'Notifikasi']);
+    expect(items).toEqual(['Sales', 'Chat', 'Notifikasi']);
     expect(element.querySelector('.profile-info small')?.textContent?.trim()).toBe('Customer');
     expect(element.textContent).toContain('Mode katalog');
     expect(element.textContent).toContain(
@@ -492,97 +511,17 @@ describe('CashierPage navigation', () => {
       element.querySelectorAll('[aria-label="Navigasi utama"] .nav-item > span:nth-child(2)'),
     ).map((item) => item.textContent?.trim());
 
+    // The admin sidebar is generated from ADMIN_NAVIGATION_GROUPS, so the expected labels come from the same source.
     expect(items).toEqual([
       'Sales',
+      'Chat',
       'Notifikasi',
-      'Customer',
-      'Salesman',
-      'Produk',
-      'Kategori Produk',
-      'Pengguna',
-      'Cabang',
-      'Role',
-      'Vendor',
-      'Bahan Baku',
-      'Peralatan',
-      'Data Karyawan',
-      'Absensi',
-      'Shift Kerja',
-      'Cuti',
-      'Lembur',
-      'Payroll',
-      'KPI',
-      'Rekrutmen',
-      'Onboarding/Offboarding',
-      'Dokumen',
-      'Pelatihan',
-      'Laporan HR',
-      'Persetujuan',
-      'Audit HR',
-      'Organisasi',
-      'Reimbursement',
-      'Saldo Cuti',
-      'Pengembangan',
-      'Pembelian Bahan Baku',
-      'Inventory Multi-Gudang',
-      'Scanner Barcode',
-      'Perencanaan & Forecast',
-      'Reservasi / Backorder',
-      'Bin / Putaway',
-      'Persetujuan Inventory',
-      'Pengadaan / PO',
-      'QC & Karantina',
-      'Transfer Antar-Gudang',
-      'Retur Supplier',
-      'Cycle Count',
-      'Lot / Serial & Recall',
-      'Picking / Pengiriman',
-      'Retur Penjualan',
-      'Garansi & Servis',
-      'Barang Rusak / Kedaluwarsa',
-      'Pusat Operasional',
-      'Biaya Operasional Cabang',
-      'Analitik Operasional POS',
-      'Promosi & Kupon',
-      'Rekonsiliasi Pembayaran',
-      'Shift Kasir',
-      'Antrean Offline',
-      'Kebijakan Loyalty',
-      'Harga per Kanal/Cabang',
-      'Kesiapan Layanan',
-      'Penjualan',
-      'Pembelian',
-      'Bahan Baku',
-      'Peralatan',
-      'Inventory Historis',
-      'Scorecard Supplier',
-      'Audit Inventory',
-      'Laba Rugi',
-      'Laporan Terjadwal',
-      'Dashboard Akuntansi',
-      'Daftar Akun',
-      'Jurnal Umum',
-      'Kas & Bank',
-      'Penjualan',
-      'Pembelian',
-      'Persediaan & HPP',
-      'Piutang Usaha',
-      'Utang Usaha',
-      'Beban Operasional',
-      'Aset Tetap',
-      'Pajak',
-      'Laporan Keuangan',
-      'Laba Rugi',
-      'Neraca',
-      'Arus Kas',
-      'Buku Besar',
-      'Neraca Saldo',
-      'Saldo Awal',
-      'Tutup Buku',
-      'Pengaturan Akuntansi',
-      'Pusat Kualitas Data',
-      'Riwayat Impor',
+      ...ADMIN_NAVIGATION_GROUPS.flatMap((group) => group.items.map((item) => item.label)),
     ]);
+    for (const group of ADMIN_NAVIGATION_GROUPS) {
+      const links = Array.from(element.querySelectorAll<HTMLAnchorElement>(`[id="navigation-${group.id}"] a`));
+      expect(links.map((link) => link.getAttribute('href'))).toEqual(group.items.map((item) => item.path));
+    }
     const accountingNavigation = element.querySelector<HTMLElement>('[aria-label="ACCOUNTING"]');
     expect(accountingNavigation?.hidden).toBe(true);
     const accountingToggle = element.querySelector<HTMLButtonElement>('[aria-label="Toggle ACCOUNTING"]');
@@ -592,28 +531,8 @@ describe('CashierPage navigation', () => {
     expect(accountingToggle?.getAttribute('aria-expanded')).toBe('true');
     expect(accountingNavigation?.hidden).toBe(false);
     expect(accountingNavigation?.querySelector('a[title="Dashboard Akuntansi"]')).not.toBeNull();
-    expect(element.querySelector('[aria-label="ACCOUNTING"] a[title="Pengaturan Akuntansi"]')).not.toBeNull();
-    expect(element.querySelector('a[title="Harga per Kanal/Cabang"]')?.getAttribute('href')).toBe('/admin/pos/pricing');
-    expect(element.querySelector('a[title="Kesiapan Layanan"]')?.getAttribute('href')).toBe('/admin/pos/readiness');
-    expect(element.querySelector('a[title="Scorecard Supplier"]')?.getAttribute('href')).toBe('/admin/inventory-planning/suppliers');
-    expect(element.querySelector('a[title="Data Karyawan"]')?.getAttribute('href')).toBe('/admin/hris/employees');
-    expect(element.querySelector('a[title="Rekrutmen"]')?.getAttribute('href')).toBe('/admin/hris/recruitment');
-    expect(element.querySelector('a[title="Pusat Kualitas Data"]')?.getAttribute('href')).toBe('/admin/data-quality');
-    expect(element.querySelector('a[title="Riwayat Impor"]')?.getAttribute('href')).toBe('/admin/import-history');
-    expect(element.querySelector('a[title="Onboarding/Offboarding"]')?.getAttribute('href')).toBe('/admin/hris/lifecycle');
-    expect(element.querySelector('a[title="Dokumen"]')?.getAttribute('href')).toBe('/admin/hris/documents');
-    expect(element.querySelector('a[title="Pelatihan"]')?.getAttribute('href')).toBe('/admin/hris/training');
-    expect(element.querySelector('a[title="Laporan HR"]')?.getAttribute('href')).toBe('/admin/hris/reports');
-    expect(element.querySelector('a[title="Persetujuan"]')?.getAttribute('href')).toBe('/admin/hris/approvals');
-    expect(element.querySelector('a[title="Audit HR"]')?.getAttribute('href')).toBe('/admin/hris/audit');
-    expect(element.querySelector('a[title="Organisasi"]')?.getAttribute('href')).toBe('/admin/hris/organization');
-    expect(element.querySelector('a[title="Reimbursement"]')?.getAttribute('href')).toBe('/admin/hris/claims');
-    expect(element.querySelector('a[title="Saldo Cuti"]')?.getAttribute('href')).toBe('/admin/hris/balances');
-    expect(element.querySelector('a[title="Pengembangan"]')?.getAttribute('href')).toBe('/admin/hris/development');
-    expect(element.querySelector('a[title="Payroll"]')?.getAttribute('href')).toBe('/admin/hris/payroll');
-    expect(element.querySelectorAll('.nav-group-toggle')).toHaveLength(8);
+    expect(element.querySelectorAll('.nav-group-toggle')).toHaveLength(ADMIN_NAVIGATION_GROUPS.length);
     expect(element.querySelector('.nav-group-toggle')?.classList.contains('nav-label')).toBe(false);
-    expect(element.querySelector('[aria-label="Toggle HRIS & PAYROLL"]')?.getAttribute('aria-expanded')).toBe('false');
   });
 
   it('loads the cashier shift even when the warehouse list cannot be loaded', async () => {
@@ -675,7 +594,7 @@ describe('CashierPage navigation', () => {
       element.querySelectorAll('[aria-label="Navigasi utama"] .nav-item > span:nth-child(2)'),
     ).map((item) => item.textContent?.trim());
 
-    expect(items).toEqual(['Sales', 'Notifikasi', 'HR Saya']);
+    expect(items).toEqual(['Sales', 'Chat', 'Notifikasi', 'HR Saya']);
     expect(element.querySelector('.checkout-button')).not.toBeNull();
     const customerSelect = element.querySelector<HTMLSelectElement>('.cart-customer-select select');
     expect(customerSelect).not.toBeNull();

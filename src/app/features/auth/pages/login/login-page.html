@@ -78,6 +78,17 @@
             @if (submitting()) { <app-spinner /> Memproses... } @else { Masuk ke dashboard <span aria-hidden="true">→</span> }
           </app-button>
         </form>
+        @if (ssoProviders().length) {
+          <div class="sso-divider" role="separator"><span>atau</span></div>
+          <div class="sso-buttons">
+            @for (provider of ssoProviders(); track provider.id) {
+              <app-button buttonClass="button button-secondary login-button" type="button"
+                [disabled]="submitting() || !!ssoStarting()" [loading]="ssoStarting() === provider.id" (click)="startSso(provider.id)">
+                Masuk dengan {{ provider.label }}
+              </app-button>
+            }
+          </div>
+        }
       }
 
       <div class="login-note">

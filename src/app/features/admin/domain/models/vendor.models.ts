@@ -7,4 +7,10 @@ export interface Vendor {
   address: string | null;
   notes: string | null;
   active: boolean;
+  npwp?: string | null;
+  nik?: string | null;
+  nitku?: string | null;
+  taxName?: string | null;
+  taxAddress?: string | null;
+  isPkp?: boolean;
 }

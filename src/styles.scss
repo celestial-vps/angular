@@ -443,6 +443,24 @@ label.form-field:not(:has(> span > b)):has(textarea[required])::after {
 .login-button span:first-child {
   margin-left: auto;
 }
+.sso-divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 22px 0 14px;
+  color: #838596;
+  font-size: 13px;
+}
+.sso-divider::before,
+.sso-divider::after {
+  content: '';
+  flex: 1;
+  border-top: 1px solid var(--line, #e6e8f0);
+}
+.sso-buttons {
+  display: grid;
+  gap: 10px;
+}
 .login-note {
   display: flex;
   align-items: center;

@@ -1,6 +1,7 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  computed,
   inject,
   OnDestroy,
   OnInit,
@@ -10,6 +11,9 @@ import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
 import { of, switchMap } from 'rxjs';
 import { AuthService } from '../../../../core/auth/auth.service';
+import { SavedViewConfiguration } from '../../../../core/data-access/saved-views-api.service';
+import { SavedViewsBar } from '../../../../shared/ui/saved-views/saved-views-bar';
+import { buildProductViewConfiguration, parseProductViewConfiguration } from './product-saved-view';
 import { ProductDataQualityApiService } from '../../../../core/data-access/product-data-quality-api.service';
 import { ProductUnitConversionApiService } from '../../../../core/data-access/product-unit-conversion-api.service';
 import { UnitApiService } from '../../../../core/data-access/unit-api.service';
@@ -115,6 +119,7 @@ const productImportColumns: SpreadsheetImportColumn[] = [
     UiSortHeader,
     SpreadsheetImport,
     UiSpinner,
+    SavedViewsBar,
   ],
   selector: 'app-product-management-page',
   templateUrl: './product-management-page.html',
@@ -159,6 +164,10 @@ export class ProductManagementPage implements OnDestroy, OnInit {
   protected readonly productTotal = signal(0);
   protected readonly productSortBy = signal('name');
   protected readonly productSortOrder = signal<'asc' | 'desc'>('asc');
+  protected readonly savedViewResource = this.productType === 'variant' ? 'admin.product-variants' : 'admin.products';
+  protected readonly savedConfiguration = computed<SavedViewConfiguration>(() => buildProductViewConfiguration({
+    search: this.productSearch(), sortBy: this.productSortBy(), sortOrder: this.productSortOrder(),
+  }));
   protected readonly editingProductId = signal<string | null>(null);
   protected readonly selectedImage = signal<File | null>(null);
   protected readonly productImagePreview = signal<string | null>(null);
@@ -291,6 +300,12 @@ export class ProductManagementPage implements OnDestroy, OnInit {
     return fields.map((field) => labels[field] ?? field).join(', ');
   }
 
+  protected applySavedView(configuration: SavedViewConfiguration): void {
+    const filters = parseProductViewConfiguration(configuration);
+    this.productSearch.set(filters.search); this.productSortBy.set(filters.sortBy); this.productSortOrder.set(filters.sortOrder);
+    this.productPage.set(1);
+    this.loadProducts();
+  }
   protected searchProducts(search: string): void {
     this.productSearch.set(search);
     this.productPage.set(1);

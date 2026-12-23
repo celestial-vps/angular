@@ -1,0 +1,54 @@
+<main class="pck-page">
+  <header class="pck-header">
+    <a routerLink="/" class="pck-back">&larr; Kembali</a>
+    <h1>Cek Harga</h1>
+    <label class="pck-warehouse">Gudang / toko
+      <select [ngModel]="warehouseId()" (ngModelChange)="setWarehouse($event)" aria-label="Pilih gudang cek harga">
+        @for (warehouse of warehouses(); track warehouse.id) { <option [value]="warehouse.id">{{ warehouse.code }} - {{ warehouse.name }}</option> }
+      </select>
+    </label>
+  </header>
+
+  <form class="pck-scan" (ngSubmit)="lookup()">
+    <label for="pckCode">Pindai barcode atau ketik SKU</label>
+    <div class="pck-scan-row">
+      <input #codeInput id="pckCode" name="pckCode" autocomplete="off" inputmode="text" maxlength="120"
+        [ngModel]="code()" (ngModelChange)="code.set($event)" placeholder="Arahkan barcode ke pemindai" />
+      <button type="submit" [disabled]="loading() || !code().trim()">Cek</button>
+    </div>
+  </form>
+
+  <section class="pck-result" aria-live="polite">
+    @if (loading()) {
+      <p class="pck-muted">Mencari produk...</p>
+    } @else if (errorMessage()) {
+      <p class="pck-error" role="alert">{{ errorMessage() }}</p>
+    } @else if (result(); as check) {
+      <article class="pck-card">
+        <p class="pck-sku">{{ check.item.sku }}@if (check.item.barcode) { &middot; {{ check.item.barcode }} }</p>
+        <h2>{{ check.item.name }}</h2>
+        @if (check.item.itemType === 'product' && currentPrice(check) !== null) {
+          <p class="pck-price">{{ formatMoney(currentPrice(check)) }} <small>/ {{ check.item.unit }}</small></p>
+          @if (hasSpecialPrice(check)) { <p class="pck-was">Harga normal {{ formatMoney(basePrice(check) ?? 0) }}</p> }
+        } @else if (check.item.itemType !== 'product') {
+          <p class="pck-muted">Bahan baku, tidak dijual di kasir.</p>
+        } @else {
+          <p class="pck-muted">Harga belum diatur.</p>
+        }
+        <p class="pck-stock" [class.empty]="(stockHere(check) ?? 0) <= 0">
+          @if (stockHere(check) === null) { Stok di gudang ini tidak tersedia }
+          @else if ((stockHere(check) ?? 0) > 0) { Stok tersedia: {{ stockHere(check) }} {{ check.item.unit }} }
+          @else { Stok habis di gudang ini }
+        </p>
+        @if ((stockHere(check) ?? 0) <= 0 && otherStock(check).length) {
+          <ul class="pck-other">
+            @for (row of otherStock(check); track row.warehouseId) { <li>{{ row.warehouseName }}: {{ row.available }} {{ check.item.unit }}</li> }
+          </ul>
+        }
+        <p class="pck-note">Promo keranjang dan diskon member dihitung saat pembayaran di kasir.</p>
+      </article>
+    } @else {
+      <p class="pck-muted">Pindai produk untuk melihat harga dan stok.</p>
+    }
+  </section>
+</main>

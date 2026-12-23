@@ -1,6 +1,7 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  computed,
   inject,
   OnDestroy,
   OnInit,
@@ -10,6 +11,11 @@ import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { switchMap, throwError } from 'rxjs';
 import { AuthService } from '../../../../core/auth/auth.service';
+import { SavedViewConfiguration } from '../../../../core/data-access/saved-views-api.service';
+import { SavedViewsBar } from '../../../../shared/ui/saved-views/saved-views-bar';
+import { TaxIdentityFields } from '../../../../shared/ui/tax-identity-fields/tax-identity-fields';
+import { emptyTaxIdentityDraft, TaxIdentityDraft, taxIdentityDraftFrom, taxIdentityError, taxIdentityRequest } from '../../../../shared/utils/tax-identity';
+import { buildCustomerViewConfiguration, parseCustomerViewConfiguration } from './customer-saved-view';
 import { CUSTOMER_REPOSITORY } from '../../application/customer-repository.token';
 import { POS_REPOSITORY } from '../../../pos/application/pos-repository.token';
 import { User } from '../../../../shared/models/identity.models';
@@ -46,6 +52,8 @@ interface CustomerDraft {
   salesmanSearch: string;
   salesmanId: string;
   active: boolean;
+  /** null when the record was loaded without tax data; the fields are then neither shown nor sent. */
+  tax: TaxIdentityDraft | null;
 }
 
 const emptyDraft = (): CustomerDraft => ({
@@ -64,6 +72,7 @@ const emptyDraft = (): CustomerDraft => ({
   salesmanSearch: '',
   salesmanId: '',
   active: true,
+  tax: emptyTaxIdentityDraft(),
 });
 
 const customerImportColumns: SpreadsheetImportColumn[] = [
@@ -93,6 +102,8 @@ const customerImportColumns: SpreadsheetImportColumn[] = [
     UiSortHeader,
     SpreadsheetImport,
     UiSpinner,
+    SavedViewsBar,
+    TaxIdentityFields,
   ],
   selector: 'app-customers-page',
   templateUrl: './customers-page.html',
@@ -117,6 +128,9 @@ export class CustomersPage implements OnDestroy, OnInit {
   protected readonly total = signal(0);
   protected readonly sortBy = signal('name');
   protected readonly sortOrder = signal<'asc' | 'desc'>('asc');
+  protected readonly savedConfiguration = computed<SavedViewConfiguration>(() => buildCustomerViewConfiguration({
+    search: this.search(), sortBy: this.sortBy(), sortOrder: this.sortOrder(),
+  }));
   protected readonly loading = signal(false);
   protected readonly saving = signal(false);
   protected readonly deactivatingId = signal<string | null>(null);
@@ -150,6 +164,12 @@ export class CustomersPage implements OnDestroy, OnInit {
     this.loadCustomers();
   }
 
+  protected applySavedView(configuration: SavedViewConfiguration): void {
+    const filters = parseCustomerViewConfiguration(configuration);
+    this.search.set(filters.search); this.sortBy.set(filters.sortBy); this.sortOrder.set(filters.sortOrder);
+    this.page.set(1);
+    this.loadCustomers();
+  }
   protected loadCustomers(): void {
     this.loading.set(true);
     this.customersRepository
@@ -186,6 +206,11 @@ export class CustomersPage implements OnDestroy, OnInit {
 
   protected save(): void {
     const form = this.draft();
+    const taxError = form.tax ? taxIdentityError(form.tax) : null;
+    if (taxError) {
+      this.errorMessage.set(taxError);
+      return;
+    }
     const phone = normalizePhoneNumber(form.phone);
     if (!phone) {
       this.errorMessage.set(
@@ -209,6 +234,7 @@ export class CustomersPage implements OnDestroy, OnInit {
       longitude: form.longitude,
       salesmanId: form.salesmanId,
       active: form.active,
+      ...(form.tax ? taxIdentityRequest(form.tax) : {}),
     };
     const id = this.editingId();
     this.saving.set(true);
@@ -313,6 +339,7 @@ export class CustomersPage implements OnDestroy, OnInit {
       salesmanSearch: customer.salesmanName ?? '',
       salesmanId: customer.salesmanId,
       active: customer.active,
+      tax: customer.taxIdentity ? taxIdentityDraftFrom(customer.taxIdentity) : null,
     });
     this.searchSalesmen(customer.salesmanName ?? '');
   }

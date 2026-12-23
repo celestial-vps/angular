@@ -1,0 +1,65 @@
+<app-admin-shell title="Replenishment & Draf PO" description="Buat draf PO dari aturan reorder dan lihat rekomendasi transfer stok antar cabang." eyebrow="PERSEDIAAN" [errorMessage]="errorMessage()" [successMessage]="successMessage()" (logout)="logout()" (dismissError)="dismissError()" (dismissSuccess)="dismissSuccess()">
+  <section class="rp-card">
+    <h2>Draf PO dari rencana reorder</h2>
+    <p>Sistem mengevaluasi item yang punya aturan reorder per gudang. Target stok adalah nilai terbesar antara titik reorder dan kebutuhan 21 hari (dari penjualan 90 hari terakhir). Stok tersedia dan PO yang sedang berjalan (draft, dipesan, diterima sebagian) dihitung lebih dulu. Item digabung per vendor dan gudang. Item tanpa vendor aktif dilewati.</p>
+    <div class="rp-form">
+      <label>Gudang
+        <select [ngModel]="warehouseId()" (ngModelChange)="warehouseId.set($event)">
+          <option value="">Semua gudang yang dapat diakses</option>
+          @for (warehouse of warehouses(); track warehouse.id) { <option [value]="warehouse.id">{{ warehouse.code }} - {{ warehouse.name }}</option> }
+        </select>
+      </label>
+      <button type="button" class="primary" [disabled]="creating()" (click)="createDrafts()">{{ creating() ? 'Membuat draf...' : 'Buat draf PO' }}</button>
+    </div>
+
+    @if (result(); as plan) {
+      <div class="rp-result" role="status">
+        <p><strong>{{ plan.createdOrders.length }}</strong> draf PO dibuat.
+          @if (plan.evaluatedItems !== undefined) { {{ plan.evaluatedItems }} item dievaluasi. }
+          @if (plan.skippedItems > 0) { <span class="warn">{{ plan.skippedItems }} item dilewati karena tidak punya vendor aktif.</span> }
+        </p>
+        @if (!plan.createdOrders.length) { <p>{{ reasonText(plan.reason) }}</p> }
+        @for (order of plan.createdOrders; track order.id) {
+          <article class="rp-order">
+            <header><strong>{{ orderTitle(order) }}</strong><span class="pill">{{ order.status }}</span><span>{{ lineTotal(order) | currency: 'IDR' : 'symbol-narrow' : '1.0-0' }}</span></header>
+            <ul>
+              @for (line of order.items; track line.id) { <li>{{ lineName(line) }} - {{ num(line.orderedQuantity) | number: '1.0-3' }} x {{ num(line.unitCost) | currency: 'IDR' : 'symbol-narrow' : '1.0-0' }}</li> }
+            </ul>
+          </article>
+        }
+        @if (plan.createdOrders.length) { <a routerLink="/admin/inventory-operations/purchase-orders">Buka daftar PO untuk meninjau dan memesan</a> }
+      </div>
+    }
+  </section>
+
+  <section class="rp-card">
+    <div class="rp-title">
+      <div><h2>Rekomendasi transfer antar cabang</h2><p>Cabang dengan stok di atas titik reorder dapat memasok cabang yang stoknya di bawah titik reorder. Hanya rekomendasi, belum ada transfer yang dibuat.</p></div>
+      <div class="rp-form compact">
+        <label>Kuantitas minimum<input type="number" min="0" [ngModel]="minimumQuantity()" (ngModelChange)="setMinimum($event)" /></label>
+        <button type="button" (click)="loadRecommendations(1)">Tampilkan</button>
+      </div>
+    </div>
+    @if (loading()) { <p role="status">Memuat rekomendasi...</p> }
+    <div class="table-scroll"><table>
+      <thead><tr><th>Barang</th><th>Dari</th><th>Stok sumber</th><th>Ke</th><th>Stok tujuan</th><th>Kekurangan</th><th>Disarankan</th></tr></thead>
+      <tbody>
+        @for (row of recommendations(); track row.sourceWarehouseId + row.destinationWarehouseId + row.itemId) {
+          <tr>
+            <td>{{ row.itemName || row.itemId }}<br /><small>{{ row.sku || '-' }}</small></td>
+            <td>{{ row.sourceBranchCode }} - {{ row.sourceWarehouseName }}</td><td>{{ num(row.sourceAvailable) | number: '1.0-3' }} {{ row.unit }}</td>
+            <td>{{ row.destinationBranchCode }} - {{ row.destinationWarehouseName }}</td><td>{{ num(row.destinationAvailable) | number: '1.0-3' }} {{ row.unit }}</td>
+            <td>{{ num(row.destinationShortage) | number: '1.0-3' }}</td><td><strong>{{ num(row.recommendedQuantity) | number: '1.0-3' }} {{ row.unit }}</strong></td>
+          </tr>
+        } @empty { <tr><td colspan="7">Tidak ada rekomendasi transfer saat ini.</td></tr> }
+      </tbody>
+    </table></div>
+    @if (total() > 25) {
+      <div class="rp-pager">
+        <button type="button" [disabled]="page() <= 1" (click)="goToPage(page() - 1)">Sebelumnya</button>
+        <span>Halaman {{ page() }} dari {{ lastPage() }}</span>
+        <button type="button" [disabled]="page() >= lastPage()" (click)="goToPage(page() + 1)">Berikutnya</button>
+      </div>
+    }
+  </section>
+</app-admin-shell>

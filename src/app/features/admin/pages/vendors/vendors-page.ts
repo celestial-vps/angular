@@ -29,6 +29,8 @@ import { apiErrorMessage } from '../../../../shared/utils/api-error-message';
 import { normalizePhoneNumber } from '../../../../shared/utils/normalize-phone-number';
 import { SpreadsheetRecord } from '../../../../shared/utils/spreadsheet';
 import { formatMoney } from '../../../../shared/utils/format-money';
+import { emptyTaxIdentityDraft, formatTaxNumber, TaxIdentityDraft, taxIdentityDraftFrom, taxIdentityError, taxIdentityRequest } from '../../../../shared/utils/tax-identity';
+import { TaxIdentityFields } from '../../../../shared/ui/tax-identity-fields/tax-identity-fields';
 import { User } from '../../../../shared/models/identity.models';
 
 interface VendorDraft {
@@ -38,6 +40,7 @@ interface VendorDraft {
   address: string;
   notes: string;
   active: boolean;
+  tax: TaxIdentityDraft;
 }
 
 interface ContractLineDraft {
@@ -75,6 +78,7 @@ const emptyDraft = (): VendorDraft => ({
   address: '',
   notes: '',
   active: true,
+  tax: emptyTaxIdentityDraft(),
 });
 
 const vendorImportColumns: SpreadsheetImportColumn[] = [
@@ -101,6 +105,7 @@ const vendorImportColumns: SpreadsheetImportColumn[] = [
     UiSortHeader,
     SpreadsheetImport,
     UiSpinner,
+    TaxIdentityFields,
   ],
   selector: 'app-vendors-page',
   styleUrl: './vendors-page.scss',
@@ -115,6 +120,7 @@ export class VendorsPage implements OnInit {
   private readonly rawMaterialsApi = inject(RawMaterialApiService);
   private readonly router = inject(Router);
   protected readonly formatMoney = formatMoney;
+  protected readonly formatTaxNumber = formatTaxNumber;
 
   protected readonly vendors = signal<Vendor[]>([]);
   protected readonly supplierAccounts = signal<User[]>([]);
@@ -333,6 +339,11 @@ export class VendorsPage implements OnInit {
 
   protected save(): void {
     const form = this.draft();
+    const taxError = taxIdentityError(form.tax);
+    if (taxError) {
+      this.errorMessage.set(taxError);
+      return;
+    }
     const phone = form.phone.trim() ? normalizePhoneNumber(form.phone) : null;
     if (form.phone.trim() && !phone) {
       this.errorMessage.set(
@@ -348,6 +359,7 @@ export class VendorsPage implements OnInit {
       address: form.address.trim() || null,
       notes: form.notes.trim() || null,
       active: form.active,
+      ...taxIdentityRequest(form.tax),
     };
     const id = this.editingId();
     this.saving.set(true);
@@ -410,6 +422,7 @@ export class VendorsPage implements OnInit {
       address: vendor.address ?? '',
       notes: vendor.notes ?? '',
       active: vendor.active,
+      tax: taxIdentityDraftFrom(vendor),
     });
   }
 

@@ -5,6 +5,7 @@ import { of } from 'rxjs';
 import { AuthService } from '../../../../core/auth/auth.service';
 import { CUSTOMER_REPOSITORY } from '../../application/customer-repository.token';
 import { POS_REPOSITORY } from '../../../pos/application/pos-repository.token';
+import { SavedViewsApiService } from '../../../../core/data-access/saved-views-api.service';
 import { CustomersPage } from './customers-page';
 
 describe('CustomersPage', () => {
@@ -27,9 +28,10 @@ describe('CustomersPage', () => {
       imports: [CustomersPage],
       providers: [
         provideRouter([]),
+        { provide: SavedViewsApiService, useValue: { list: () => of([]), save: vi.fn(), remove: vi.fn() } },
         {
           provide: AuthService,
-          useValue: { user: signal(null), logout: () => of(undefined) },
+          useValue: { user: signal(null), logout: () => of(undefined), loadPermissions: () => of([]), permissions: signal<string[]>([]) },
         },
         {
           provide: CUSTOMER_REPOSITORY,
@@ -71,9 +73,10 @@ describe('CustomersPage', () => {
       imports: [CustomersPage],
       providers: [
         provideRouter([]),
+        { provide: SavedViewsApiService, useValue: { list: () => of([]), save: vi.fn(), remove: vi.fn() } },
         {
           provide: AuthService,
-          useValue: { user: signal(null), logout: () => of(undefined) },
+          useValue: { user: signal(null), logout: () => of(undefined), loadPermissions: () => of([]), permissions: signal<string[]>([]) },
         },
         {
           provide: CUSTOMER_REPOSITORY,

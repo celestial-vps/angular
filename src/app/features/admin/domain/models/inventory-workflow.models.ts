@@ -145,6 +145,10 @@ export interface FulfillmentOrder {
     carrier: string;
     trackingNumber: string;
     status: 'shipped' | 'delivered' | 'cancelled';
+    /** Courier provider link, set once the shipment is booked with a courier (e.g. 'biteship'). */
+    carrierProvider?: string | null;
+    providerShipmentId?: string | null;
+    providerTrackingId?: string | null;
     shippedAt: string;
     deliveredAt: string | null;
     items: Array<{

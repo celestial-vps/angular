@@ -14,6 +14,7 @@ import {
   AccountingJournalRequest,
   AccountingOpenItem,
   AccountingOpenItemKind,
+  AccountingPayablesAging,
   AccountingReceivableAging,
   AccountingReceivableFollowUp,
   AccountingPeriod,
@@ -26,7 +27,13 @@ import {
   AccountingReport,
   AccountingReportType,
   AccountingParty,
-  AccountingSettings
+  AccountingSettings,
+  AccountingSettlementResult,
+  AccountingWithholdingRegister,
+  AccountingWithholdingRequest,
+  VatInputInvoice,
+  VatInputInvoiceRequest,
+  VatReturnSummary
 } from '../../features/admin/domain/models/accounting.models';
 import { AccountingRepository } from '../../features/admin/domain/accounting-repository';
 
@@ -105,6 +112,9 @@ export class AccountingApiService implements AccountingRepository {
   createJournal(input: AccountingJournalRequest): Observable<AccountingJournal> {
     return this.http.post<AccountingJournal>(`${this.baseUrl}/journals`, input);
   }
+  reverseJournal(id: string, input: { entryDate: string; reason: string }): Observable<AccountingJournal> {
+    return this.http.post<AccountingJournal>(`${this.baseUrl}/journals/${encodeURIComponent(id)}/reverse`, input);
+  }
 
   getUnpostedJournalDrafts(): Observable<AccountingJournalDraft[]> {
     return this.http.get<AccountingJournalDraft[]>(`${this.baseUrl}/journal-drafts`);
@@ -177,6 +187,13 @@ export class AccountingApiService implements AccountingRepository {
     return this.http.get<AccountingOpenItem[]>(`${this.baseUrl}/open-items/${kind}`);
   }
 
+  getPayablesAging(filter: { asOf?: string; vendorId?: string } = {}): Observable<AccountingPayablesAging> {
+    let params = new HttpParams();
+    if (filter.asOf) params = params.set('asOf', filter.asOf);
+    if (filter.vendorId) params = params.set('vendorId', filter.vendorId);
+    return this.http.get<AccountingPayablesAging>(`${this.baseUrl}/payables/aging`, { params });
+  }
+
   getReceivablesAging(asOf?: string): Observable<AccountingReceivableAging> {
     const params = asOf ? new HttpParams().set('asOf', asOf) : undefined;
     return this.http.get<AccountingReceivableAging>(`${this.baseUrl}/receivables/aging`, { params });
@@ -199,11 +216,28 @@ export class AccountingApiService implements AccountingRepository {
 
   settleOpenItem(id: string, input: {
     paidAt: string; amount: string; paymentMethod: 'cash' | 'bank_transfer' | 'card' | 'qris' | 'edc';
-  }): Observable<{ id: string; settledAmount: string; outstandingAmount: string; status: 'open' | 'partial' | 'paid' }> {
-    return this.http.post<{ id: string; settledAmount: string; outstandingAmount: string; status: 'open' | 'partial' | 'paid' }>(
-      `${this.baseUrl}/open-items/${id}/payments`,
-      input
-    );
+    withholding?: AccountingWithholdingRequest | null;
+  }): Observable<AccountingSettlementResult> {
+    return this.http.post<AccountingSettlementResult>(`${this.baseUrl}/open-items/${id}/payments`, input);
+  }
+  getTaxWithholdings(period: string): Observable<AccountingWithholdingRegister> {
+    return this.http.get<AccountingWithholdingRegister>(`${this.baseUrl}/tax-withholdings`, { params: { period } });
+  }
+  getVatReturn(period: string): Observable<VatReturnSummary> {
+    return this.http.get<VatReturnSummary>(`${this.baseUrl}/vat/returns`, { params: { period } });
+  }
+  getVatInputInvoices(period: string, includeVoid = false): Observable<VatInputInvoice[]> {
+    return this.http.get<VatInputInvoice[]>(`${this.baseUrl}/vat/input-invoices`, { params: { period, includeVoid } });
+  }
+  createVatInputInvoice(input: VatInputInvoiceRequest): Observable<VatInputInvoice> {
+    return this.http.post<VatInputInvoice>(`${this.baseUrl}/vat/input-invoices`, input);
+  }
+  voidVatInputInvoice(id: string, reason: string): Observable<VatInputInvoice> {
+    return this.http.patch<VatInputInvoice>(`${this.baseUrl}/vat/input-invoices/${encodeURIComponent(id)}/void`, { reason });
+  }
+  setWithholdingCertificate(id: string, certificateNumber: string): Observable<{ id: string; certificateNumber: string | null }> {
+    return this.http.patch<{ id: string; certificateNumber: string | null }>(
+      `${this.baseUrl}/tax-withholdings/${encodeURIComponent(id)}/certificate`, { certificateNumber });
   }
 
   getAssets(): Observable<AccountingAsset[]> {

@@ -1,0 +1,52 @@
+<app-admin-shell title="Katalog API" description="Daftar endpoint, izin akses, parameter, dan contoh request yang terdokumentasi di platform." eyebrow="PLATFORM" [errorMessage]="errorMessage()" [successMessage]="successMessage()" (logout)="logout()" (dismissError)="dismissError()" (dismissSuccess)="dismissSuccess()">
+  <section class="cat-card">
+    @if (document(); as doc) {
+      <div class="cat-title">
+        <div><h2>{{ doc.info.title }} <small>v{{ doc.info.version }} - OpenAPI {{ doc.openapi }}</small></h2><p>{{ doc.info.description }}</p></div>
+        <button type="button" (click)="download()">Unduh JSON</button>
+      </div>
+    }
+    <div class="cat-form">
+      <label>Cari<input [ngModel]="search()" (ngModelChange)="search.set($event)" placeholder="path, ringkasan, atau izin" /></label>
+      <label>Kelompok
+        <select [ngModel]="group()" (ngModelChange)="group.set($event)">
+          <option value="">Semua</option>
+          @for (item of groups(); track item) { <option [value]="item">{{ item }}</option> }
+        </select>
+      </label>
+      <button type="button" (click)="load()">Muat ulang</button>
+    </div>
+    @if (loading()) { <p role="status">Memuat katalog...</p> }
+    <p class="cat-count">{{ filtered().length }} dari {{ entries().length }} endpoint</p>
+    <ul class="cat-list">
+      @for (entry of filtered(); track entry.key) {
+        <li>
+          <button type="button" class="cat-row" [attr.aria-expanded]="expanded() === entry.key" (click)="toggle(entry.key)">
+            <span [class]="'method m-' + entry.method.toLowerCase()">{{ entry.method }}</span>
+            <code>{{ entry.path }}</code>
+            <span class="summary">{{ entry.operation.summary }}</span>
+          </button>
+          @if (expanded() === entry.key) {
+            <div class="cat-detail">
+              <p><strong>Izin:</strong> {{ (entry.operation['x-permissions'] ?? ['tidak disebutkan']).join(', ') }}</p>
+              @if (entry.operation.parameters?.length) {
+                <table>
+                  <thead><tr><th>Parameter</th><th>Lokasi</th><th>Tipe</th><th>Wajib</th></tr></thead>
+                  <tbody>
+                    @for (param of entry.operation.parameters; track param.name) {
+                      <tr><td>{{ param.name }}</td><td>{{ param.in }}</td><td>{{ param.schema?.type || '-' }}{{ param.schema?.format ? ' (' + param.schema?.format + ')' : '' }}</td><td>{{ param.required ? 'Ya' : 'Tidak' }}</td></tr>
+                    }
+                  </tbody>
+                </table>
+              }
+              @if (hasExample(entry)) { <h3>Contoh body</h3><pre>{{ entry.example | json }}</pre> }
+              <h3>Respons</h3>
+              <ul>@for (item of entry.operation.responses | keyvalue; track item.key) { <li>{{ item.key }}: {{ item.value.description }}</li> }</ul>
+              <div class="cat-actions"><button type="button" (click)="copy(curl(entry))">Salin cURL</button></div>
+            </div>
+          }
+        </li>
+      } @empty { <li class="cat-empty">Tidak ada endpoint yang cocok.</li> }
+    </ul>
+  </section>
+</app-admin-shell>

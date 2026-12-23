@@ -1,0 +1,209 @@
+<app-admin-shell title="Tata Kelola Akses & Analitik" description="Tinjau akses pengguna, setujui ekspor data sensitif, kelola KPI, dan pantau anomali penjualan serta harga vendor." eyebrow="PLATFORM" [errorMessage]="errorMessage()" [successMessage]="successMessage()" (logout)="logout()" (dismissError)="dismissError()" (dismissSuccess)="dismissSuccess()">
+  <nav class="gov-tabs" aria-label="Bagian tata kelola">
+    @for (item of tabs; track item.key) {
+      <button type="button" [class.active]="tab() === item.key" [attr.aria-current]="tab() === item.key ? 'page' : null" (click)="selectTab(item.key)">{{ item.label }}</button>
+    }
+  </nav>
+  @if (loading()) { <p class="gov-loading" role="status">Memuat data...</p> }
+
+  @switch (tab()) {
+    @case ('access') {
+      <section class="gov-card">
+        <h2>Buat tinjauan akses</h2>
+        <p>Setiap pengguna aktif dan perannya akan masuk daftar tinjauan. Setiap item harus diputuskan sebelum tinjauan dapat ditutup.</p>
+        <div class="gov-form">
+          <label>Nama tinjauan<input [ngModel]="campaignDraft().name" (ngModelChange)="updateCampaignDraft('name', $event)" maxlength="160" placeholder="contoh: Tinjauan akses Q3" /></label>
+          <label>Batas waktu<input type="date" [ngModel]="campaignDraft().dueAt" (ngModelChange)="updateCampaignDraft('dueAt', $event)" /></label>
+          <button type="button" [disabled]="saving()" (click)="createCampaign()">Mulai tinjauan</button>
+        </div>
+      </section>
+      <section class="gov-card">
+        <h2>Daftar tinjauan</h2>
+        <div class="table-scroll"><table>
+          <thead><tr><th>Nama</th><th>Status</th><th>Progres</th><th>Batas waktu</th><th></th></tr></thead>
+          <tbody>
+            @for (campaign of campaigns(); track campaign.id) {
+              <tr>
+                <td>{{ campaign.name }}</td>
+                <td><span class="pill" [class.done]="campaign.status === 'completed'">{{ campaign.status === 'open' ? 'Berjalan' : 'Selesai' }}</span></td>
+                <td>{{ campaign.reviewedCount }} / {{ campaign.itemCount }}</td>
+                <td>{{ campaign.dueAt ? (campaign.dueAt | date: 'dd MMM yyyy') : '-' }}</td>
+                <td><button type="button" (click)="openCampaign(campaign)">Buka</button></td>
+              </tr>
+            } @empty { <tr><td colspan="5">Belum ada tinjauan akses.</td></tr> }
+          </tbody>
+        </table></div>
+      </section>
+      @if (selectedCampaign(); as campaign) {
+        <section class="gov-card">
+          <div class="gov-title">
+            <div><h2>{{ campaign.name }}</h2><p>{{ pendingDecisionCount() }} item belum diputuskan.</p></div>
+            @if (campaign.status === 'open') {
+              <button type="button" [disabled]="saving() || pendingDecisionCount() > 0" (click)="completeCampaign()">Tutup tinjauan</button>
+            }
+          </div>
+          <div class="table-scroll"><table>
+            <thead><tr><th>Pengguna</th><th>Peran</th><th>Keputusan</th><th>Catatan</th><th></th></tr></thead>
+            <tbody>
+              @for (item of reviewItems(); track item.id) {
+                <tr>
+                  <td>{{ item.name }}<br /><small>{{ item.email }}</small></td>
+                  <td>{{ item.roleCode }}</td>
+                  <td>
+                    <select [disabled]="campaign.status !== 'open'" [ngModel]="itemDrafts()[item.id]?.decision" (ngModelChange)="updateItemDraft(item.id, 'decision', $event)" [attr.aria-label]="'Keputusan untuk ' + item.name">
+                      <option value="retain">Pertahankan</option><option value="change">Ubah akses</option><option value="revoke">Cabut akses</option>
+                    </select>
+                  </td>
+                  <td><input [disabled]="campaign.status !== 'open'" [ngModel]="itemDrafts()[item.id]?.note" (ngModelChange)="updateItemDraft(item.id, 'note', $event)" maxlength="500" [attr.aria-label]="'Catatan untuk ' + item.name" /></td>
+                  <td>
+                    @if (campaign.status === 'open') { <button type="button" [disabled]="saving()" (click)="saveDecision(item)">{{ item.decision ? 'Perbarui' : 'Simpan' }}</button> }
+                    @else if (item.reviewedAt) { <small>{{ item.reviewedAt | date: 'dd MMM yyyy' }}</small> }
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table></div>
+          <p class="gov-hint">Keputusan "Cabut akses" atau "Ubah akses" hanya dicatat di sini. Perubahan peran dilakukan terpisah di menu Pengguna.</p>
+        </section>
+      }
+    }
+
+    @case ('exports') {
+      <section class="gov-card">
+        <h2>Ajukan ekspor data sensitif</h2>
+        <p>Persetujuan harus dari admin lain dan hanya berlaku sementara.</p>
+        <div class="gov-form">
+          <label>Jenis ekspor<input [ngModel]="exportDraft().exportType" (ngModelChange)="updateExportDraft('exportType', $event)" maxlength="80" placeholder="contoh: customers.full" /></label>
+          <label class="wide">Alasan<input [ngModel]="exportDraft().reason" (ngModelChange)="updateExportDraft('reason', $event)" maxlength="500" /></label>
+          <button type="button" [disabled]="saving()" (click)="submitExport()">Ajukan</button>
+        </div>
+      </section>
+      <section class="gov-card">
+        <div class="gov-title"><h2>Permintaan ekspor</h2>
+          <label class="inline">Catatan keputusan<input [ngModel]="decisionNote()" (ngModelChange)="decisionNote.set($event)" maxlength="500" /></label>
+        </div>
+        <div class="table-scroll"><table>
+          <thead><tr><th>Jenis</th><th>Alasan</th><th>Status</th><th>Diajukan</th><th>Kedaluwarsa</th><th></th></tr></thead>
+          <tbody>
+            @for (request of exportRequests(); track request.id) {
+              <tr>
+                <td>{{ request.exportType }}</td>
+                <td class="wrap">{{ request.reason }}</td>
+                <td><span class="pill" [class.done]="request.status === 'completed' || request.status === 'approved'" [class.bad]="request.status === 'rejected'">{{ request.status }}</span></td>
+                <td>{{ request.createdAt | date: 'dd MMM yyyy HH:mm' }}</td>
+                <td>{{ request.expiresAt ? (request.expiresAt | date: 'dd MMM yyyy HH:mm') : '-' }}</td>
+                <td class="actions">
+                  @if (canDecide(request)) {
+                    <button type="button" [disabled]="saving()" (click)="decideExport(request, 'approved')">Setujui</button>
+                    <button type="button" [disabled]="saving()" (click)="decideExport(request, 'rejected')">Tolak</button>
+                  } @else if (request.status === 'pending') { <small>Menunggu admin lain</small> }
+                  @if (canConsume(request)) { <button type="button" [disabled]="saving()" (click)="consumeExport(request)">Tandai terpakai</button> }
+                </td>
+              </tr>
+            } @empty { <tr><td colspan="6">Belum ada permintaan ekspor.</td></tr> }
+          </tbody>
+        </table></div>
+      </section>
+    }
+
+    @case ('kpi') {
+      <section class="gov-card">
+        <div class="gov-title"><h2>Ringkasan KPI</h2>
+          <div class="gov-form compact">
+            <label>Dari<input type="date" [ngModel]="kpiRange().from" (ngModelChange)="updateKpiRange('from', $event)" /></label>
+            <label>Sampai<input type="date" [ngModel]="kpiRange().to" (ngModelChange)="updateKpiRange('to', $event)" /></label>
+            <button type="button" (click)="loadKpiSummary()">Tampilkan</button>
+          </div>
+        </div>
+        <div class="kpi-grid">
+          @for (kpi of kpiValues(); track kpi.code) {
+            <article class="kpi">
+              <span>{{ kpi.label }}</span>
+              <strong>
+                @if (isMoney(kpi.metric)) { {{ num(kpi.value) | currency: 'IDR' : 'symbol-narrow' : '1.0-0' }} }
+                @else if (isPercent(kpi.metric)) { {{ num(kpi.value) | number: '1.0-1' }}% }
+                @else { {{ num(kpi.value) | number: '1.0-0' }} }
+              </strong>
+              <small>{{ metricLabel(kpi.metric) }}</small>
+            </article>
+          } @empty { <p>Belum ada KPI aktif.</p> }
+        </div>
+      </section>
+      <section class="gov-card">
+        <h2>Tambah definisi KPI</h2>
+        <div class="gov-form">
+          <label>Kode<input [ngModel]="kpiDraft().code" (ngModelChange)="updateKpiDraft('code', $event)" maxlength="60" placeholder="contoh: net-sales" /></label>
+          <label>Label<input [ngModel]="kpiDraft().label" (ngModelChange)="updateKpiDraft('label', $event)" maxlength="120" /></label>
+          <label>Metrik<select [ngModel]="kpiDraft().metric" (ngModelChange)="updateKpiDraft('metric', $event)">@for (metric of metrics; track metric.value) { <option [value]="metric.value">{{ metric.label }}</option> }</select></label>
+          <label>Urutan<input type="number" min="0" [ngModel]="kpiDraft().displayOrder" (ngModelChange)="updateKpiDraft('displayOrder', +$event)" /></label>
+          <button type="button" [disabled]="saving()" (click)="createKpi()">Simpan KPI</button>
+        </div>
+        <div class="table-scroll"><table>
+          <thead><tr><th>Kode</th><th>Label</th><th>Metrik</th><th>Status</th></tr></thead>
+          <tbody>
+            @for (kpi of kpiDefinitions(); track kpi.id) { <tr><td>{{ kpi.code }}</td><td>{{ kpi.label }}</td><td>{{ metricLabel(kpi.metric) }}</td><td>{{ kpi.active ? 'Aktif' : 'Nonaktif' }}</td></tr> }
+            @empty { <tr><td colspan="4">Belum ada definisi KPI.</td></tr> }
+          </tbody>
+        </table></div>
+      </section>
+    }
+
+    @case ('anomalies') {
+      <section class="gov-card">
+        <div class="gov-title"><div><h2>Anomali penjualan 7 hari terakhir</h2><p>Hari dengan penjualan menyimpang minimal 2 simpangan baku dari rata-rata 35 hari terakhir.</p></div><button type="button" (click)="loadAnomalies()">Perbarui</button></div>
+        <div class="table-scroll"><table>
+          <thead><tr><th>Tanggal</th><th>Penjualan</th><th>Transaksi</th><th>Rata-rata dasar</th><th>Z-score</th><th>Arah</th></tr></thead>
+          <tbody>
+            @for (row of anomalies(); track row.day) {
+              <tr>
+                <td>{{ row.day | date: 'dd MMM yyyy' }}</td>
+                <td>{{ num(row.sales) | currency: 'IDR' : 'symbol-narrow' : '1.0-0' }}</td>
+                <td>{{ row.count }}</td>
+                <td>{{ num(row.baselineMean) | currency: 'IDR' : 'symbol-narrow' : '1.0-0' }}</td>
+                <td>{{ num(row.zScore) | number: '1.1-2' }}</td>
+                <td><span class="pill" [class.bad]="num(row.zScore) < 0" [class.done]="num(row.zScore) > 0">{{ num(row.zScore) > 0 ? 'Di atas normal' : 'Di bawah normal' }}</span></td>
+              </tr>
+            } @empty { <tr><td colspan="6">Tidak ada anomali penjualan dalam 7 hari terakhir.</td></tr> }
+          </tbody>
+        </table></div>
+      </section>
+    }
+
+    @case ('affinity') {
+      <section class="gov-card">
+        <div class="gov-title"><div><h2>Produk yang sering dibeli bersama</h2><p>Pasangan produk pada transaksi yang sama dalam 90 hari terakhir (100 teratas).</p></div><button type="button" (click)="loadAffinity()">Perbarui</button></div>
+        <div class="table-scroll"><table>
+          <thead><tr><th>Produk A</th><th>Produk B</th><th>Transaksi bersama</th></tr></thead>
+          <tbody>
+            @for (row of affinity(); track row.productA + row.productB) { <tr><td>{{ row.productAName || row.productA }}</td><td>{{ row.productBName || row.productB }}</td><td>{{ row.sharedOrders }}</td></tr> }
+            @empty { <tr><td colspan="3">Belum ada data pembelian bersama.</td></tr> }
+          </tbody>
+        </table></div>
+      </section>
+    }
+
+    @case ('vendors') {
+      <section class="gov-card">
+        <div class="gov-title"><div><h2>Perbandingan harga vendor</h2><p>Harga dari kontrak pemasok aktif. Harga terendah per item ditandai.</p></div>
+          <div class="gov-form compact">
+            <label>Jenis item<select [ngModel]="vendorType()" (ngModelChange)="setVendorType($event)"><option value="product">Produk</option><option value="raw-material">Bahan baku</option></select></label>
+          </div>
+        </div>
+        <div class="table-scroll"><table>
+          <thead><tr><th>Item</th><th>Vendor</th><th>Harga satuan</th><th>Tempo (hari)</th><th>Berlaku</th></tr></thead>
+          <tbody>
+            @for (row of vendorPrices(); track row.itemId + row.vendorId) {
+              <tr [class.best]="cheapest(row)">
+                <td>{{ row.itemName || row.itemId }}</td>
+                <td>{{ row.vendorName }}</td>
+                <td>{{ num(row.unitCost) | currency: 'IDR' : 'symbol-narrow' : '1.0-0' }} @if (cheapest(row)) { <span class="pill done">Terendah</span> }</td>
+                <td>{{ row.paymentTermDays ?? '-' }}</td>
+                <td>{{ row.startDate | date: 'dd MMM yyyy' }} - {{ row.endDate | date: 'dd MMM yyyy' }}</td>
+              </tr>
+            } @empty { <tr><td colspan="5">Belum ada kontrak pemasok aktif dengan harga.</td></tr> }
+          </tbody>
+        </table></div>
+      </section>
+    }
+  }
+</app-admin-shell>

@@ -41,6 +41,7 @@ import { UiFormField } from '../../../../shared/ui/form-field/ui-form-field';
 import { apiErrorMessage } from '../../../../shared/utils/api-error-message';
 import { downloadCsv } from '../../../../shared/utils/csv-export';
 import { formatMoney } from '../../../../shared/utils/format-money';
+import { estimatePph23, Pph23Category, PPH23_CATEGORY_OPTIONS } from '../../../../shared/utils/pph23';
 import { downloadXlsx, readSpreadsheetFile } from '../../../../shared/utils/spreadsheet';
 import { SpreadsheetImport, SpreadsheetImportColumn } from '../../../../shared/ui/spreadsheet-import/spreadsheet-import';
 import { SpreadsheetRecord } from '../../../../shared/utils/spreadsheet';
@@ -249,6 +250,15 @@ export class AccountingPage implements OnInit {
   protected readonly selectedOpenItemId = signal('');
   protected readonly paymentDraft = signal({
     paidAt: localDate(), amount: '', paymentMethod: 'cash' as AccountingPaymentMethod,
+    withhold: false, pph23Category: 'services' as Pph23Category, pph23Base: '', pph23ObjectCode: '',
+  });
+  protected readonly pph23Options = PPH23_CATEGORY_OPTIONS;
+  /** Estimate before saving; the API returns the actual amount (doubled when the vendor has no NPWP/NIK). */
+  protected readonly pph23Estimate = computed(() => {
+    const draft = this.paymentDraft();
+    const base = Number(draft.pph23Base || draft.amount);
+    const estimate = estimatePph23(draft.pph23Category, base);
+    return { ...estimate, net: Math.max(0, Number(draft.amount) - estimate.amount) };
   });
   protected readonly assetDraft = signal({
     equipmentId: '', residualValue: '0', usefulLifeMonths: 36,
@@ -325,6 +335,7 @@ export class AccountingPage implements OnInit {
     { key: 'accumulatedDepreciation', label: 'Akumulasi penyusutan' },
     { key: 'retainedEarnings', label: 'Laba ditahan' },
     { key: 'customerStoreCreditLiability', label: 'Liabilitas store credit pelanggan' },
+    { key: 'pph23Payable', label: 'Utang PPh 23 (dipotong dari pemasok)' },
   ];
 
   ngOnInit(): void {
@@ -694,6 +705,44 @@ export class AccountingPage implements OnInit {
         this.loadSection();
       },
       error: (error: unknown) => this.fail(error, 'Jurnal gagal disimpan.'),
+    });
+  }
+
+  protected readonly reversingJournalId = signal<string | null>(null);
+  protected readonly reversalDraft = signal({ entryDate: '', reason: '' });
+
+  protected canReverse(journal: AccountingJournal): boolean {
+    return !!journal.reversible && !journal.reversedByJournalId;
+  }
+  protected startReversal(journal: AccountingJournal): void {
+    const today = new Date().toISOString().slice(0, 10);
+    this.reversalDraft.set({ entryDate: today < journal.entryDate ? journal.entryDate : today, reason: '' });
+    this.reversingJournalId.set(journal.id);
+    this.errorMessage.set('');
+  }
+  protected cancelReversal(): void { this.reversingJournalId.set(null); }
+  protected updateReversalDraft(field: 'entryDate' | 'reason', value: string): void {
+    this.reversalDraft.update((draft) => ({ ...draft, [field]: value }));
+  }
+  protected reverseJournal(journal: AccountingJournal): void {
+    const draft = this.reversalDraft();
+    if (!draft.entryDate || draft.entryDate < journal.entryDate) {
+      this.errorMessage.set('Tanggal jurnal pembalik tidak boleh sebelum tanggal jurnal asal.');
+      return;
+    }
+    if (draft.reason.trim().length < 5) {
+      this.errorMessage.set('Isi alasan pembalikan minimal 5 karakter.');
+      return;
+    }
+    this.saving.set(true);
+    this.accounting.reverseJournal(journal.id, { entryDate: draft.entryDate, reason: draft.reason.trim() }).subscribe({
+      next: () => {
+        this.saving.set(false);
+        this.reversingJournalId.set(null);
+        this.successMessage.set(`Jurnal pembalik untuk "${journal.description}" diposting.`);
+        this.loadSection();
+      },
+      error: (error: unknown) => this.fail(error, 'Jurnal pembalik gagal diposting.'),
     });
   }
 
@@ -1231,13 +1280,34 @@ export class AccountingPage implements OnInit {
       this.errorMessage.set('Pilih tagihan dan masukkan jumlah pembayaran yang valid.');
       return;
     }
+    const withhold = draft.withhold && this.section() === 'payables';
+    if (withhold && draft.pph23Base && Number(draft.pph23Base) > Number(draft.amount)) {
+      this.errorMessage.set('DPP PPh 23 tidak boleh melebihi jumlah pembayaran (DPP tidak termasuk PPN).');
+      return;
+    }
+    if (withhold && draft.pph23ObjectCode.trim() && !/^\d{2}-\d{3}-\d{2}$/.test(draft.pph23ObjectCode.trim())) {
+      this.errorMessage.set('Kode objek pajak harus berformat 00-000-00, misalnya 24-104-01.');
+      return;
+    }
     this.saving.set(true);
     this.errorMessage.set('');
-    this.accounting.settleOpenItem(itemId, draft).subscribe({
-      next: () => {
-        this.successMessage.set('Pembayaran berhasil dicatat dan dijurnal.');
+    this.accounting.settleOpenItem(itemId, {
+      paidAt: draft.paidAt,
+      amount: draft.amount,
+      paymentMethod: draft.paymentMethod,
+      ...(withhold ? { withholding: {
+        category: draft.pph23Category,
+        ...(draft.pph23Base ? { baseAmount: String(draft.pph23Base) } : {}),
+        objectCode: draft.pph23ObjectCode.trim() || null,
+      } } : {}),
+    }).subscribe({
+      next: (result) => {
+        const withheld = result.withholding;
+        this.successMessage.set(withheld
+          ? `Pembayaran dicatat. PPh 23 ${withheld.rate}% dipotong ${formatMoney(withheld.amount)}; ditransfer ke pemasok ${formatMoney(withheld.netPaid)}.${withheld.withoutTaxId ? ' Pemasok belum punya NPWP/NIK, sehingga tarif dinaikkan 100%.' : ''}`
+          : 'Pembayaran berhasil dicatat dan dijurnal.');
         this.selectedOpenItemId.set('');
-        this.paymentDraft.update((value) => ({ ...value, amount: '' }));
+        this.paymentDraft.update((value) => ({ ...value, amount: '', withhold: false, pph23Base: '', pph23ObjectCode: '' }));
         this.saving.set(false);
         this.loadSection();
       },
@@ -1411,6 +1481,7 @@ export class AccountingPage implements OnInit {
       accumulatedDepreciation: 'asset',
       retainedEarnings: 'equity',
       customerStoreCreditLiability: 'liability',
+      pph23Payable: 'liability',
       paymentMethods: 'asset',
     };
     return this.accounts().filter((account) => account.active && account.type === types[key]);

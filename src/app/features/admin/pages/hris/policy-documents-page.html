@@ -1,0 +1,218 @@
+<app-admin-shell title="Kebijakan & Dokumen HR" description="Atur tingkat persetujuan biaya, kebijakan perjalanan dinas, dokumen pajak karyawan, blokir cuti tim, carry-over cuti, dan data pendukung rekrutmen." eyebrow="HRIS" [errorMessage]="errorMessage()" [successMessage]="successMessage()" (logout)="logout()" (dismissError)="dismissError()" (dismissSuccess)="dismissSuccess()">
+  <nav class="hr-tabs" aria-label="Bagian kebijakan dan dokumen HR">
+    @for (item of tabs; track item.key) {
+      <button type="button" [class.active]="tab() === item.key" [attr.aria-current]="tab() === item.key ? 'page' : null" (click)="selectTab(item.key)">{{ item.label }}</button>
+    }
+  </nav>
+  @if (loading()) { <p class="hr-muted" role="status">Memuat data...</p> }
+
+  <ng-template #employeePicker>
+    <div class="hr-form compact">
+      <label>Cari karyawan<input [ngModel]="employeeSearch()" (ngModelChange)="employeeSearch.set($event)" (keydown.enter)="searchEmployees()" placeholder="Nama atau kode" /></label>
+      <button type="button" (click)="searchEmployees()">Cari</button>
+      <label>Karyawan
+        <select [ngModel]="selectedEmployeeId()" (ngModelChange)="selectEmployee($event)">
+          <option value="">Pilih karyawan</option>
+          @for (employee of employees(); track employee.id) { <option [value]="employee.id">{{ employee.employeeCode }} - {{ employee.fullName }}</option> }
+        </select>
+      </label>
+    </div>
+  </ng-template>
+
+  @switch (tab()) {
+    @case ('expense') {
+      <section class="hr-card">
+        <h2>Tingkat persetujuan biaya</h2>
+        <p>Klaim biaya dengan nominal pada rentang tertentu disetujui berurutan oleh peran pada setiap langkah.</p>
+        <div class="hr-form">
+          <label>Nominal minimum<input type="number" min="0" [ngModel]="tierDraft().minAmount" (ngModelChange)="updateTier('minAmount', +$event)" /></label>
+          <label>Nominal maksimum (kosong = tanpa batas)<input type="number" min="0" [ngModel]="tierDraft().maxAmount" (ngModelChange)="updateTier('maxAmount', $event)" /></label>
+          <label>Peran penyetuju<input [ngModel]="tierDraft().approverRole" (ngModelChange)="updateTier('approverRole', $event)" maxlength="50" placeholder="contoh: admin" /></label>
+          <label>Langkah<input type="number" min="1" max="10" [ngModel]="tierDraft().step" (ngModelChange)="updateTier('step', +$event)" /></label>
+          <button type="button" [disabled]="saving()" (click)="saveTier()">Simpan tingkat</button>
+        </div>
+        <div class="table-scroll"><table>
+          <thead><tr><th>Dari</th><th>Sampai</th><th>Langkah</th><th>Penyetuju</th></tr></thead>
+          <tbody>
+            @for (tier of tiers(); track tier.id) {
+              <tr><td>{{ num(tier.min_amount) | currency: 'IDR' : 'symbol-narrow' : '1.0-0' }}</td><td>{{ tier.max_amount === null ? 'Tanpa batas' : (num(tier.max_amount) | currency: 'IDR' : 'symbol-narrow' : '1.0-0') }}</td><td>{{ tier.step }}</td><td>{{ tier.approver_role }}</td></tr>
+            } @empty { <tr><td colspan="4">Belum ada tingkat persetujuan biaya.</td></tr> }
+          </tbody>
+        </table></div>
+      </section>
+    }
+
+    @case ('travel') {
+      <section class="hr-card">
+        <h2>Kebijakan perjalanan dinas</h2>
+        <p>Batas uang muka perjalanan dinas dihitung dari batas harian dikali jumlah hari. Kosongkan peran atau wilayah agar berlaku umum.</p>
+        <div class="hr-form">
+          <label>Kode peran<input [ngModel]="policyDraft().roleCode" (ngModelChange)="updatePolicy('roleCode', $event)" maxlength="50" /></label>
+          <label>Wilayah tujuan<input [ngModel]="policyDraft().destinationRegion" (ngModelChange)="updatePolicy('destinationRegion', $event)" maxlength="80" /></label>
+          <label>Batas harian (IDR)<input type="number" min="0" [ngModel]="policyDraft().dailyLimit" (ngModelChange)="updatePolicy('dailyLimit', +$event)" /></label>
+          <label>Berlaku mulai<input type="date" [ngModel]="policyDraft().effectiveFrom" (ngModelChange)="updatePolicy('effectiveFrom', $event)" /></label>
+          <label>Berlaku sampai<input type="date" [ngModel]="policyDraft().effectiveTo" (ngModelChange)="updatePolicy('effectiveTo', $event)" /></label>
+          <label class="inline"><input type="checkbox" [ngModel]="policyDraft().requiresReceipts" (ngModelChange)="updatePolicy('requiresReceipts', $event)" /> Wajib bukti</label>
+          <button type="button" [disabled]="saving()" (click)="savePolicy()">Simpan kebijakan</button>
+        </div>
+        <div class="table-scroll"><table>
+          <thead><tr><th>Peran</th><th>Wilayah</th><th>Batas harian</th><th>Bukti</th><th>Berlaku</th><th>Status</th></tr></thead>
+          <tbody>
+            @for (policy of policies(); track policy.id) {
+              <tr>
+                <td>{{ policy.role_code || 'Semua peran' }}</td><td>{{ policy.destination_region || 'Semua wilayah' }}</td>
+                <td>{{ num(policy.daily_limit) | currency: 'IDR' : 'symbol-narrow' : '1.0-0' }}</td><td>{{ policy.requires_receipts ? 'Wajib' : 'Tidak wajib' }}</td>
+                <td>{{ policy.effective_from | date: 'dd MMM yyyy' }} - {{ policy.effective_to ? (policy.effective_to | date: 'dd MMM yyyy') : 'seterusnya' }}</td>
+                <td><span class="pill" [class.done]="policy.active">{{ policy.active ? 'Aktif' : 'Nonaktif' }}</span></td>
+              </tr>
+            } @empty { <tr><td colspan="6">Belum ada kebijakan perjalanan dinas.</td></tr> }
+          </tbody>
+        </table></div>
+      </section>
+    }
+
+    @case ('tax') {
+      <section class="hr-card">
+        <h2>Dokumen pajak karyawan</h2>
+        <ng-container [ngTemplateOutlet]="employeePicker" />
+        <div class="hr-form">
+          <label>Jenis dokumen<input [ngModel]="taxDraft().documentType" (ngModelChange)="updateTax('documentType', $event)" maxlength="60" placeholder="contoh: NPWP, 1721-A1" /></label>
+          <label>Nomor dokumen<input [ngModel]="taxDraft().documentNumber" (ngModelChange)="updateTax('documentNumber', $event)" maxlength="80" /></label>
+          <label>Tanggal dokumen<input type="date" [ngModel]="taxDraft().documentDate" (ngModelChange)="updateTax('documentDate', $event)" /></label>
+          <label>Kedaluwarsa<input type="date" [ngModel]="taxDraft().expiresAt" (ngModelChange)="updateTax('expiresAt', $event)" /></label>
+          <label>Referensi berkas<input [ngModel]="taxDraft().storageKey" (ngModelChange)="updateTax('storageKey', $event)" maxlength="500" placeholder="kunci penyimpanan berkas" /></label>
+          <button type="button" [disabled]="saving() || !selectedEmployeeId()" (click)="saveTaxDocument()">Simpan dokumen</button>
+        </div>
+        <label class="inline"><input type="checkbox" [ngModel]="taxFilterEmployee()" (ngModelChange)="setTaxFilter($event)" [disabled]="!selectedEmployeeId()" /> Tampilkan hanya karyawan terpilih</label>
+        <div class="table-scroll"><table>
+          <thead><tr><th>Karyawan</th><th>Jenis</th><th>Nomor</th><th>Tanggal</th><th>Kedaluwarsa</th><th>Status</th></tr></thead>
+          <tbody>
+            @for (document of taxDocuments(); track document.id) {
+              <tr>
+                <td>{{ document.employee_code }} - {{ document.full_name }}</td><td>{{ document.document_type }}</td><td>{{ document.document_number || '-' }}</td>
+                <td>{{ document.document_date ? (document.document_date | date: 'dd MMM yyyy') : '-' }}</td>
+                <td [class.warn]="expiringSoon(document)">{{ document.expires_at ? (document.expires_at | date: 'dd MMM yyyy') : '-' }}</td>
+                <td><span class="pill" [class.done]="document.status === 'active'">{{ document.status }}</span></td>
+              </tr>
+            } @empty { <tr><td colspan="6">Belum ada dokumen pajak.</td></tr> }
+          </tbody>
+        </table></div>
+      </section>
+    }
+
+    @case ('compensation') {
+      <section class="hr-card">
+        <h2>Riwayat kompensasi</h2>
+        <p>Riwayat gaji dan tunjangan yang sudah disetujui. Perubahan baru diajukan lewat alur persetujuan kompensasi di Payroll.</p>
+        <ng-container [ngTemplateOutlet]="employeePicker" />
+        <div class="table-scroll"><table>
+          <thead><tr><th>Efektif</th><th>Gaji lama</th><th>Gaji baru</th><th>Tunjangan lama</th><th>Tunjangan baru</th><th>Selisih total</th><th>Alasan</th></tr></thead>
+          <tbody>
+            @for (row of compensation(); track row.id) {
+              <tr>
+                <td>{{ row.effective_date | date: 'dd MMM yyyy' }}</td>
+                <td>{{ num(row.old_salary) | currency: 'IDR' : 'symbol-narrow' : '1.0-0' }}</td><td>{{ num(row.new_salary) | currency: 'IDR' : 'symbol-narrow' : '1.0-0' }}</td>
+                <td>{{ num(row.old_allowance) | currency: 'IDR' : 'symbol-narrow' : '1.0-0' }}</td><td>{{ num(row.new_allowance) | currency: 'IDR' : 'symbol-narrow' : '1.0-0' }}</td>
+                <td [class.warn]="delta(row) < 0">{{ delta(row) | currency: 'IDR' : 'symbol-narrow' : '1.0-0' }}</td>
+                <td class="wrap">{{ row.reason }}</td>
+              </tr>
+            } @empty { <tr><td colspan="7">{{ selectedEmployeeId() ? 'Belum ada riwayat kompensasi untuk karyawan ini.' : 'Pilih karyawan untuk melihat riwayat.' }}</td></tr> }
+          </tbody>
+        </table></div>
+      </section>
+    }
+
+    @case ('leave') {
+      <section class="hr-card">
+        <h2>Blokir cuti tim</h2>
+        <p>Periode ketika pengajuan cuti ditahan, misalnya musim ramai. Cabang atau departemen kosong berarti berlaku untuk semua.</p>
+        <div class="hr-form">
+          <label>Nama<input [ngModel]="blockDraft().name" (ngModelChange)="updateBlock('name', $event)" maxlength="160" placeholder="contoh: Puncak Lebaran" /></label>
+          <label>Cabang<select [ngModel]="blockDraft().branchId" (ngModelChange)="updateBlock('branchId', $event)"><option value="">Semua cabang</option>@for (branch of branches(); track branch.id) { <option [value]="branch.id">{{ branch.code }} - {{ branch.name }}</option> }</select></label>
+          <label>Departemen<input [ngModel]="blockDraft().department" (ngModelChange)="updateBlock('department', $event)" maxlength="120" /></label>
+          <label>Mulai<input type="date" [ngModel]="blockDraft().startsOn" (ngModelChange)="updateBlock('startsOn', $event)" /></label>
+          <label>Selesai<input type="date" [ngModel]="blockDraft().endsOn" (ngModelChange)="updateBlock('endsOn', $event)" /></label>
+          <button type="button" [disabled]="saving()" (click)="saveBlock()">Simpan blokir</button>
+        </div>
+        <div class="hr-form compact">
+          <label>Tampilkan dari<input type="date" [ngModel]="leaveRange().from" (ngModelChange)="updateLeaveRange('from', $event)" /></label>
+          <label>Sampai<input type="date" [ngModel]="leaveRange().to" (ngModelChange)="updateLeaveRange('to', $event)" /></label>
+          <button type="button" (click)="loadLeaveBlocks()">Tampilkan</button>
+        </div>
+        <div class="table-scroll"><table>
+          <thead><tr><th>Nama</th><th>Cabang</th><th>Departemen</th><th>Periode</th></tr></thead>
+          <tbody>
+            @for (block of leaveBlocks(); track block.id) {
+              <tr><td>{{ block.name }}</td><td>{{ branchLabel(block.branch_id) }}</td><td>{{ block.department || 'Semua' }}</td><td>{{ block.starts_on | date: 'dd MMM yyyy' }} - {{ block.ends_on | date: 'dd MMM yyyy' }}</td></tr>
+            } @empty { <tr><td colspan="4">Tidak ada blokir cuti pada rentang ini.</td></tr> }
+          </tbody>
+        </table></div>
+      </section>
+      <section class="hr-card">
+        <h2>Aturan carry-over cuti</h2>
+        <p>Sisa cuti yang boleh dibawa ke tahun berikutnya. Menyimpan untuk kebijakan yang sama akan memperbarui aturan lama.</p>
+        <div class="hr-form">
+          <label>Kebijakan cuti<select [ngModel]="carryoverDraft().leavePolicyId" (ngModelChange)="updateCarryover('leavePolicyId', $event)"><option value="">Pilih kebijakan</option>@for (policy of leavePolicies(); track policy.id) { <option [value]="policy.id">{{ policy.code }} - {{ policy.name }}</option> }</select></label>
+          <label>Maksimal hari dibawa<input type="number" min="0" max="366" step="0.5" [ngModel]="carryoverDraft().maxDays" (ngModelChange)="updateCarryover('maxDays', +$event)" /></label>
+          <label>Masa berlaku (bulan)<input type="number" min="1" max="24" [ngModel]="carryoverDraft().expiryMonths" (ngModelChange)="updateCarryover('expiryMonths', +$event)" /></label>
+          <button type="button" [disabled]="saving()" (click)="saveCarryover()">Simpan aturan</button>
+        </div>
+        <div class="table-scroll"><table>
+          <thead><tr><th>Kebijakan</th><th>Maks. hari</th><th>Berlaku (bulan)</th><th></th></tr></thead>
+          <tbody>
+            @for (rule of carryoverRules(); track rule.id) {
+              <tr><td>{{ rule.policy_name }}</td><td>{{ num(rule.max_days) }}</td><td>{{ rule.expiry_months }}</td><td><button type="button" (click)="editCarryover(rule)">Ubah</button></td></tr>
+            } @empty { <tr><td colspan="4">Belum ada aturan carry-over.</td></tr> }
+          </tbody>
+        </table></div>
+      </section>
+    }
+
+    @case ('recruitment') {
+      <section class="hr-card">
+        <h2>Template surat penawaran</h2>
+        <p>Gunakan kode yang sama untuk memperbarui template yang sudah ada. Isian dipisahkan koma, misalnya: gaji, tanggal_mulai.</p>
+        <div class="hr-form">
+          <label>Kode<input [ngModel]="templateDraft().code" (ngModelChange)="updateTemplate('code', $event)" maxlength="60" /></label>
+          <label>Nama<input [ngModel]="templateDraft().name" (ngModelChange)="updateTemplate('name', $event)" maxlength="140" /></label>
+          <label>Isian<input [ngModel]="templateDraft().fields" (ngModelChange)="updateTemplate('fields', $event)" placeholder="gaji, tanggal_mulai" /></label>
+          <label class="full">Isi surat<textarea rows="6" [ngModel]="templateDraft().body" (ngModelChange)="updateTemplate('body', $event)" maxlength="20000"></textarea></label>
+          <button type="button" [disabled]="saving()" (click)="saveTemplate()">Simpan template</button>
+        </div>
+      </section>
+      <section class="hr-card">
+        <h2>Referensi kandidat</h2>
+        <div class="hr-form compact">
+          <label>Cari kandidat<input [ngModel]="candidateSearch()" (ngModelChange)="candidateSearch.set($event)" (keydown.enter)="searchCandidates()" placeholder="Nama atau email" /></label>
+          <button type="button" (click)="searchCandidates()">Cari</button>
+          <label>Kandidat
+            <select [ngModel]="selectedCandidateId()" (ngModelChange)="selectCandidate($event)">
+              <option value="">Pilih kandidat</option>
+              @for (candidate of candidates(); track candidate.id) { <option [value]="candidate.id">{{ candidate.fullName }} ({{ candidate.stage }})</option> }
+            </select>
+          </label>
+        </div>
+        <div class="hr-form">
+          <label>Nama pemberi referensi<input [ngModel]="referenceDraft().referenceName" (ngModelChange)="updateReference('referenceName', $event)" maxlength="160" /></label>
+          <label>Hubungan<input [ngModel]="referenceDraft().relationship" (ngModelChange)="updateReference('relationship', $event)" maxlength="120" placeholder="contoh: atasan langsung" /></label>
+          <label>Kontak<input [ngModel]="referenceDraft().contactNote" (ngModelChange)="updateReference('contactNote', $event)" maxlength="2000" /></label>
+          <label>Hasil<select [ngModel]="referenceDraft().result" (ngModelChange)="updateReference('result', $event)">@for (item of referenceResults; track item.value) { <option [value]="item.value">{{ item.label }}</option> }</select></label>
+          <label class="full">Catatan<input [ngModel]="referenceDraft().notes" (ngModelChange)="updateReference('notes', $event)" maxlength="4000" /></label>
+          <button type="button" [disabled]="saving() || !selectedCandidateId()" (click)="saveReference()">Simpan referensi</button>
+        </div>
+        <div class="table-scroll"><table>
+          <thead><tr><th>Nama</th><th>Hubungan</th><th>Hasil</th><th>Dicek</th><th>Catatan</th></tr></thead>
+          <tbody>
+            @for (reference of references(); track reference.id) {
+              <tr>
+                <td>{{ reference.reference_name }}</td><td>{{ reference.relationship }}</td>
+                <td><span class="pill" [class.done]="reference.result === 'satisfactory'" [class.bad]="reference.result === 'concern'">{{ resultLabel(reference.result) }}</span></td>
+                <td>{{ reference.checked_at ? (reference.checked_at | date: 'dd MMM yyyy') : '-' }}</td><td class="wrap">{{ reference.notes || '-' }}</td>
+              </tr>
+            } @empty { <tr><td colspan="5">{{ selectedCandidateId() ? 'Belum ada referensi untuk kandidat ini.' : 'Pilih kandidat untuk melihat referensi.' }}</td></tr> }
+          </tbody>
+        </table></div>
+      </section>
+    }
+  }
+</app-admin-shell>

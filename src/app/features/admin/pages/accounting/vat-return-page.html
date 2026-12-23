@@ -1,0 +1,93 @@
+<app-admin-shell title="SPT Masa PPN" description="Rekap PPN keluaran dan PPN masukan per masa pajak untuk menyiapkan SPT Masa PPN." eyebrow="ACCOUNTING" [errorMessage]="errorMessage()" [successMessage]="successMessage()" (logout)="logout()" (dismissError)="dismissError()" (dismissSuccess)="dismissSuccess()">
+  <section class="admin-section accounting-panel" aria-label="Rekap SPT Masa PPN">
+    <div class="accounting-toolbar">
+      <label class="vat-field" for="vatPeriod">Masa pajak
+        <input id="vatPeriod" name="vatPeriod" type="month" [ngModel]="period()" (ngModelChange)="period.set($event)" />
+      </label>
+      <button class="table-edit-button" type="button" [disabled]="loading()" (click)="load()">Tampilkan</button>
+    </div>
+    @if (loading()) { <div class="admin-empty">Memuat rekap PPN...</div> }
+    @if (summary(); as data) {
+      <p class="vat-result" [class.underpaid]="data.result === 'underpaid'" [class.overpaid]="data.result === 'overpaid'" role="status">
+        <strong>{{ resultLabel(data) }}</strong> untuk masa {{ data.period }}: PPN keluaran {{ formatMoney(data.output.totalVat) }} dikurangi PPN masukan {{ formatMoney(data.input.vat) }}.
+      </p>
+      <div class="admin-table-scroll"><table class="admin-table vat-table">
+        <thead><tr><th>KOMPONEN</th><th>JUMLAH DOKUMEN</th><th>DPP</th><th>PPN</th></tr></thead>
+        <tbody>
+          <tr><td>Penjualan kasir (POS)<small>Transaksi selesai pada masa ini, DPP setelah diskon</small></td><td>{{ data.output.posSales.count }}</td><td>{{ formatMoney(data.output.posSales.dpp) }}</td><td>{{ formatMoney(data.output.posSales.vat) }}</td></tr>
+          <tr><td>Tagihan pelanggan<small>Tagihan piutang yang terbit pada masa ini</small></td><td>{{ data.output.receivableInvoices.count }}</td><td>{{ formatMoney(data.output.receivableInvoices.dpp) }}</td><td>{{ formatMoney(data.output.receivableInvoices.vat) }}</td></tr>
+          <tr><td>Retur penjualan<small>Mengurangi PPN keluaran pada masa retur</small></td><td>{{ data.output.salesReturns.count }}</td><td>−{{ formatMoney(data.output.salesReturns.dpp) }}</td><td>−{{ formatMoney(data.output.salesReturns.vat) }}</td></tr>
+          <tr><td><strong>Total PPN keluaran</strong></td><td></td><td><strong>{{ formatMoney(data.output.totalDpp) }}</strong></td><td><strong>{{ formatMoney(data.output.totalVat) }}</strong></td></tr>
+          <tr><td><strong>PPN masukan dikreditkan</strong><small>Dari register faktur pajak masukan di bawah</small></td><td>{{ data.input.count }}</td><td>{{ formatMoney(data.input.dpp) }}</td><td><strong>{{ formatMoney(data.input.vat) }}</strong></td></tr>
+        </tbody>
+      </table></div>
+      <p class="accounting-note">Rekap ini untuk persiapan pelaporan. Faktur keluaran per pembeli (termasuk faktur digunggung untuk konsumen akhir) tetap dibuat di Coretax; cocokkan angka di sini dengan data di Coretax sebelum lapor. Kurang bayar disetor paling lambat akhir bulan berikutnya sebelum SPT dilaporkan.</p>
+    }
+  </section>
+
+  <section class="admin-section accounting-panel" aria-label="Faktur pajak masukan">
+    <h2>Faktur pajak masukan</h2>
+    <p class="accounting-note">Catat faktur pajak dari pemasok PKP. PPN masukan dapat dikreditkan pada masa faktur atau paling lambat 3 masa sesudahnya; setiap nomor faktur hanya dapat dikreditkan sekali.</p>
+    @if (!pkpVendors().length) {
+      <p class="accounting-note">Belum ada pemasok berstatus PKP dengan NPWP/NIK. Lengkapi identitas pajak pemasok di menu Vendor terlebih dahulu.</p>
+    }
+    <form class="vat-form" (ngSubmit)="addInvoice()">
+      <label class="vat-field" for="vatVendor">Pemasok PKP
+        <select id="vatVendor" name="vatVendor" [ngModel]="draft().vendorId" (ngModelChange)="update('vendorId', $event)">
+          <option value="">Pilih pemasok</option>
+          @for (vendor of pkpVendors(); track vendor.id) { <option [value]="vendor.id">{{ vendor.taxName || vendor.name }} · {{ formatTaxNumber(vendor.npwp || vendor.nik) }}</option> }
+        </select>
+      </label>
+      <label class="vat-field" for="vatNumber">Nomor faktur pajak
+        <input id="vatNumber" name="vatNumber" maxlength="30" inputmode="numeric" placeholder="16 atau 17 digit" [ngModel]="draft().taxInvoiceNumber" (ngModelChange)="update('taxInvoiceNumber', $event)" />
+      </label>
+      <label class="vat-field" for="vatDate">Tanggal faktur
+        <input id="vatDate" name="vatDate" type="date" [ngModel]="draft().taxInvoiceDate" (ngModelChange)="update('taxInvoiceDate', $event)" />
+      </label>
+      <label class="vat-field" for="vatDpp">DPP
+        <input id="vatDpp" name="vatDpp" type="number" min="0.01" step="0.01" [ngModel]="draft().dpp" (ngModelChange)="update('dpp', $event)" />
+      </label>
+      <label class="vat-field" for="vatAmount">PPN
+        <input id="vatAmount" name="vatAmount" type="number" min="0.01" step="0.01" [ngModel]="draft().vatAmount" (ngModelChange)="update('vatAmount', $event)" />
+      </label>
+      <label class="vat-field" for="vatCreditPeriod">Masa pengkreditan
+        <input id="vatCreditPeriod" name="vatCreditPeriod" type="month" [ngModel]="draft().creditPeriod" (ngModelChange)="update('creditPeriod', $event)" />
+      </label>
+      <label class="vat-field" for="vatReference">Referensi (opsional)
+        <input id="vatReference" name="vatReference" maxlength="120" placeholder="Nomor PO atau tagihan" [ngModel]="draft().reference" (ngModelChange)="update('reference', $event)" />
+      </label>
+      <button class="admin-primary-button" type="submit" [disabled]="saving() || !pkpVendors().length">Catat faktur</button>
+    </form>
+    <div class="accounting-toolbar">
+      <label class="active-toggle"><input type="checkbox" [ngModel]="includeVoid()" (ngModelChange)="setIncludeVoid($event)" /><span>Tampilkan faktur yang dibatalkan</span></label>
+      <button class="table-edit-button" type="button" [disabled]="!invoices().length" (click)="exportCsv()">Ekspor CSV</button>
+    </div>
+    @if (invoices().length) {
+      <div class="admin-table-scroll"><table class="admin-table vat-table">
+        <thead><tr><th>FAKTUR</th><th>PENJUAL</th><th>DPP</th><th>PPN</th><th>STATUS</th><th></th></tr></thead>
+        <tbody>
+          @for (invoice of invoices(); track invoice.id) {
+            <tr>
+              <td>{{ invoice.taxInvoiceNumber }}<small>{{ invoice.taxInvoiceDate | date: 'mediumDate' }}{{ invoice.reference ? ' · ' + invoice.reference : '' }}</small></td>
+              <td>{{ invoice.vendorName }}<small>{{ formatTaxNumber(invoice.vendorNpwp) }}</small></td>
+              <td>{{ formatMoney(invoice.dpp) }}</td>
+              <td>{{ formatMoney(invoice.vatAmount) }}</td>
+              <td>{{ invoice.status === 'active' ? 'Dikreditkan' : 'Dibatalkan' }}@if (invoice.voidReason) { <small>{{ invoice.voidReason }}</small> }</td>
+              <td>
+                @if (invoice.status === 'active') {
+                  @if (voidingId() === invoice.id) {
+                    <input [id]="'void-' + invoice.id" [name]="'void-' + invoice.id" maxlength="300" placeholder="Alasan pembatalan" [attr.aria-label]="'Alasan pembatalan faktur ' + invoice.taxInvoiceNumber" [ngModel]="voidReason()" (ngModelChange)="voidReason.set($event)" />
+                    <button class="table-edit-button" type="button" [disabled]="saving()" (click)="confirmVoid(invoice)">Batalkan faktur</button>
+                    <button class="table-edit-button" type="button" (click)="voidingId.set('')">Tutup</button>
+                  } @else {
+                    <button class="table-edit-button" type="button" (click)="startVoid(invoice)">Batalkan</button>
+                  }
+                }
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table></div>
+    } @else if (!loading()) { <div class="admin-empty">Belum ada faktur pajak masukan untuk masa ini.</div> }
+  </section>
+</app-admin-shell>

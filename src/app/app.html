@@ -1,4 +1,7 @@
 <router-outlet />
 @if (auth.user()) {
   <app-global-quick-actions />
+  @if (auth.user()?.role !== 'customer') {
+    <app-command-palette />
+  }
 }

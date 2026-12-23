@@ -6,6 +6,7 @@ import { AuthService } from '../../../core/auth/auth.service';
 import { NotificationCenterApiService } from '../../../core/data-access/notification-center-api.service';
 import { SupportTicketSocketService } from '../../../core/data-access/support-ticket-socket.service';
 import { UserNotification } from '../../models/notification.models';
+import { CommandPaletteService } from '../command-palette/command-palette.service';
 
 type ActivePanel = 'whatsapp' | null;
 
@@ -30,6 +31,18 @@ type ActivePanel = 'whatsapp' | null;
       }
 
       <div class="action-buttons">
+        @if (auth.user()?.role !== 'customer') {
+          <button
+            type="button"
+            class="action-button search-button"
+            aria-label="Cari menu cepat"
+            aria-keyshortcuts="Control+K Meta+K"
+            title="Cari menu cepat (Ctrl+K)"
+            (click)="palette.open()"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5" /><path d="m16 16 4.5 4.5" /></svg>
+          </button>
+        }
         <button
           type="button"
           class="action-button notification-button"
@@ -125,6 +138,11 @@ type ActivePanel = 'whatsapp' | null;
       font: 700 0.65rem/1 'Segoe UI', Arial, sans-serif;
     }
 
+    .search-button {
+      color: #242637;
+      background: #fff;
+    }
+    .search-button svg,
     .notification-button svg {
       width: 1.35rem;
       height: 1.35rem;
@@ -227,7 +245,8 @@ export class GlobalQuickActions implements OnInit {
   protected readonly activePanel = signal<ActivePanel>(null);
   protected readonly unreadCount = signal(0);
   protected readonly latestNotification = signal<UserNotification | null>(null);
-  private readonly auth = inject(AuthService);
+  protected readonly palette = inject(CommandPaletteService);
+  protected readonly auth = inject(AuthService);
   private readonly api = inject(NotificationCenterApiService);
   private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);

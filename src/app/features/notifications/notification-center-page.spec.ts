@@ -20,6 +20,7 @@ describe('NotificationCenterPage', () => {
   it('loads the inbox and marks a notification as read', () => {
     const fixture: ComponentFixture<NotificationCenterPage> = TestBed.createComponent(NotificationCenterPage);
     fixture.detectChanges();
+    http.expectOne('/api/v1/navigation/me').flush([]);
     http.expectOne('/api/v1/notification-center?page=1&limit=20').flush({
       message: 'Success',
       data: {

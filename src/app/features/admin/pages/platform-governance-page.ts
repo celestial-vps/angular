@@ -3,7 +3,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { FormsModule } from '@angular/forms';
 import { AuthService } from '../../../core/auth/auth.service';
 import { BranchApiService } from '../../../core/data-access/branch-api.service';
-import { PlatformGovernanceApiService, BranchFeatureFlag, SchemaDriftReport } from '../../../core/data-access/platform-governance-api.service';
+import { PlatformGovernanceApiService, BranchFeatureFlag, FeatureFlagEvaluation, SchemaDriftReport } from '../../../core/data-access/platform-governance-api.service';
 import { StoreBranch } from '../../../shared/models/branch.models';
 import { UiAdminShell } from '../../../shared/ui/admin-shell/ui-admin-shell';
 import { apiErrorMessage } from '../../../shared/utils/api-error-message';
@@ -24,6 +24,8 @@ export class PlatformGovernancePage implements OnInit {
   protected readonly flags = signal<BranchFeatureFlag[]>([]);
   protected readonly drift = signal<SchemaDriftReport | null>(null);
   protected readonly draft = signal({ branchId: '', featureKey: '', enabled: false, rolloutPercent: 100, notes: '' });
+  protected readonly evalDraft = signal({ branchId: '', featureKey: '' });
+  protected readonly evalResult = signal<FeatureFlagEvaluation | null>(null);
   protected readonly saving = signal(false);
   protected readonly errorMessage = signal('');
   protected readonly successMessage = signal('');
@@ -51,6 +53,17 @@ export class PlatformGovernancePage implements OnInit {
     this.saving.set(true);
     this.api.setFeatureFlag({ branchId: flag.branchId, featureKey: flag.featureKey, enabled: !flag.enabled, rolloutPercent: flag.rolloutPercent, notes: flag.notes ?? '' }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: () => { this.saving.set(false); this.loadFlags(); }, error: (error: unknown) => this.fail(error, 'Status feature flag gagal diubah.'),
+    });
+  }
+  protected updateEvalDraft(key: 'branchId' | 'featureKey', value: string): void { this.evalDraft.update((draft) => ({ ...draft, [key]: value })); }
+  protected evaluateFlag(): void {
+    const { branchId, featureKey } = this.evalDraft();
+    const key = featureKey.trim().toLowerCase();
+    if (!branchId || !/^[a-z][a-z0-9_.-]{1,99}$/.test(key)) { this.errorMessage.set('Pilih cabang dan isi key fitur yang valid.'); return; }
+    this.saving.set(true); this.errorMessage.set(''); this.evalResult.set(null);
+    this.api.evaluateFeatureFlag({ branchId, featureKey: key }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (result) => { this.saving.set(false); this.evalResult.set(result); },
+      error: (error: unknown) => this.fail(error, 'Feature flag tidak dapat dievaluasi.'),
     });
   }
   protected logout(): void { this.auth.logout().pipe(takeUntilDestroyed(this.destroyRef)).subscribe(); }

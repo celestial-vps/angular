@@ -210,6 +210,14 @@ export class ChatPage implements OnInit, OnDestroy {
     this.readAt.set('');
     this.errorMessage.set('');
     this.socket.joinTicket(ticket.id);
+    // Initial read receipt over HTTP, so it shows even when the realtime connection is slow or unavailable;
+    // socket read events that arrive later replace it.
+    this.api.readState(ticket.id).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: (state) => {
+        if (this.selectedTicket()?.id === ticket.id && !this.readAt() && state.readAt) this.readAt.set(state.readAt);
+      },
+      error: () => undefined,
+    });
   }
 
   private mergeMessage(message: SupportTicketMessage): void {

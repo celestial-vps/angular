@@ -29,7 +29,7 @@ describe('SupportTicketPage', () => {
       data: [],
       pagination: { page: 1, limit: 100, total: 0 },
     });
-    http.expectOne('/api/v1/chat/tickets?page=1&limit=100&status=all').flush({
+    http.expectOne('/api/v1/chat/tickets?page=1&limit=20&status=all').flush({
       data: [{
         id: 'ticket-1',
         requesterId: 'customer-1',
@@ -46,16 +46,7 @@ describe('SupportTicketPage', () => {
     expect(fixture.nativeElement.textContent).toContain('Order status');
     const ticketButton = fixture.nativeElement.querySelector('.support-ticket') as HTMLButtonElement;
     ticketButton.click();
-    http.expectOne('/api/v1/chat/tickets/ticket-1/messages').flush({
-      data: [{
-        id: 'message-1',
-        ticketId: 'ticket-1',
-        authorId: 'customer-1',
-        authorName: 'Customer',
-        message: 'Please help.',
-        createdAt: '2026-12-08T00:00:00.000Z',
-      }],
-    });
+    http.expectOne('/api/v1/chat/tickets/ticket-1/events').flush({ data: [] });
     fixture.detectChanges();
 
     expect(fixture.nativeElement.textContent).toContain('Please help.');

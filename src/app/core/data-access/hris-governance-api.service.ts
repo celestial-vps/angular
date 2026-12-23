@@ -15,6 +15,17 @@ export interface HrisGovernanceAnalytics {
   scheduleExceptions: Array<Record<string, unknown>>;
   repeatedLateness: Array<Record<string, unknown>>;
 }
+export interface HrisOfferTemplate { id: string; code: string; name: string; body: string; fields: string[]; active: boolean; updated_at?: string }
+export type HrisOfferStatus = 'draft' | 'pending_approval' | 'approved' | 'sent_manually' | 'accepted' | 'declined' | 'withdrawn';
+export interface HrisRecruitmentOffer {
+  id: string; candidate_id: string; candidate_name: string; candidate_email: string | null; template_id: string | null; template_name: string | null;
+  offer_data: Record<string, unknown>; status: HrisOfferStatus; requested_by: string | null; requested_by_name: string | null;
+  decided_by: string | null; decided_by_name: string | null; decision_note: string | null; created_at: string; updated_at: string;
+}
+export interface HrisPerformanceCalibration {
+  id: string; cycle_id: string; department: string | null; employee_id: string; employee_code: string; employee_name: string;
+  original_score: string; calibrated_score: string; reason: string; calibrated_by: string | null; calibrated_by_name: string | null; created_at: string;
+}
 type Envelope<T> = T | { message: string; data: T };
 const unwrap = <T>(value: Envelope<T>): T => typeof value === 'object' && value !== null && 'message' in value && 'data' in value ? value.data : value as T;
 
@@ -105,6 +116,19 @@ export class HrisGovernanceApiService {
   decideInternalInterest(id:string,status:string): Observable<Record<string,unknown>> { return this.http.post<Envelope<Record<string,unknown>>>(`${this.base}/recruitment/internal-interests/${id}/decision`,{status}).pipe(map(unwrap)); }
   candidateAssessments(candidateId: string): Observable<Array<Record<string, unknown>>> { return this.http.get<Envelope<Array<Record<string, unknown>>>>(`${this.base}/candidates/${candidateId}/assessments`).pipe(map(unwrap)); }
   createCandidateAssessment(input: Record<string, unknown>): Observable<Record<string, unknown>> { return this.http.post<Envelope<Record<string, unknown>>>(`${this.base}/candidate-assessments`,input).pipe(map(unwrap)); }
+  offerTemplates(): Observable<HrisOfferTemplate[]> { return this.http.get<Envelope<HrisOfferTemplate[]>>(`${this.base}/recruitment/offer-templates`).pipe(map(unwrap)); }
+  saveOfferTemplate(input: { code: string; name: string; body: string; fields: string[] }): Observable<HrisOfferTemplate> { return this.http.post<Envelope<HrisOfferTemplate>>(`${this.base}/recruitment/offer-templates`, input).pipe(map(unwrap)); }
+  offers(status?: HrisOfferStatus | ''): Observable<HrisRecruitmentOffer[]> {
+    const params = status ? new HttpParams().set('status', status) : undefined;
+    return this.http.get<Envelope<HrisRecruitmentOffer[]>>(`${this.base}/recruitment/offers`, { params }).pipe(map(unwrap));
+  }
+  createOffer(input: { candidateId: string; templateId: string | null; offerData: Record<string, unknown> }): Observable<Record<string, unknown>> { return this.http.post<Envelope<Record<string, unknown>>>(`${this.base}/recruitment/offers`, input).pipe(map(unwrap)); }
+  decideOffer(id: string, decision: 'approved' | 'declined' | 'withdrawn', note = ''): Observable<Record<string, unknown>> { return this.http.post<Envelope<Record<string, unknown>>>(`${this.base}/recruitment/offers/${id}/decision`, { decision, note }).pipe(map(unwrap)); }
+  calibrations(cycleId?: string): Observable<HrisPerformanceCalibration[]> {
+    const params = cycleId ? new HttpParams().set('cycleId', cycleId) : undefined;
+    return this.http.get<Envelope<HrisPerformanceCalibration[]>>(`${this.base}/performance/calibrations`, { params }).pipe(map(unwrap));
+  }
+  createCalibration(input: { cycleId: string; employeeId: string; department: string | null; originalScore: number; calibratedScore: number; reason: string }): Observable<Record<string, unknown>> { return this.http.post<Envelope<Record<string, unknown>>>(`${this.base}/performance/calibrations`, input).pipe(map(unwrap)); }
   performanceCycles(): Observable<Array<Record<string, unknown>>> { return this.http.get<Envelope<Array<Record<string, unknown>>>>(`${this.base}/performance/cycles`).pipe(map(unwrap)); }
   createPerformanceCycle(input: Record<string, unknown>): Observable<Record<string, unknown>> { return this.http.post<Envelope<Record<string, unknown>>>(`${this.base}/performance/cycles`,input).pipe(map(unwrap)); }
   setPerformanceCycleStatus(id: string,status: string): Observable<Record<string, unknown>> { return this.http.put<Envelope<Record<string, unknown>>>(`${this.base}/performance/cycles/${id}/status`,{status}).pipe(map(unwrap)); }

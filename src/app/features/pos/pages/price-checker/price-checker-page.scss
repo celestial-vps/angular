@@ -1,0 +1,26 @@
+:host { display: block; min-height: 100vh; background: #f6f7fb; color: #242637; }
+.pck-page { display: grid; gap: 1.5rem; max-width: 900px; margin: 0 auto; padding: clamp(16px, 4vw, 40px); }
+.pck-header { display: flex; flex-wrap: wrap; gap: 1rem; align-items: center; justify-content: space-between; }
+.pck-header h1 { flex: 1 1 auto; margin: 0; font-size: clamp(24px, 4vw, 34px); }
+.pck-back { color: #6153c8; font-weight: 600; text-decoration: none; }
+.pck-warehouse { display: grid; gap: .3rem; font-size: 13px; font-weight: 600; color: #777a8e; }
+select, input { min-height: 44px; padding: 8px 12px; border: 1px solid #d7deea; border-radius: 10px; background: #fff; font: inherit; color: #242637; }
+.pck-scan { display: grid; gap: .5rem; }
+.pck-scan label { font-weight: 600; color: #555a72; }
+.pck-scan-row { display: flex; gap: .75rem; }
+.pck-scan-row input { flex: 1; min-height: 64px; font-size: clamp(20px, 3vw, 28px); }
+.pck-scan-row button { min-width: 120px; border: 0; border-radius: 10px; background: #6153c8; color: #fff; font-size: 18px; font-weight: 700; cursor: pointer; }
+.pck-scan-row button:disabled { opacity: .5; cursor: default; }
+.pck-result { min-height: 260px; }
+.pck-card { display: grid; gap: .5rem; padding: clamp(20px, 4vw, 36px); border: 1px solid #e6e8f0; border-radius: 18px; background: #fff; box-shadow: 0 10px 30px rgba(20, 24, 40, .06); }
+.pck-card h2 { margin: 0; font-size: clamp(24px, 4vw, 36px); }
+.pck-sku { margin: 0; color: #777a8e; font-size: 14px; letter-spacing: .04em; }
+.pck-price { margin: .5rem 0 0; font-size: clamp(40px, 8vw, 72px); font-weight: 800; color: #278b68; }
+.pck-price small { font-size: 18px; font-weight: 500; color: #777a8e; }
+.pck-was { margin: 0; color: #777a8e; text-decoration: line-through; }
+.pck-stock { margin: .75rem 0 0; font-size: 20px; font-weight: 600; }
+.pck-stock.empty { color: #bd3c30; }
+.pck-other { margin: 0; padding-left: 1.2rem; color: #555a72; }
+.pck-note, .pck-muted { margin: 0; color: #777a8e; }
+.pck-error { padding: 1rem 1.25rem; border-radius: 12px; background: #fff0ed; color: #ad3529; font-size: 18px; }
+@media (max-width: 560px) { .pck-scan-row { flex-direction: column; } .pck-scan-row button { min-height: 52px; } }

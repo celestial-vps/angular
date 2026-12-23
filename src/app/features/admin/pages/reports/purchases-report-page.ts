@@ -10,6 +10,9 @@ import {
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { AuthService } from '../../../../core/auth/auth.service';
+import { SavedViewConfiguration } from '../../../../core/data-access/saved-views-api.service';
+import { SavedViewsBar } from '../../../../shared/ui/saved-views/saved-views-bar';
+import { buildTableReportConfiguration, parseTableReportConfiguration, PURCHASES_REPORT_SORT_FIELDS } from './report-saved-views';
 import { REPORTS_REPOSITORY } from '../../application/reports-repository.token';
 import { PurchasesReport } from '../../domain/models/reports.models';
 import { Purchase } from '../../domain/models/purchase.models';
@@ -33,7 +36,7 @@ function localDate(date = new Date()): string {
 
 @Component({
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [DatePipe, FormsModule, UiAdminShell, UiButton, UiFormField, UiPagination, UiSearchField, UiSortHeader],
+  imports: [DatePipe, FormsModule, SavedViewsBar, UiAdminShell, UiButton, UiFormField, UiPagination, UiSearchField, UiSortHeader],
   selector: 'app-purchases-report-page',
   styleUrl: './reports-page.scss',
   templateUrl: './purchases-report-page.html',
@@ -72,7 +75,16 @@ export class PurchasesReportPage implements OnInit {
     Math.max(1, Math.ceil(this.filteredRows().length / this.pageSize)),
   );
 
+  protected readonly savedConfiguration = computed<SavedViewConfiguration>(() => buildTableReportConfiguration({
+    from: this.fromDate(), to: this.toDate(), search: this.search(), sortBy: this.sortBy(), sortOrder: this.sortOrder(),
+  }, localDate()));
   ngOnInit(): void {
+    this.load();
+  }
+  protected applySavedView(configuration: SavedViewConfiguration): void {
+    const filters = parseTableReportConfiguration(configuration, localDate(), PURCHASES_REPORT_SORT_FIELDS, 'purchaseDate');
+    this.fromDate.set(filters.from); this.toDate.set(filters.to);
+    this.search.set(filters.search); this.sortBy.set(filters.sortBy); this.sortOrder.set(filters.sortOrder);
     this.load();
   }
 

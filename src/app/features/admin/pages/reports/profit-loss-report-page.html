@@ -40,6 +40,7 @@
         >Tampilkan laporan</app-button
       >
     </form>
+    <app-saved-views-bar resource="admin.reports.profit-loss" [configuration]="savedConfiguration()" (applyView)="applySavedView($event)" />
     @if (loading()) {
       <div class="admin-empty">Memuat laporan...</div>
     } @else if (report(); as result) {

@@ -119,6 +119,28 @@ const unwrap = <T>(response: ApiEnvelope<T>): T =>
     ? response.data
     : response as T;
 
+/** Capacity utilisation of a warehouse or bin: on-hand stock against the configured capacity. */
+export interface InventoryCapacityRow {
+  scope: 'warehouse' | 'bin';
+  resourceId: string;
+  code: string;
+  name: string;
+  warehouseId: string;
+  branchId: string | null;
+  /** null when no capacity is configured; utilisation is then unknown. */
+  capacityQuantity: number | null;
+  usedQuantity: number;
+  utilizationPercent: number | null;
+  alertThresholdPercent: number;
+  overCapacity: boolean;
+  alert: boolean;
+}
+/** At least one field; capacityQuantity null removes the limit. */
+export interface InventoryCapacityUpdate {
+  capacityQuantity?: string | null;
+  capacityAlertThreshold?: number;
+}
+
 @Injectable({ providedIn: 'root' })
 export class InventoryPlanningApiService {
   private readonly http = inject(HttpClient);
@@ -185,6 +207,15 @@ export class InventoryPlanningApiService {
 
   getStockAgeing(query: { search?: string; warehouseId?: string } = {}): Observable<InventoryAgeingReport> {
     return this.get('/reports/stock-ageing', query);
+  }
+
+  getCapacityReport(query: { page?: number; limit?: number; warehouseId?: string } = {}): Observable<InventoryPlanningPageResult<InventoryCapacityRow>> {
+    return this.get('/planning/capacity', query);
+  }
+
+  updateCapacity(scope: InventoryCapacityRow['scope'], id: string, input: InventoryCapacityUpdate): Observable<unknown> {
+    const path = scope === 'warehouse' ? `/warehouses/${encodeURIComponent(id)}/capacity` : `/bins/${encodeURIComponent(id)}/capacity`;
+    return this.http.put<ApiEnvelope<unknown>>(`${this.baseUrl}${path}`, input).pipe(map(unwrap));
   }
 
   private get<T>(path: string, query: object): Observable<T> {

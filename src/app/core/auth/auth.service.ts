@@ -76,6 +76,30 @@ export class AuthService {
       );
   }
 
+  /** Identity providers configured on the backend; empty when SSO is not set up. */
+  ssoProviders(): Observable<Array<{ id: string; label: string }>> {
+    return this.http.get<Array<{ id: string; label: string }>>('/api/v1/auth/sso/providers');
+  }
+
+  /** Returns the provider's authorization URL; the backend keeps the state and nonce. */
+  startSso(providerId: string): Observable<string> {
+    return this.http
+      .get<{ authorizationUrl: string }>(`/api/v1/auth/sso/${encodeURIComponent(providerId)}/start`)
+      .pipe(map((response) => response.authorizationUrl));
+  }
+
+  /** Trades the one-time code from the SSO callback for a session, or an MFA challenge. */
+  completeSsoLogin(code: string): Observable<LoginResult> {
+    return this.http
+      .post<AuthApiResponse>('/api/v1/auth/sso/exchange', { code })
+      .pipe(
+        map((response) => this.toLoginResult(response)),
+        tap((result) => {
+          if ('tokens' in result) this.store(result);
+        }),
+      );
+  }
+
   registerCustomer(input: {
     name: string;
     email: string;

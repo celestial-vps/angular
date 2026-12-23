@@ -1,0 +1,70 @@
+<app-admin-shell title="Kompatibilitas Produk" description="Tentukan produk yang cocok dipakai bersama. Daftar ini muncul sebagai rekomendasi untuk pelanggan di toko online." eyebrow="DATA MASTER" [errorMessage]="errorMessage()" [successMessage]="successMessage()" (logout)="logout()" (dismissError)="dismissError()" (dismissSuccess)="dismissSuccess()">
+  <section class="pc-card">
+    <h2>1. Pilih produk utama</h2>
+    @if (baseProduct(); as base) {
+      <div class="pc-selected">
+        <div><strong>{{ base.name }}</strong><small>{{ base.sku }}</small></div>
+        <button type="button" (click)="clearBase()">Ganti produk</button>
+      </div>
+    } @else {
+      <form class="pc-search" (ngSubmit)="search('base')">
+        <label for="pcBaseSearch">Cari produk</label>
+        <input id="pcBaseSearch" name="pcBaseSearch" [ngModel]="baseSearch()" (ngModelChange)="baseSearch.set($event)" placeholder="Nama, SKU, atau barcode" maxlength="120" />
+        <button type="submit" [disabled]="loading()">Cari</button>
+      </form>
+      <ul class="pc-results" aria-label="Hasil pencarian produk utama">
+        @for (product of baseResults(); track product.id) {
+          <li><button type="button" (click)="selectBase(product)"><strong>{{ product.name }}</strong><small>{{ product.sku }}</small></button></li>
+        }
+      </ul>
+    }
+  </section>
+
+  @if (baseProduct(); as base) {
+    <section class="pc-card">
+      <h2>2. Produk yang kompatibel dengan {{ base.name }}</h2>
+      @if (loading()) { <p class="pc-muted" role="status">Memuat...</p> }
+      <div class="table-scroll"><table>
+        <thead><tr><th>Produk</th><th>SKU</th><th>Stok</th><th>Catatan</th><th></th></tr></thead>
+        <tbody>
+          @for (pair of pairs(); track pair.id) {
+            <tr>
+              <td>{{ pair.name }} @if (!pair.active) { <span class="pill">Nonaktif</span> }</td>
+              <td>{{ pair.sku }}</td>
+              <td>{{ pair.stock }}</td>
+              <td class="wrap">{{ pair.note || '-' }}</td>
+              <td><button type="button" [disabled]="saving()" (click)="removePair(pair)">Hapus</button></td>
+            </tr>
+          } @empty { <tr><td colspan="5">Belum ada produk kompatibel.</td></tr> }
+        </tbody>
+      </table></div>
+      <p class="pc-muted">Produk nonaktif tidak ditampilkan ke pelanggan.</p>
+    </section>
+
+    <section class="pc-card">
+      <h2>3. Tambah produk kompatibel</h2>
+      @if (partnerProduct(); as partner) {
+        <div class="pc-selected">
+          <div><strong>{{ partner.name }}</strong><small>{{ partner.sku }}</small></div>
+          <button type="button" (click)="partnerProduct.set(null)">Ganti</button>
+        </div>
+        <label class="pc-field" for="pcNote">Catatan (opsional, terlihat oleh pelanggan)
+          <input id="pcNote" name="pcNote" [ngModel]="note()" (ngModelChange)="note.set($event)" maxlength="240" placeholder="contoh: cocok untuk ukuran 12 inci" />
+        </label>
+        @if (alreadyPaired()) { <p class="pc-muted">Produk ini sudah ada di daftar. Menyimpan akan memperbarui catatannya.</p> }
+        <button type="button" class="primary" [disabled]="saving()" (click)="addPair()">{{ alreadyPaired() ? 'Perbarui catatan' : 'Tandai kompatibel' }}</button>
+      } @else {
+        <form class="pc-search" (ngSubmit)="search('partner')">
+          <label for="pcPartnerSearch">Cari produk pasangan</label>
+          <input id="pcPartnerSearch" name="pcPartnerSearch" [ngModel]="partnerSearch()" (ngModelChange)="partnerSearch.set($event)" placeholder="Nama, SKU, atau barcode" maxlength="120" />
+          <button type="submit" [disabled]="loading()">Cari</button>
+        </form>
+        <ul class="pc-results" aria-label="Hasil pencarian produk pasangan">
+          @for (product of partnerResults(); track product.id) {
+            <li><button type="button" (click)="selectPartner(product)"><strong>{{ product.name }}</strong><small>{{ product.sku }}</small></button></li>
+          }
+        </ul>
+      }
+    </section>
+  }
+</app-admin-shell>

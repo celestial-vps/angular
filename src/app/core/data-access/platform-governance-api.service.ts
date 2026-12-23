@@ -9,6 +9,18 @@ export interface BranchFeatureFlag {
 }
 export interface SchemaDriftReport { checkedAt: string; pending: string[]; appliedWithoutFile: string[]; fileCount: number; appliedCount: number; }
 
+export interface FeatureFlagEvaluation { branchId: string; featureKey: string; enabled: boolean; rolloutPercent: number; bucket?: number; }
+export interface ApiCatalogParameter { name: string; in: string; required?: boolean; schema?: { type?: string; format?: string; pattern?: string }; }
+export interface ApiCatalogOperation {
+  summary: string; 'x-permissions'?: string[]; parameters?: ApiCatalogParameter[];
+  requestBody?: { required?: boolean; content?: Record<string, { example?: unknown; schema?: { $ref?: string } }> };
+  responses?: Record<string, { description: string }>;
+}
+export interface ApiCatalogDocument {
+  openapi: string; info: { title: string; version: string; description: string };
+  components?: { schemas?: Record<string, unknown> };
+  paths: Record<string, Record<string, ApiCatalogOperation>>;
+}
 @Injectable({ providedIn: 'root' })
 export class PlatformGovernanceApiService {
   private readonly http = inject(HttpClient);
@@ -18,4 +30,8 @@ export class PlatformGovernanceApiService {
     return this.http.put<BranchFeatureFlag>(`${this.baseUrl}/feature-flags`, input);
   }
   getSchemaDrift(): Observable<SchemaDriftReport> { return this.http.get<SchemaDriftReport>(`${this.baseUrl}/schema-drift`); }
+  getApiCatalog(): Observable<ApiCatalogDocument> { return this.http.get<ApiCatalogDocument>(`${this.baseUrl}/api-catalog`); }
+  evaluateFeatureFlag(input: { branchId: string; featureKey: string }): Observable<FeatureFlagEvaluation> {
+    return this.http.post<FeatureFlagEvaluation>(`${this.baseUrl}/feature-flags/evaluate`, input);
+  }
 }

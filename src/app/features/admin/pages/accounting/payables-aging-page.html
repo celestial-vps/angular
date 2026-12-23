@@ -1,0 +1,88 @@
+<app-admin-shell title="Aging Utang Usaha" description="Tagihan pemasok yang belum dibayar per tanggal, dikelompokkan menurut umur jatuh tempo." eyebrow="ACCOUNTING" [errorMessage]="errorMessage()" [successMessage]="successMessage()" (logout)="logout()" (dismissError)="dismissError()" (dismissSuccess)="dismissSuccess()">
+  <section class="admin-section accounting-panel" aria-label="Filter aging utang usaha">
+    <div class="accounting-toolbar">
+      <label class="aging-field" for="agingAsOf">Per tanggal
+        <input id="agingAsOf" name="agingAsOf" type="date" [ngModel]="asOf()" (ngModelChange)="asOf.set($event)" />
+      </label>
+      <label class="aging-field" for="agingVendor">Pemasok
+        <select id="agingVendor" name="agingVendor" [ngModel]="vendorId()" (ngModelChange)="vendorId.set($event)">
+          <option value="">Semua pemasok</option>
+          @for (vendor of vendors(); track vendor.id) { <option [value]="vendor.id">{{ vendor.name }}</option> }
+        </select>
+      </label>
+      <button class="table-edit-button" type="button" [disabled]="loading()" (click)="load()">Tampilkan</button>
+      <button class="table-edit-button" type="button" [disabled]="loading() || !report()?.items?.length" (click)="exportCsv()">Ekspor CSV</button>
+    </div>
+    <p class="accounting-note">Sisa utang dihitung dari tagihan yang terbit sampai tanggal ini dikurangi pembayaran bertanggal sampai tanggal ini, sehingga laporan untuk tanggal lalu tetap sama walaupun tagihan sudah dibayar sesudahnya.</p>
+  </section>
+
+  @if (loading()) { <div class="admin-empty">Memuat aging utang usaha...</div> }
+
+  @if (report(); as data) {
+    <section class="admin-section accounting-panel" aria-label="Ringkasan aging utang usaha">
+      <div class="aging-cards">
+        <div class="aging-card"><span>Total utang per {{ data.asOf | date: 'd MMM yyyy' }}</span><strong>{{ formatMoney(data.totalOutstanding) }}</strong></div>
+        <div class="aging-card overdue"><span>Sudah lewat jatuh tempo</span><strong>{{ formatMoney(overdueTotal()) }}</strong></div>
+        <div class="aging-card"><span>Jatuh tempo {{ data.dueSoon.days }} hari ke depan ({{ data.dueSoon.count }} tagihan)</span><strong>{{ formatMoney(data.dueSoon.outstandingAmount) }}</strong></div>
+      </div>
+      <div class="admin-table-scroll"><table class="admin-table">
+        <thead><tr><th>KELOMPOK UMUR</th><th>JUMLAH TAGIHAN</th><th>SISA UTANG</th></tr></thead>
+        <tbody>
+          @for (bucket of data.buckets; track bucket.bucket) {
+            <tr><td>{{ bucketLabels[bucket.bucket] }}</td><td>{{ bucket.count }}</td><td [class.aging-overdue]="bucket.bucket !== 'current' && bucket.count > 0">{{ formatMoney(bucket.outstandingAmount) }}</td></tr>
+          }
+        </tbody>
+      </table></div>
+    </section>
+
+    <section class="admin-section accounting-panel" aria-label="Aging per pemasok">
+      <h2>Per pemasok</h2>
+      @if (!data.vendors.length) {
+        <div class="admin-empty">Tidak ada utang usaha yang tersisa per tanggal ini.</div>
+      } @else {
+        <div class="admin-table-scroll"><table class="admin-table">
+          <thead><tr><th>PEMASOK</th><th>TAGIHAN</th><th>BELUM JATUH TEMPO</th><th>1–30</th><th>31–60</th><th>61–90</th><th>&gt; 90</th><th>TOTAL</th><th>TERLAMA</th></tr></thead>
+          <tbody>
+            @for (vendor of data.vendors; track vendor.vendorId) {
+              <tr>
+                <td><button class="aging-link" type="button" (click)="showVendor(vendor.vendorId)">{{ vendor.vendorName || '-' }}</button></td>
+                <td>{{ vendor.count }}</td>
+                <td>{{ formatMoney(vendor.buckets.current) }}</td>
+                <td>{{ formatMoney(vendor.buckets['1-30']) }}</td>
+                <td>{{ formatMoney(vendor.buckets['31-60']) }}</td>
+                <td>{{ formatMoney(vendor.buckets['61-90']) }}</td>
+                <td [class.aging-overdue]="vendor.buckets['90+'] !== '0.00'">{{ formatMoney(vendor.buckets['90+']) }}</td>
+                <td><strong>{{ formatMoney(vendor.totalOutstanding) }}</strong></td>
+                <td>{{ vendor.oldestDaysPastDue ? vendor.oldestDaysPastDue + ' hari' : '-' }}</td>
+              </tr>
+            }
+          </tbody>
+        </table></div>
+      }
+    </section>
+
+    <section class="admin-section accounting-panel" aria-label="Daftar tagihan pemasok">
+      <h2>Rincian tagihan</h2>
+      @if (data.items.length) {
+        <div class="admin-table-scroll"><table class="admin-table">
+          <thead><tr><th>PEMASOK</th><th>REFERENSI</th><th>TANGGAL</th><th>JATUH TEMPO</th><th>UMUR</th><th>DIBAYAR</th><th>SISA</th></tr></thead>
+          <tbody>
+            @for (item of data.items; track item.id) {
+              <tr>
+                <td>{{ item.vendorName || '-' }}</td>
+                <td>{{ item.reference }}<small class="accounting-note">{{ item.description }}</small></td>
+                <td>{{ item.issueDate | date: 'd MMM yyyy' }}</td>
+                <td>{{ item.dueDate ? (item.dueDate | date: 'd MMM yyyy') : '-' }}</td>
+                <td [class.aging-overdue]="item.daysPastDue > 0">{{ item.daysPastDue > 0 ? item.daysPastDue + ' hari lewat' : bucketLabels[item.bucket] }}</td>
+                <td>{{ formatMoney(item.paidAmount) }}</td>
+                <td><strong>{{ formatMoney(item.outstandingAmount) }}</strong></td>
+              </tr>
+            }
+          </tbody>
+        </table></div>
+      } @else {
+        <div class="admin-empty">Tidak ada tagihan.</div>
+      }
+    </section>
+  }
+</app-admin-shell>

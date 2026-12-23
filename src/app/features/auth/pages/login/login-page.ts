@@ -12,6 +12,18 @@ import { UiSpinner } from '../../../../shared/ui/spinner/ui-spinner';
 import { SessionResponse } from '../../../../shared/models/pos.models';
 import { apiErrorMessage } from '../../../../shared/utils/api-error-message';
 
+/** Error codes the backend appends to the SSO callback URL. */
+export function ssoErrorMessage(code: string | null): string {
+  switch (code) {
+    case 'SSO_ACCOUNT_NOT_LINKED': return 'Akun SSO ini belum terhubung ke akun aktif. Hubungi administrator toko.';
+    case 'ROLE_INACTIVE': return 'Role akun Anda sedang nonaktif. Hubungi administrator toko.';
+    case 'SSO_STATE_INVALID':
+    case 'SSO_STATE_EXPIRED': return 'Sesi login SSO kedaluwarsa. Silakan mulai login lagi.';
+    case 'SSO_AUTHORIZATION_FAILED': return 'Login SSO dibatalkan.';
+    default: return 'Login SSO gagal. Silakan coba lagi atau gunakan email dan kata sandi.';
+  }
+}
+
 @Component({
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [FormsModule, RouterLink, UiAlert, UiButton, UiControl, UiFormField, UiSpinner],
@@ -27,6 +39,8 @@ export class LoginPage {
   protected readonly errorMessage = signal('');
   protected readonly mfaChallengeToken = signal('');
   protected readonly showPassword = signal(false);
+  protected readonly ssoProviders = signal<Array<{ id: string; label: string }>>([]);
+  protected readonly ssoStarting = signal('');
 
   constructor() {
     const reason = this.route.snapshot.queryParamMap.get('reason');
@@ -38,7 +52,62 @@ export class LoginPage {
       this.errorMessage.set('Pengaturan MFA berubah. Silakan masuk kembali.');
     }
     const user = this.auth.user();
-    if (user) void this.router.navigateByUrl(this.destinationForRole(user.role));
+    if (user) {
+      void this.router.navigateByUrl(this.destinationForRole(user.role));
+      return;
+    }
+    if (this.route.snapshot.data?.['ssoCallback']) {
+      this.finishSso(this.route.snapshot.queryParamMap.get('code'), this.route.snapshot.queryParamMap.get('error'));
+    }
+    this.auth.ssoProviders().subscribe({
+      next: (providers) => this.ssoProviders.set(providers),
+      // SSO is optional; without providers the page simply shows password login.
+      error: () => this.ssoProviders.set([]),
+    });
+  }
+
+  protected startSso(providerId: string): void {
+    this.errorMessage.set('');
+    this.ssoStarting.set(providerId);
+    this.auth.startSso(providerId).subscribe({
+      next: (authorizationUrl) => this.redirectTo(authorizationUrl),
+      error: (error: unknown) => {
+        this.ssoStarting.set('');
+        this.errorMessage.set(apiErrorMessage(error, 'Login SSO tidak dapat dimulai. Coba lagi atau gunakan email dan kata sandi.'));
+      },
+    });
+  }
+
+  /** Overridable in tests; leaving the app is required to reach the identity provider. */
+  protected redirectTo(url: string): void {
+    window.location.assign(url);
+  }
+
+  private finishSso(code: string | null, error: string | null): void {
+    // Drop the one-time code from the address bar and history before using it.
+    void this.router.navigateByUrl('/login', { replaceUrl: true });
+    if (error || !code) {
+      this.errorMessage.set(ssoErrorMessage(error));
+      return;
+    }
+    this.submitting.set(true);
+    this.auth.completeSsoLogin(code).subscribe({
+      next: (result) => {
+        this.submitting.set(false);
+        if ('mfaRequired' in result) {
+          this.mfaChallengeToken.set(result.challengeToken);
+          return;
+        }
+        this.navigateAfterLogin(result);
+      },
+      error: (failure: unknown) => {
+        this.submitting.set(false);
+        const response = failure instanceof HttpErrorResponse ? failure : null;
+        this.errorMessage.set(response?.status === 401
+          ? 'Sesi login SSO sudah kedaluwarsa atau sudah dipakai. Silakan masuk ulang.'
+          : apiErrorMessage(failure, 'Login SSO gagal. Silakan coba kembali.'));
+      },
+    });
   }
 
   protected login(email: string, password: string): void {

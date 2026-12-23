@@ -91,6 +91,9 @@
             <input id="customerNotes" name="customerNotes" maxlength="500" [ngModel]="draft().notes" (ngModelChange)="update('notes', $event)" />
           </app-form-field>
         </div>
+        @if (draft().tax; as tax) {
+          <app-tax-identity-fields idPrefix="customer" [value]="tax" (valueChange)="update('tax', $event)" />
+        }
         @if (editingId()) {
           <label class="active-toggle">
             <input name="customerActive" type="checkbox" [ngModel]="draft().active" (ngModelChange)="update('active', $event)" />
@@ -117,6 +120,7 @@
           </div>
           <app-search-field label="Cari customer" placeholder="Nama, telepon, atau salesman" [value]="search()" (valueChange)="searchCustomers($event)" />
         </div>
+        <app-saved-views-bar resource="admin.customers" [configuration]="savedConfiguration()" (applyView)="applySavedView($event)" />
         @if (loading()) {
           <div class="admin-empty">Memuat customer...</div>
         } @else if (customers().length) {

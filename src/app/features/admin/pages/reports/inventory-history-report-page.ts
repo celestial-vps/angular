@@ -4,6 +4,9 @@ import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { from, map, mergeMap, Observable, of, switchMap, toArray } from 'rxjs';
 import { AuthService } from '../../../../core/auth/auth.service';
+import { SavedViewConfiguration } from '../../../../core/data-access/saved-views-api.service';
+import { SavedViewsBar } from '../../../../shared/ui/saved-views/saved-views-bar';
+import { buildInventoryHistoryConfiguration, parseInventoryHistoryConfiguration } from './report-saved-views';
 import { InventoryApiService } from '../../../../core/data-access/inventory-api.service';
 import {
   InventoryHistoryReport,
@@ -29,7 +32,7 @@ const monthStart = (): string => `${today().slice(0, 7)}-01`;
 
 @Component({
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [DatePipe, DecimalPipe, FormsModule, UiAdminShell, UiButton, UiFormField, UiPagination],
+  imports: [DatePipe, DecimalPipe, FormsModule, SavedViewsBar, UiAdminShell, UiButton, UiFormField, UiPagination],
   selector: 'app-inventory-history-report-page',
   styleUrl: './inventory-history-report-page.scss',
   templateUrl: './inventory-history-report-page.html',
@@ -64,6 +67,19 @@ export class InventoryHistoryReportPage implements OnInit {
     Math.max(1, Math.ceil((this.report()?.pagination.total ?? 0) / this.pageSize)),
   );
 
+  protected readonly savedConfiguration = computed<SavedViewConfiguration>(() => buildInventoryHistoryConfiguration({
+    from: this.from(), to: this.to(), search: this.search(), warehouseId: this.warehouseId(), deadStockDays: this.deadStockDays(),
+  }, today()));
+  protected applySavedView(configuration: SavedViewConfiguration): void {
+    const filters = parseInventoryHistoryConfiguration(configuration, today());
+    const warehouses = this.warehouses();
+    // A saved warehouse may have been removed or be outside this user's branches; fall back to all warehouses.
+    const warehouseId = filters.warehouseId && (!warehouses.length || warehouses.some((item) => item.id === filters.warehouseId)) ? filters.warehouseId : '';
+    this.from.set(filters.from); this.to.set(filters.to); this.search.set(filters.search);
+    this.warehouseId.set(warehouseId); this.deadStockDays.set(filters.deadStockDays);
+    this.page.set(1);
+    this.load();
+  }
   ngOnInit(): void {
     this.inventory.getWarehouses().subscribe({
       next: (warehouses) => this.warehouses.set(warehouses),

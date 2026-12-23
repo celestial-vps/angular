@@ -84,6 +84,14 @@
           <app-button buttonClass="admin-primary-button" type="submit" [disabled]="saving()">Buat PO</app-button>
         </form>
 
+        <div class="po-list-filters">
+          <app-form-field label="Status PO" forId="poStatusFilter">
+            <select id="poStatusFilter" name="poStatusFilter" [ngModel]="purchaseOrderStatus()" (ngModelChange)="setPurchaseOrderStatus($event)">
+              @for (option of purchaseOrderStatusOptions; track option.value) { <option [value]="option.value">{{ option.label }}</option> }
+            </select>
+          </app-form-field>
+          <app-saved-views-bar resource="admin.purchase-orders" [configuration]="purchaseOrderSavedConfiguration()" (applyView)="applyPurchaseOrderView($event)" />
+        </div>
         @if (purchaseOrders().length) {
           @if (lateDeliveryCount() > 0) {
             <section class="workflow-overdue-alert" role="status">
@@ -211,7 +219,7 @@
               </tbody>
             </table>
           </div>
-        } @else { <div class="admin-empty">Belum ada purchase order.</div> }
+        } @else { <div class="admin-empty">{{ purchaseOrderStatus() === 'all' ? 'Belum ada purchase order.' : 'Tidak ada purchase order dengan status ini.' }}</div> }
 
         <form ngNativeValidate class="workflow-form" (ngSubmit)="loadPurchasePriceVariance()">
           <h2>Analisis selisih harga pembelian</h2>

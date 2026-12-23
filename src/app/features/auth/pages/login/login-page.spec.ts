@@ -12,7 +12,12 @@ describe('LoginPage navigation', () => {
   const navigateByUrl = vi.fn();
   const login = vi.fn();
   const completeMfaLogin = vi.fn();
+  const ssoProviders = vi.fn();
+  const startSso = vi.fn();
+  const completeSsoLogin = vi.fn();
   let sessionReason: string | null;
+  let routeData: Record<string, unknown>;
+  let callbackParams: Record<string, string | null>;
 
   const sessionFor = (role: User['role']): SessionResponse => ({
     user: {
@@ -36,6 +41,11 @@ describe('LoginPage navigation', () => {
     navigateByUrl.mockReset();
     login.mockReset();
     completeMfaLogin.mockReset();
+    ssoProviders.mockReset().mockReturnValue(of([]));
+    startSso.mockReset();
+    completeSsoLogin.mockReset();
+    routeData = {};
+    callbackParams = {};
     await TestBed.configureTestingModule({
       imports: [LoginPage],
       providers: [
@@ -44,13 +54,14 @@ describe('LoginPage navigation', () => {
           provide: ActivatedRoute,
           useValue: {
             snapshot: {
+              get data() { return routeData; },
               queryParamMap: {
-                get: (name: string) => (name === 'reason' ? sessionReason : null),
+                get: (name: string) => (name === 'reason' ? sessionReason : callbackParams[name] ?? null),
               },
             },
           },
         },
-        { provide: AuthService, useValue: { user, login, completeMfaLogin } },
+        { provide: AuthService, useValue: { user, login, completeMfaLogin, ssoProviders, startSso, completeSsoLogin } },
       ],
     }).compileComponents();
   });
@@ -167,5 +178,65 @@ describe('LoginPage navigation', () => {
     const fixture = submitLogin();
 
     expect(fixture.nativeElement.textContent).toContain('Authentication service unavailable');
+  });
+
+  describe('single sign-on', () => {
+    const ssoButton = (fixture: ComponentFixture<LoginPage>) =>
+      Array.from<HTMLElement>(fixture.nativeElement.querySelectorAll('app-button'))
+        .find((button) => button.textContent?.includes('Masuk dengan'));
+
+    it('hides SSO when no provider is configured', () => {
+      const fixture = TestBed.createComponent(LoginPage);
+      fixture.detectChanges();
+      expect(ssoButton(fixture)).toBeUndefined();
+    });
+
+    it('sends the browser to the provider authorization URL', () => {
+      ssoProviders.mockReturnValue(of([{ id: 'google', label: 'Google Workspace' }]));
+      startSso.mockReturnValue(of('https://accounts.example.test/authorize?state=abc'));
+      const fixture = TestBed.createComponent(LoginPage);
+      const redirectTo = vi.spyOn(fixture.componentInstance as unknown as { redirectTo: (url: string) => void }, 'redirectTo')
+        .mockImplementation(() => undefined);
+      fixture.detectChanges();
+      const button = ssoButton(fixture);
+      expect(button?.textContent).toContain('Google Workspace');
+      button!.querySelector('button')!.click();
+      expect(startSso).toHaveBeenCalledWith('google');
+      expect(redirectTo).toHaveBeenCalledWith('https://accounts.example.test/authorize?state=abc');
+    });
+
+    it('exchanges the callback code, removes it from the URL, and signs the user in', () => {
+      routeData = { ssoCallback: true };
+      callbackParams = { code: 'one-time-code' };
+      completeSsoLogin.mockReturnValue(of(sessionFor('admin')));
+      TestBed.createComponent(LoginPage).detectChanges();
+      expect(navigateByUrl).toHaveBeenNthCalledWith(1, '/login', { replaceUrl: true });
+      expect(completeSsoLogin).toHaveBeenCalledWith('one-time-code');
+      expect(navigateByUrl).toHaveBeenLastCalledWith('/admin');
+    });
+
+    it('continues with the MFA step when the SSO account has MFA enabled', () => {
+      routeData = { ssoCallback: true };
+      callbackParams = { code: 'one-time-code' };
+      completeSsoLogin.mockReturnValue(of({ mfaRequired: true, challengeToken: 'challenge' }));
+      const fixture = TestBed.createComponent(LoginPage);
+      fixture.detectChanges();
+      expect(fixture.nativeElement.textContent).toContain('Verifikasi dua langkah');
+    });
+
+    it('explains an error code sent back by the backend without calling the exchange', () => {
+      routeData = { ssoCallback: true };
+      callbackParams = { error: 'SSO_ACCOUNT_NOT_LINKED' };
+      const fixture = TestBed.createComponent(LoginPage);
+      fixture.detectChanges();
+      expect(completeSsoLogin).not.toHaveBeenCalled();
+      expect(fixture.nativeElement.textContent).toContain('belum terhubung ke akun aktif');
+    });
+
+    it('ignores a code query parameter on the normal login route', () => {
+      callbackParams = { code: 'one-time-code' };
+      TestBed.createComponent(LoginPage).detectChanges();
+      expect(completeSsoLogin).not.toHaveBeenCalled();
+    });
   });
 });

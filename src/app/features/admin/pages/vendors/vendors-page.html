@@ -37,6 +37,7 @@
             <input id="vendorNotes" name="vendorNotes" maxlength="500" [ngModel]="draft().notes" (ngModelChange)="update('notes', $event)" />
           </app-form-field>
         </div>
+        <app-tax-identity-fields idPrefix="vendor" [value]="draft().tax" (valueChange)="update('tax', $event)" />
         @if (editingId()) {
           <label class="active-toggle"><input name="vendorActive" type="checkbox" [ngModel]="draft().active" (ngModelChange)="update('active', $event)" /><span>Vendor aktif</span></label>
         }
@@ -49,7 +50,7 @@
       <div class="admin-list-card">
         <div class="form-card-heading">
           <div><h3>Daftar vendor</h3><p>Vendor nonaktif tidak tersedia pada transaksi baru.</p></div>
-          <app-search-field label="Cari vendor" placeholder="Nama, kontak, atau alamat" [value]="search()" (valueChange)="searchVendors($event)" />
+          <app-search-field label="Cari vendor" placeholder="Nama, kontak, alamat, atau NPWP" [value]="search()" (valueChange)="searchVendors($event)" />
         </div>
         @if (loading()) { <div class="admin-empty">Memuat vendor...</div> }
         @else if (vendors().length) {
@@ -65,7 +66,8 @@
               <tbody>
                 @for (vendor of vendors(); track vendor.id) {
                   <tr>
-                    <td><strong>{{ vendor.name }}</strong><small>{{ vendor.address || 'Alamat belum diisi' }}</small></td>
+                    <td><strong>{{ vendor.name }}</strong><small>{{ vendor.address || 'Alamat belum diisi' }}</small>
+                      @if (vendor.npwp) { <small>NPWP {{ formatTaxNumber(vendor.npwp) }}{{ vendor.isPkp ? ' · PKP' : '' }}</small> }</td>
                     <td>{{ vendor.phone || vendor.email || '—' }}</td>
                     <td>
                       <div class="product-actions">

@@ -1,0 +1,49 @@
+<app-admin-shell title="PPh 23 Dipotong" description="Daftar PPh 23 yang dipotong saat membayar pemasok, per masa pajak, untuk menyiapkan bukti potong dan setoran." eyebrow="ACCOUNTING" [errorMessage]="errorMessage()" [successMessage]="successMessage()" (logout)="logout()" (dismissError)="dismissError()" (dismissSuccess)="dismissSuccess()">
+  <section class="admin-section accounting-panel" aria-label="Register PPh 23">
+    <div class="accounting-toolbar">
+      <label class="pph-field" for="pph23Period">Masa pajak
+        <input id="pph23Period" name="pph23Period" type="month" [ngModel]="period()" (ngModelChange)="period.set($event)" />
+      </label>
+      <button class="table-edit-button" type="button" [disabled]="loading()" (click)="load()">Tampilkan</button>
+      <button class="table-edit-button" type="button" [disabled]="!register()?.data?.length" (click)="exportCsv()">Ekspor CSV</button>
+    </div>
+    @if (register(); as data) {
+      <div class="accounting-metrics">
+        <article><span>Jumlah pemotongan</span><strong>{{ data.summary.count }}</strong></article>
+        <article><span>Total DPP</span><strong>{{ formatMoney(data.summary.baseAmount) }}</strong></article>
+        <article><span>Total PPh 23 (wajib disetor)</span><strong>{{ formatMoney(data.summary.amount) }}</strong></article>
+        <article><span>Belum ada nomor bukti potong</span><strong>{{ data.summary.withoutCertificate }}</strong></article>
+      </div>
+      <p class="accounting-note">PPh 23 masa ini disetor paling lambat tanggal 15 bulan berikutnya dan dilaporkan dalam SPT Masa PPh Unifikasi. Data pemasok di bawah adalah data saat pemotongan dicatat.</p>
+    }
+    @if (loading()) { <div class="admin-empty">Memuat data PPh 23...</div> }
+    @else if (register()?.data?.length) {
+      <div class="admin-table-scroll"><table class="admin-table">
+        <thead><tr><th>TANGGAL</th><th>PEMASOK</th><th>NPWP / NITKU</th><th>OBJEK</th><th>DPP</th><th>TARIF</th><th>PPH 23</th><th>NOMOR BUKTI POTONG</th></tr></thead>
+        <tbody>
+          @for (row of register()!.data; track row.id) {
+            <tr>
+              <td>{{ row.withheldAt | date: 'mediumDate' }}<small>{{ row.invoiceReference }}</small></td>
+              <td>{{ row.vendorTaxName }}@if (row.vendorTaxName !== row.vendorName) { <small>{{ row.vendorName }}</small> }</td>
+              <td>
+                @if (row.vendorNpwp) { {{ formatTaxNumber(row.vendorNpwp) }} } @else { <strong class="accounting-unbalanced">Tanpa NPWP</strong> }
+                @if (row.vendorNitku) { <small>{{ formatTaxNumber(row.vendorNitku) }}</small> }
+              </td>
+              <td>{{ categoryLabel(row.category) }}<small>{{ row.objectCode || 'Kode objek belum diisi' }}</small></td>
+              <td>{{ formatMoney(row.baseAmount) }}</td>
+              <td>{{ row.rate }}%</td>
+              <td>{{ formatMoney(row.amount) }}</td>
+              <td>
+                <input [id]="'certificate-' + row.id" [name]="'certificate-' + row.id" maxlength="40" [attr.aria-label]="'Nomor bukti potong ' + row.vendorTaxName"
+                  [ngModel]="certificateDrafts()[row.id]" (ngModelChange)="updateCertificate(row.id, $event)" />
+                @if (certificateChanged(row)) {
+                  <button class="table-edit-button" type="button" [disabled]="savingId() === row.id" (click)="saveCertificate(row)">Simpan</button>
+                }
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table></div>
+    } @else if (register()) { <div class="admin-empty">Belum ada PPh 23 yang dipotong pada masa ini.</div> }
+  </section>
+</app-admin-shell>

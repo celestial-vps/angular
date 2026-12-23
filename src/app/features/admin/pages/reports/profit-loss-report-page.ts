@@ -1,7 +1,10 @@
-import { ChangeDetectionStrategy, Component, inject, OnInit, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, OnInit, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { AuthService } from '../../../../core/auth/auth.service';
+import { SavedViewConfiguration } from '../../../../core/data-access/saved-views-api.service';
+import { SavedViewsBar } from '../../../../shared/ui/saved-views/saved-views-bar';
+import { buildPeriodConfiguration, parsePeriodConfiguration } from './report-saved-views';
 import { REPORTS_REPOSITORY } from '../../application/reports-repository.token';
 import { ProfitLossReport } from '../../domain/models/reports.models';
 import { UiAdminShell } from '../../../../shared/ui/admin-shell/ui-admin-shell';
@@ -19,7 +22,7 @@ function localDate(date = new Date()): string {
 
 @Component({
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, UiAdminShell, UiButton, UiFormField],
+  imports: [FormsModule, SavedViewsBar, UiAdminShell, UiButton, UiFormField],
   selector: 'app-profit-loss-report-page',
   styleUrl: './reports-page.scss',
   templateUrl: './profit-loss-report-page.html',
@@ -37,7 +40,14 @@ export class ProfitLossReportPage implements OnInit {
   protected readonly loading = signal(false);
   protected readonly errorMessage = signal('');
 
+  protected readonly savedConfiguration = computed<SavedViewConfiguration>(() =>
+    buildPeriodConfiguration({ from: this.fromDate(), to: this.toDate() }, localDate()));
   ngOnInit(): void {
+    this.load();
+  }
+  protected applySavedView(configuration: SavedViewConfiguration): void {
+    const range = parsePeriodConfiguration(configuration, localDate());
+    this.fromDate.set(range.from); this.toDate.set(range.to);
     this.load();
   }
 

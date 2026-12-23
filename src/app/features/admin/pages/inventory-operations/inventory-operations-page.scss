@@ -233,3 +233,6 @@
   border-radius: 7px;
   background: #f0f4ff;
 }
+
+.po-list-filters { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; margin: 12px 0; }
+.po-list-filters app-saved-views-bar { flex: 1 1 420px; }

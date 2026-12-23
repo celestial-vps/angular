@@ -285,6 +285,7 @@
             ↻
           </button>
         </div>
+        <app-saved-views-bar [resource]="savedViewResource" [configuration]="savedConfiguration()" (applyView)="applySavedView($event)" />
         @if (barcodeAliasProduct(); as aliasProduct) {
           <section class="admin-form-card" aria-label="Kelola barcode alternatif">
             <div class="form-card-heading">

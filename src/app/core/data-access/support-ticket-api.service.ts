@@ -33,6 +33,8 @@ export class SupportTicketApiService {
   startConversation(contactId: string): Observable<SupportTicket> { return this.http.post<ApiResponse<SupportTicket>>(`${this.baseUrl}/contact-conversations`, { contactId }).pipe(map(response => response.data)); }
   events(ticketId: string): Observable<SupportTicketEvent[]> { return this.http.get<ApiResponse<SupportTicketEvent[]>>(`${this.baseUrl}/${ticketId}/events`).pipe(map(response => response.data)); }
   assign(ticketId: string, assignedTo: string | null): Observable<SupportTicket> { return this.http.patch<ApiResponse<SupportTicket>>(`${this.baseUrl}/${ticketId}/assignment`, { assignedTo }).pipe(map(response => response.data)); }
+  /** When another participant last read the ticket (null if never). */
+  readState(ticketId: string): Observable<{ readAt: string | null }> { return this.http.get<ApiResponse<{ readAt: string | null }>>(`${this.baseUrl}/${ticketId}/read-state`).pipe(map(response => response.data)); }
   markRead(ticketId: string): Observable<unknown> { return this.http.post<ApiResponse<unknown>>(`${this.baseUrl}/${ticketId}/read`, {}).pipe(map(response => response.data)); }
 
   sendAttachment(ticketId: string, file: File, message = ''): Observable<SupportTicketMessage> {

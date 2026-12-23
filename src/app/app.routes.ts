@@ -5,10 +5,18 @@ import { cashierGuard } from './core/auth/cashier.guard';
 import { customerGuard } from './core/auth/customer.guard';
 import { supplierGuard } from './core/auth/supplier.guard';
 import { permissionGuard } from './core/auth/permission.guard';
+import { staffGuard } from './core/auth/staff.guard';
 
 export const routes: Routes = [
   {
     path: 'login',
+    loadComponent: () =>
+      import('./features/auth/pages/login/login-page').then((module) => module.LoginPage),
+  },
+  {
+    // Target of SSO_FRONTEND_CALLBACK_URL: the backend redirects here with ?code=... or ?error=...
+    path: 'login/sso',
+    data: { ssoCallback: true },
     loadComponent: () =>
       import('./features/auth/pages/login/login-page').then((module) => module.LoginPage),
   },
@@ -140,6 +148,14 @@ export const routes: Routes = [
       ),
   },
   {
+    path: 'price-checker',
+    canActivate: [authGuard, staffGuard],
+    loadComponent: () =>
+      import('./features/pos/pages/price-checker/price-checker-page').then(
+        (module) => module.PriceCheckerPage,
+      ),
+  },
+  {
     path: 'hris/shift-swaps',
     canActivate: [authGuard],
     loadComponent: () =>
@@ -147,6 +163,14 @@ export const routes: Routes = [
         (module) => module.MyShiftSwapsPage,
       ),
   },
+  {
+    // Staff self-service HR (attendance, leave, payslips...). Admins use /admin/my-hr and /admin/hris.
+    path: 'my-hr/:section',
+    canActivate: [authGuard],
+    loadComponent: () =>
+      import('./features/admin/pages/hris/hris-page').then((module) => module.HrisPage),
+  },
+  { path: 'my-hr', pathMatch: 'full', redirectTo: 'my-hr/attendance' },
   {
     path: 'admin',
     canActivate: [authGuard, adminGuard],
@@ -171,6 +195,20 @@ export const routes: Routes = [
         loadComponent: () =>
           import('./features/admin/pages/audit-logs/audit-logs-page').then(
             (module) => module.AuditLogsPage,
+          ),
+      },
+      {
+        path: 'governance-center',
+        loadComponent: () =>
+          import('./features/admin/pages/governance-center/governance-center-page').then(
+            (module) => module.GovernanceCenterPage,
+          ),
+      },
+      {
+        path: 'api-catalog',
+        loadComponent: () =>
+          import('./features/admin/pages/api-catalog/api-catalog-page').then(
+            (module) => module.ApiCatalogPage,
           ),
       },
       {
@@ -214,6 +252,27 @@ export const routes: Routes = [
         loadComponent: () =>
           import('./features/admin/pages/supplier-finance/supplier-finance-page').then(
             (module) => module.SupplierFinancePage,
+          ),
+      },
+      {
+        path: 'accounting/payables-aging',
+        loadComponent: () =>
+          import('./features/admin/pages/accounting/payables-aging-page').then(
+            (module) => module.PayablesAgingPage,
+          ),
+      },
+      {
+        path: 'accounting/vat',
+        loadComponent: () =>
+          import('./features/admin/pages/accounting/vat-return-page').then(
+            (module) => module.VatReturnPage,
+          ),
+      },
+      {
+        path: 'accounting/pph23',
+        loadComponent: () =>
+          import('./features/admin/pages/accounting/pph23-withholdings-page').then(
+            (module) => module.Pph23WithholdingsPage,
           ),
       },
       {
@@ -311,6 +370,13 @@ export const routes: Routes = [
         loadComponent: () =>
           import('./features/admin/pages/product-categories/product-categories-page').then(
             (module) => module.ProductCategoriesPage,
+          ),
+      },
+      {
+        path: 'product-compatibilities',
+        loadComponent: () =>
+          import('./features/admin/pages/product-compatibilities/product-compatibilities-page').then(
+            (module) => module.ProductCompatibilitiesPage,
           ),
       },
       {
@@ -450,6 +516,20 @@ export const routes: Routes = [
           ),
       },
       {
+        path: 'inventory-capacity',
+        loadComponent: () =>
+          import('./features/admin/pages/inventory-capacity/inventory-capacity-page').then(
+            (module) => module.InventoryCapacityPage,
+          ),
+      },
+      {
+        path: 'inventory-replenishment',
+        loadComponent: () =>
+          import('./features/admin/pages/inventory-replenishment/inventory-replenishment-page').then(
+            (module) => module.InventoryReplenishmentPage,
+          ),
+      },
+      {
         path: 'inventory-scanner',
         loadComponent: () =>
           import('./features/admin/pages/inventory-scanner/inventory-scanner-page').then(
@@ -520,6 +600,13 @@ export const routes: Routes = [
           ),
       },
       {
+        path: 'hris/policies',
+        loadComponent: () =>
+          import('./features/admin/pages/hris/policy-documents-page').then(
+            (module) => module.HrisPolicyDocumentsPage,
+          ),
+      },
+      {
         path: 'hris/payroll-finance',
         loadComponent: () =>
           import('./features/admin/pages/hris/payroll-finance-page').then(
@@ -532,6 +619,21 @@ export const routes: Routes = [
           import('./features/admin/pages/hris/governance-page').then(
             (module) => module.HrisGovernancePage,
           ),
+      },
+      {
+        path: 'hris/recruitment-offers',
+        loadComponent: () =>
+          import('./features/admin/pages/hris/recruitment-offers-page').then((module) => module.RecruitmentOffersPage),
+      },
+      {
+        path: 'hris/performance-calibration',
+        loadComponent: () =>
+          import('./features/admin/pages/hris/performance-calibration-page').then((module) => module.PerformanceCalibrationPage),
+      },
+      {
+        path: 'carrier-shipments',
+        loadComponent: () =>
+          import('./features/admin/pages/carrier-shipments/carrier-shipments-page').then((module) => module.CarrierShipmentsPage),
       },
       {
         path: 'hris/:section',

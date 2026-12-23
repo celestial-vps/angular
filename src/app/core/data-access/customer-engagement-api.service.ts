@@ -2,6 +2,10 @@ import { HttpClient } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import { CustomerSaleSurvey, CustomerStockSubscription, CustomerWishlistItem, CompatibleProduct, CustomerWishlistShare, SharedCustomerWishlist } from '../../shared/models/customer-engagement.models';
 
+export interface ProductCompatibilityPair {
+  id: string; note: string | null; createdAt: string;
+  productId: string; name: string; sku: string; active: boolean; stock: number | string;
+}
 @Injectable({ providedIn: 'root' })
 export class CustomerEngagementApiService {
   private readonly http = inject(HttpClient);
@@ -17,6 +21,16 @@ export class CustomerEngagementApiService {
   subscribeToStock(productId: string) { return this.http.post<CustomerStockSubscription>(`${this.baseUrl}/stock-subscriptions`, { productId }); }
   cancelStockSubscription(productId: string) { return this.http.delete<{ cancelled: boolean }>(`${this.baseUrl}/stock-subscriptions/${productId}`); }
   getRecommendations(productId: string) { return this.http.get<CompatibleProduct[]>(`${this.baseUrl}/products/${productId}/recommendations`); }
+  /** Admin only: pairs that involve the product, whichever side it was recorded on. */
+  listCompatibilities(productId: string) {
+    return this.http.get<ProductCompatibilityPair[]>(`${this.baseUrl}/compatibilities`, { params: { productId } });
+  }
+  addCompatibility(input: { productId: string; compatibleProductId: string; note: string }) {
+    return this.http.post<{ id: string }>(`${this.baseUrl}/compatibilities`, input);
+  }
+  removeCompatibility(id: string) {
+    return this.http.delete<{ deleted: boolean }>(`${this.baseUrl}/compatibilities/${encodeURIComponent(id)}`);
+  }
   getSurveys() { return this.http.get<CustomerSaleSurvey[]>(`${this.baseUrl}/surveys`); }
   submitSurvey(input: { saleId: string; rating: number; reason?: string }) {
     return this.http.post<CustomerSaleSurvey>(`${this.baseUrl}/surveys`, input);

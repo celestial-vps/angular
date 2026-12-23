@@ -1,7 +1,10 @@
 import { DatePipe } from '@angular/common';
-import { Component, inject, OnInit, signal } from '@angular/core';
+import { Component, computed, inject, OnInit, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { AuditLogApiService, AuditLogEntry } from '../../../../core/data-access/audit-log-api.service';
+import { SavedViewConfiguration } from '../../../../core/data-access/saved-views-api.service';
+import { SavedViewsBar } from '../../../../shared/ui/saved-views/saved-views-bar';
+import { buildAuditViewConfiguration, parseAuditViewConfiguration } from './audit-saved-view';
 
 function dateValue(date: Date): string {
   const year = date.getFullYear();
@@ -12,7 +15,7 @@ function dateValue(date: Date): string {
 
 @Component({
   selector: 'app-audit-logs-page',
-  imports: [DatePipe, FormsModule],
+  imports: [DatePipe, FormsModule, SavedViewsBar],
   template: `
     <main class="audit-page">
       <header class="audit-header">
@@ -23,6 +26,7 @@ function dateValue(date: Date): string {
         </button>
       </header>
 
+      <app-saved-views-bar resource="admin.audit-logs" [configuration]="savedConfiguration()" (applyView)="applySavedView($event)" />
       <form class="filters" (ngSubmit)="applyFilters()">
         <label>Aksi <input name="action" [ngModel]="actionFilter()" (ngModelChange)="actionFilter.set($event)" placeholder="mis. product.updated" /></label>
         <label>Jenis data <input name="resourceType" [ngModel]="resourceFilter()" (ngModelChange)="resourceFilter.set($event)" placeholder="mis. product" /></label>
@@ -79,6 +83,15 @@ export class AuditLogsPage implements OnInit {
   protected readonly toDate = signal(dateValue(new Date()));
   protected readonly pageSize = 25;
 
+  protected readonly savedConfiguration = computed<SavedViewConfiguration>(() => buildAuditViewConfiguration({
+    action: this.actionFilter(), resourceType: this.resourceFilter(), outcome: this.outcomeFilter(), from: this.fromDate(), to: this.toDate(),
+  }, dateValue(new Date())));
+  protected applySavedView(configuration: SavedViewConfiguration): void {
+    const filters = parseAuditViewConfiguration(configuration, dateValue(new Date()));
+    this.actionFilter.set(filters.action); this.resourceFilter.set(filters.resourceType); this.outcomeFilter.set(filters.outcome);
+    this.fromDate.set(filters.from); this.toDate.set(filters.to);
+    this.applyFilters();
+  }
   ngOnInit(): void { this.load(); }
 
   protected applyFilters(): void { this.page.set(1); this.load(); }

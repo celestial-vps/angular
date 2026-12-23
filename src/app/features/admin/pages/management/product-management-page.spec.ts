@@ -9,6 +9,7 @@ import { Product } from '../../../../shared/models/pos.models';
 import { POS_REPOSITORY } from '../../../pos/application/pos-repository.token';
 import { ProductManagementPage } from './product-management-page';
 import { PRODUCT_CATEGORY_REPOSITORY } from '../../application/product-category-repository.token';
+import { SavedViewsApiService } from '../../../../core/data-access/saved-views-api.service';
 import { VENDOR_REPOSITORY } from '../../application/vendor-repository.token';
 
 describe('ProductManagementPage', () => {
@@ -35,6 +36,7 @@ describe('ProductManagementPage', () => {
         provideHttpClient(withInterceptors([authInterceptor])),
         provideHttpClientTesting(),
         provideRouter([]),
+        { provide: SavedViewsApiService, useValue: { list: () => of([]), save: vi.fn(), remove: vi.fn() } },
         { provide: POS_REPOSITORY, useExisting: PosApiService },
         {
           provide: PRODUCT_CATEGORY_REPOSITORY,
@@ -50,6 +52,11 @@ describe('ProductManagementPage', () => {
   });
 
   afterEach(() => {
+    // Auxiliary page loads (units, data quality, shipping zones) are not under test here.
+    for (const url of ['/api/v1/units', '/api/v1/store-shipping/zones']) {
+      http.match((pending) => pending.url === url).forEach((pending) => pending.flush([]));
+    }
+    http.match((pending) => pending.url.startsWith('/api/v1/products/data-quality')).forEach((pending) => pending.flush({}));
     http.verify();
     vi.restoreAllMocks();
   });
@@ -60,7 +67,8 @@ describe('ProductManagementPage', () => {
   } {
     const fixture = TestBed.createComponent(ProductManagementPage);
     fixture.detectChanges();
-    http.expectOne({ method: 'GET', url: '/api/v1/products?page=1&limit=5&sortBy=name&sortOrder=asc' }).flush({
+    http.expectOne({ method: 'GET', url: '/api/v1/navigation/me' }).flush([]);
+    http.expectOne({ method: 'GET', url: '/api/v1/products?page=1&limit=5&sortBy=name&sortOrder=asc&productType=product' }).flush({
       data: products,
       pagination: { page: 1, limit: 5, total: products.length },
     });
@@ -73,8 +81,6 @@ describe('ProductManagementPage', () => {
     fixture.componentInstance.updateProductField('name', 'Kopi Arabika');
     fixture.componentInstance.updateProductField('sku', 'KOPI-250');
     fixture.componentInstance.updateProductField('category', 'Minuman');
-    fixture.componentInstance.updateProductField('parentProductId', '550e8400-e29b-41d4-a716-446655440099');
-    fixture.componentInstance.updateProductField('variantAttributesJson', '{"ukuran":"M","warna":"Hitam"}');
     fixture.componentInstance.updateProductField('salePrice', 25000);
     fixture.componentInstance.updateProductField('costPrice', 15000);
     fixture.componentInstance.updateProductField('stock', 12);
@@ -92,8 +98,9 @@ describe('ProductManagementPage', () => {
       sku: 'KOPI-250',
       category: 'Minuman',
       categoryId: null,
-      parentProductId: '550e8400-e29b-41d4-a716-446655440099',
-      variantAttributes: { ukuran: 'M', warna: 'Hitam' },
+      parentProductId: null,
+      variantAttributes: {},
+      shippingWeightKg: 0,
       vendorId: null,
       barcode: null,
       brand: null,
@@ -107,7 +114,7 @@ describe('ProductManagementPage', () => {
       active: true,
     });
     request.flush({ message: 'Success', data: sampleProduct });
-    http.expectOne({ method: 'GET', url: '/api/v1/products?page=1&limit=5&sortBy=name&sortOrder=asc' }).flush({
+    http.expectOne({ method: 'GET', url: '/api/v1/products?page=1&limit=5&sortBy=name&sortOrder=asc&productType=product' }).flush({
       data: [sampleProduct],
       pagination: { page: 1, limit: 5, total: 1 },
     });
@@ -126,7 +133,7 @@ describe('ProductManagementPage', () => {
     search!.value = 'hijau';
     search!.dispatchEvent(new Event('input', { bubbles: true }));
     fixture.detectChanges();
-    http.expectOne('/api/v1/products?page=1&limit=5&search=hijau&sortBy=name&sortOrder=asc').flush({
+    http.expectOne('/api/v1/products?page=1&limit=5&search=hijau&sortBy=name&sortOrder=asc&productType=product').flush({
       data: [secondProduct],
       pagination: { page: 1, limit: 5, total: 1 },
     });
@@ -172,7 +179,7 @@ describe('ProductManagementPage', () => {
       url: `/api/v1/products/${sampleProduct.id}`,
     });
     request.flush({ message: 'Success', data: { ...sampleProduct, active: false } });
-    http.expectOne({ method: 'GET', url: '/api/v1/products?page=1&limit=5&sortBy=name&sortOrder=asc' }).flush({
+    http.expectOne({ method: 'GET', url: '/api/v1/products?page=1&limit=5&sortBy=name&sortOrder=asc&productType=product' }).flush({
       data: [],
       pagination: { page: 1, limit: 5, total: 0 },
     });
@@ -207,6 +214,7 @@ describe('ProductManagementPage', () => {
       categoryId: null,
       parentProductId: null,
       variantAttributes: {},
+      shippingWeightKg: 0,
       vendorId: null,
       barcode: null,
       brand: null,
@@ -226,7 +234,7 @@ describe('ProductManagementPage', () => {
     expect(stockRequest.request.body).toEqual({ adjustment: 3 });
     stockRequest.flush({ ...sampleProduct, name: 'Kopi Robusta', stock: 15 });
 
-    http.expectOne({ method: 'GET', url: '/api/v1/products?page=1&limit=5&sortBy=name&sortOrder=asc' }).flush({
+    http.expectOne({ method: 'GET', url: '/api/v1/products?page=1&limit=5&sortBy=name&sortOrder=asc&productType=product' }).flush({
       data: [{ ...sampleProduct, name: 'Kopi Robusta', stock: 15 }],
       pagination: { page: 1, limit: 5, total: 1 },
     });
